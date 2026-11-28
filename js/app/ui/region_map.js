@@ -828,8 +828,24 @@ define([
          * @returns {string}
          */
         getNodeTransform(node){
-            let k = this._unitsPerPx || 1;
-            return `translate(${node.x},${node.y}) scale(${k})`;
+            return `translate(${node.x},${node.y}) scale(${this._nodeScale || this._unitsPerPx || 1})`;
+        }
+
+        /**
+         * scale of dots, icons and labels (svg units per "base" px)
+         * -> base size when the whole region fits, grows when zooming in, shrinks when zooming out (within limits)
+         * @param unitsPerPx    current zoom
+         * @returns {number}
+         */
+        getNodeScale(unitsPerPx){
+            let rect = this._svgEl.getBoundingClientRect();
+            if(!this._layout || !rect.width || !rect.height){
+                return unitsPerPx;
+            }
+            // units per px of the "fit whole region" view
+            let fitUnitsPerPx = Math.max(this._layout.width / rect.width, this._layout.height / rect.height);
+            let zoom = Math.min(RegionMap.nodeZoomMax, Math.max(RegionMap.nodeZoomMin, fitUnitsPerPx / unitsPerPx));
+            return unitsPerPx * zoom;
         }
 
         /**
@@ -841,6 +857,7 @@ define([
                 return;
             }
             this._unitsPerPx = k;
+            this._nodeScale = this.getNodeScale(k);
             if(this._layout){
                 for(let node of this._layout.nodes.values()){
                     if(node.el){
@@ -1180,7 +1197,7 @@ define([
     };
 
     RegionMap.systemSpacing = 70;                                   // px between neighbouring systems
-    RegionMap.dotRadius = 14;                                       // screen px (room for 2 icons inside)
+    RegionMap.dotRadius = 14;                                       // px at the "fit whole region" zoom (room for 2 icons)
     RegionMap.labelMinSpacing = 60;                                 // screen px between systems to show labels
     RegionMap.scanFreshAge = 2 * 3600;                              // s since the last scan: "fresh" mark
     RegionMap.scanAgingAge = 24 * 3600;                             // s since the last scan: "aging" mark, older: none
@@ -1190,6 +1207,8 @@ define([
     RegionMap.whStateOrder = ['eol', 'new', 'normal', 'gone'];       // mark color of a system: first state found
     RegionMap.whGlyphPath = 'M-0.8,0 A0.8,0.8 0 0,1 0.8,0 A1.6,1.6 0 0,1 -2.4,0 A2.4,2.4 0 0,1 2.4,0 A3.2,3.2 0 0,1 -4,0';
     RegionMap.clockGlyphPath = 'M0,-3.6 A3.6,3.6 0 1,1 0,3.6 A3.6,3.6 0 1,1 0,-3.6 M0,-2.2 V0 L1.6,1.1';
+    RegionMap.nodeZoomMin = 0.6;                                    // dot size factor when zoomed out (vs. "fit")
+    RegionMap.nodeZoomMax = 2.5;                                    // dot size factor when zoomed in
     RegionMap.updateInterval = 3000;                                // ms between redraws of dynamic data
     RegionMap.standardViewClass = 'pf-map-area-region-standard';    // map area class: standard map shown
     RegionMap._regionCache = new Map();
