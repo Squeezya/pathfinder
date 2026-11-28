@@ -1263,7 +1263,7 @@ define([
                 ['Security', svgIcon([10, 5, 4, 1, 0].map((level, i) =>
                     `<circle cx="${-14 + i * 7}" cy="0" r="3" class="pf-region-map-sec-${level}" fill="currentColor"/>`).join('')),
                     'system color: 1.0 … 0.5 highsec, 0.4 … 0.1 lowsec, nullsec'],
-                ['Selected', svgIcon(dot('pf-region-map-sec-0 pf-region-map-node-active')), 'thin ring: selected system (its details are below the map)'],
+                ['Selected', svgIcon(dot('pf-region-map-sec-0 pf-region-map-node-active')), 'white ring: selected system (its details are below the map)'],
                 ['Pilots', svgIcon(dot('pf-region-map-sec-0', badge(2))), 'pilots with access to this map in that system'],
                 ['You', svgIcon(dot('pf-region-map-sec-0 pf-region-map-node-current', badge(3))), 'green circle around the pilots count: you are there (name in green)'],
                 // scans
