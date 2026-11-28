@@ -92,6 +92,56 @@
     }
   }
 
+  // legend: below the toolbar (top left), toggled with the "?" button
+  .pf-region-map-legend {
+    display: none;
+    position: absolute;
+    top: 44px;
+    left: 10px;
+    padding: 6px 10px;
+    font-size: 11px;
+    color: colors.$gray-lighter;
+    background: rgba(#0b0f14, 0.92);
+    border: 1px solid colors.$gray-dark;
+    border-radius: 3px;
+    pointer-events: none;
+
+    &.in {
+      display: block;
+    }
+
+    th {
+      padding-right: 8px;
+      font-weight: normal;
+      color: colors.$gray-light;
+      white-space: nowrap;
+    }
+
+    td {
+      padding: 1px 4px;
+      vertical-align: middle;
+    }
+
+    svg {
+      display: block;
+      overflow: visible;
+
+      line, path {
+        vector-effect: none;
+      }
+
+      text {
+        font-family: "Oxygen Bold", sans-serif;
+      }
+    }
+
+    .pf-region-map-legend-hint {
+      margin-top: 6px;
+      max-width: 300px;
+      color: colors.$gray-light;
+    }
+  }
+
   .pf-region-map-info {
     position: absolute;
     left: 50%;

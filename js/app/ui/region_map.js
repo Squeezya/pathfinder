@@ -55,8 +55,12 @@ define([
             };
             this._fitEl = newButton('fa-expand-arrows-alt', 'Fit the whole region');
             this._toggleEl = newButton('fa-sitemap', 'Switch to the standard map (boxes and connections, e.g. to set EOL or mass). Click again for the region view');
+            this._legendButtonEl = newButton('fa-question', 'Legend');
             this._titleEl = Object.assign(document.createElement('span'), {className: 'pf-region-map-title'});
-            toolbarEl.append(this._titleEl, this._fitEl, this._toggleEl);
+            toolbarEl.append(this._titleEl, this._fitEl, this._toggleEl, this._legendButtonEl);
+
+            // legend (hidden until the "?" button is clicked)
+            this._legendEl = RegionMap.newLegendElement();
 
             this._svgEl = svgEl('svg', {class: 'pf-region-map-svg'});
             this._linkLayerEl = svgEl('g', {class: 'pf-region-map-links'});
@@ -66,7 +70,7 @@ define([
 
             this._infoEl = Object.assign(document.createElement('div'), {className: 'pf-region-map-info'});
 
-            this._wrapperEl.append(this._svgEl, this._infoEl);
+            this._wrapperEl.append(this._svgEl, this._infoEl, this._legendEl);
             // toolbar outside the region view -> stays visible while the standard map is shown
             this._toolbarEl = toolbarEl;
             areaEl.append(this._wrapperEl, toolbarEl);
@@ -588,6 +592,11 @@ define([
         setObserver(){
             this._fitEl.addEventListener('click', () => this.fitView());
 
+            this._legendButtonEl.addEventListener('click', () => {
+                let show = this._legendEl.classList.toggle('in');
+                this._legendButtonEl.classList.toggle('active', show);
+            });
+
             // keep mouse events away from the standard map underneath (drag select, scroll)
             for(let el of [this._wrapperEl, this._toolbarEl]){
                 el.addEventListener('mousedown', e => e.stopPropagation());
@@ -725,6 +734,42 @@ define([
         }
 
         // static data (cached for all instances) ------- --------------------------------------------------------------
+
+        /**
+         * legend panel: what colors, rings, badges and line styles mean
+         * @returns {HTMLDivElement}
+         */
+        static newLegendElement(){
+            let legendEl = Object.assign(document.createElement('div'), {className: 'pf-region-map-legend'});
+            let svgIcon = content => `<svg width="34" height="18" viewBox="-17 -9 34 18">${content}</svg>`;
+            let dot = (cls, extra = '') => `<g class="pf-region-map-node ${cls}">` +
+                `<circle class="pf-region-map-ring" r="8"/><circle class="pf-region-map-dot" r="5"/>${extra}</g>`;
+            let line = (cls, tag = 'line') => tag === 'line' ?
+                `<line x1="-15" y1="0" x2="15" y2="0" class="${cls}"/>` :
+                `<path d="M-15,4 Q0,-8 15,4" class="${cls}"/>`;
+            let rows = [
+                ['Security', svgIcon([10, 5, 4, 1, 0].map((level, i) =>
+                    `<circle cx="${-14 + i * 7}" cy="0" r="3" class="pf-region-map-sec-${level}" fill="currentColor"/>`).join('')),
+                    '1.0 … 0.5 highsec, 0.4 … 0.1 lowsec, nullsec'],
+                ['You', svgIcon(dot('pf-region-map-sec-0 pf-region-map-node-current')), 'your current location'],
+                ['Selected', svgIcon(dot('pf-region-map-sec-0 pf-region-map-node-active')), 'selected system (details below the map)'],
+                ['Pilots', svgIcon(dot('pf-region-map-sec-0', '<g class="pf-region-map-badge" transform="translate(7,-3)"><circle r="6"/><text text-anchor="middle" dominant-baseline="central">2</text></g>')), 'pilots with map access in that system'],
+                ['Stargate', svgIcon(line('pf-region-map-link pf-region-map-sec-0')), 'stargate in the constellation'],
+                ['', svgIcon(line('pf-region-map-link pf-region-map-link-constellation pf-region-map-sec-0')), 'to another constellation or region'],
+                ['Wormhole', svgIcon(line('pf-region-map-wh pf-region-map-wh-wh', 'path')), 'wormhole (fresh)'],
+                ['', svgIcon(line('pf-region-map-wh pf-region-map-wh-wh pf-region-map-wh-reduced', 'path')), 'mass reduced'],
+                ['', svgIcon(line('pf-region-map-wh pf-region-map-wh-wh pf-region-map-wh-critical', 'path')), 'mass critical'],
+                ['', svgIcon(line('pf-region-map-wh pf-region-map-wh-wh pf-region-map-wh-eol', 'path')), 'end of life'],
+                ['', svgIcon('<g class="pf-region-map-wh pf-region-map-wh-wh pf-region-map-wh-stub"><line x1="-12" y1="6" x2="4" y2="-4"/><circle cx="4" cy="-4" r="3"/></g>'),
+                    'wormhole leaving the region (label: where it goes)'],
+                ['', svgIcon(line('pf-region-map-wh pf-region-map-wh-jumpbridge', 'path')), 'jump bridge']
+            ];
+            legendEl.innerHTML = '<table>' + rows.map(([title, icon, text]) =>
+                `<tr><th>${title}</th><td>${icon}</td><td>${text}</td></tr>`).join('') + '</table>' +
+                '<div class="pf-region-map-legend-hint">Hover a system for its name, scroll to zoom, drag to pan. ' +
+                'Drag the bottom right corner to change the map height.</div>';
+            return legendEl;
+        }
 
         /**
          * system data for the system modules (system not on the map, not saved)
