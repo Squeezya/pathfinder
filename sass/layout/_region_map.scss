@@ -116,7 +116,9 @@ $wh-gone:   #7a7a7a;
     background: rgba(#0b0f14, 0.92);
     border: 1px solid colors.$gray-dark;
     border-radius: 3px;
-    pointer-events: none;
+    // fits the map area, scrolls if the map is low (pointer events only for scrolling, open by the "?" button)
+    max-height: calc(100% - 54px);
+    overflow-y: auto;
 
     &.in {
       display: block;
@@ -134,8 +136,13 @@ $wh-gone:   #7a7a7a;
       vertical-align: middle;
     }
 
+    td:nth-child(2) {
+      white-space: nowrap;      // wormhole rows: icon and line side by side
+    }
+
     svg {
-      display: block;
+      display: inline-block;
+      vertical-align: middle;
       overflow: visible;
 
       line, path {

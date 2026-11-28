@@ -958,7 +958,7 @@ define([
             this.placeLabels();
 
             this._infoEl.textContent = `${whCount} wormhole connection${whCount === 1 ? '' : 's'} in this region` +
-                ' · click a system for its details, scroll to zoom';
+                ' · hover a system for scans and wormholes, click it for details';
         }
 
         // view (pan/zoom) --------------------------------------------------------------------------------------------
@@ -1257,37 +1257,42 @@ define([
             let line = (cls, tag = 'line') => tag === 'line' ?
                 `<line x1="-15" y1="0" x2="15" y2="0" class="${cls}"/>` :
                 `<path d="M-15,4 Q0,-8 15,4" class="${cls}"/>`;
+            let badge = count => `<g class="pf-region-map-badge" transform="translate(7,-3)"><circle r="6"/><text text-anchor="middle" dominant-baseline="central">${count}</text></g>`;
             let rows = [
+                // systems
                 ['Security', svgIcon([10, 5, 4, 1, 0].map((level, i) =>
                     `<circle cx="${-14 + i * 7}" cy="0" r="3" class="pf-region-map-sec-${level}" fill="currentColor"/>`).join('')),
-                    '1.0 … 0.5 highsec, 0.4 … 0.1 lowsec, nullsec'],
-                ['You', svgIcon(dot('pf-region-map-sec-0 pf-region-map-node-current', '<g class="pf-region-map-badge" transform="translate(7,-3)"><circle r="6"/><text text-anchor="middle" dominant-baseline="central">3</text></g>')),
-                    'your current location: green circle around the pilots count'],
-                ['Selected', svgIcon(dot('pf-region-map-sec-0 pf-region-map-node-active')), 'selected system (details below the map)'],
-                ['Scanned', svgIcon(iconDot('pf-region-map-scan-fresh', 'scan')), `signatures pasted in the last ${RegionMap.scanFreshAge / 3600}h`],
-                ['', svgIcon(iconDot('pf-region-map-scan-aging', 'scan')), `scanned in the last ${RegionMap.scanAgingAge / 3600}h (no glow: older or never)`],
-                ...[['new', 'Wormholes', `found in the last ${RegionMap.whNewAge / 3600}h`],
+                    'system color: 1.0 … 0.5 highsec, 0.4 … 0.1 lowsec, nullsec'],
+                ['Selected', svgIcon(dot('pf-region-map-sec-0 pf-region-map-node-active')), 'thin ring: selected system (its details are below the map)'],
+                ['Pilots', svgIcon(dot('pf-region-map-sec-0', badge(2))), 'pilots with access to this map in that system'],
+                ['You', svgIcon(dot('pf-region-map-sec-0 pf-region-map-node-current', badge(3))), 'green circle around the pilots count: you are there (name in green)'],
+                // scans
+                ['Scanned', svgIcon(iconDot('pf-region-map-scan-fresh', 'scan')), `green glow: signatures pasted in the last ${RegionMap.scanFreshAge / 3600}h`],
+                ['', svgIcon(iconDot('pf-region-map-scan-aging', 'scan')), `amber glow: scanned in the last ${RegionMap.scanAgingAge / 3600}h (no glow: older or never)`],
+                // wormholes: icon in the dot and line/stub share the color
+                ...[['new', 'Wormholes', `new: found in the last ${RegionMap.whNewAge / 3600}h`],
                     ['normal', '', 'wormhole'],
                     ['reduced', '', 'mass reduced'],
-                    ['eol', '', `end of life: under ${RegionMap.whEolTime / 3600}h left (estimated from its type and age), EOL or mass critical`],
+                    ['eol', '', `end of life: under ${RegionMap.whEolTime / 3600}h left (from its type and age), marked EOL, or mass critical`],
                     ['gone', '', 'probably closed (older than its lifetime)']
                 ].map(([state, title, text]) => [title,
                     svgIcon(iconDot(`pf-region-map-node-wh pf-region-map-wh-${state}`, 'wh')) +
                     svgIcon(line(`pf-region-map-wh pf-region-map-wh-wh pf-region-map-whstate-${state}`, 'path')), text]),
                 ['', svgIcon(line('pf-region-map-wh pf-region-map-wh-wh pf-region-map-whstate-eol pf-region-map-wh-eol', 'path')), 'dashed: marked EOL on the connection'],
-                ['', '', 'hover a system for its wormholes (destination, age, time left)'],
-                ['Pilots', svgIcon(dot('pf-region-map-sec-0', '<g class="pf-region-map-badge" transform="translate(7,-3)"><circle r="6"/><text text-anchor="middle" dominant-baseline="central">2</text></g>')), 'pilots with map access in that system'],
-                ['Stargate', svgIcon(line('pf-region-map-link pf-region-map-sec-0')), 'stargate in the constellation'],
-                ['', svgIcon(line('pf-region-map-link pf-region-map-link-constellation pf-region-map-sec-0')), 'to another constellation or region'],
                 ['', svgIcon('<g class="pf-region-map-wh pf-region-map-wh-wh pf-region-map-whstate-normal pf-region-map-wh-stub"><line x1="-12" y1="6" x2="4" y2="-4"/><circle cx="4" cy="-4" r="3"/></g>'),
-                    'wormhole leaving the region (label: where it goes)'],
+                    'leaving the region (label: where it leads)'],
+                // stargates
+                ['Stargates', svgIcon(line('pf-region-map-link pf-region-map-sec-0')), 'stargate in the constellation'],
+                ['', svgIcon(line('pf-region-map-link pf-region-map-link-constellation pf-region-map-sec-0')), 'to another constellation or region'],
                 ['', svgIcon(line('pf-region-map-wh pf-region-map-wh-jumpbridge', 'path')), 'jump bridge']
             ];
             legendEl.innerHTML = '<table>' + rows.map(([title, icon, text]) =>
                 `<tr><th>${title}</th><td>${icon}</td><td>${text}</td></tr>`).join('') + '</table>' +
-                '<div class="pf-region-map-legend-hint">Hover a system for its name, scroll to zoom, drag to pan. ' +
-                'Click a wormhole line for its menu (mass, EOL, ...). Add where a wormhole leads with the + in the signature "Leads to" field. ' +
-                'Drag the bottom right corner to change the map height.</div>';
+                '<div class="pf-region-map-legend-hint">' +
+                'Hover a system: name, last scan and its wormholes (where they lead, age, time left). ' +
+                'Click a system for its details, click a wormhole line for its menu (mass, EOL, ...). ' +
+                'Add where a wormhole leads with the + in the signature "Leads to" field. ' +
+                'Scroll to zoom, drag to pan, drag the bottom right corner to change the map height.</div>';
             return legendEl;
         }
 
