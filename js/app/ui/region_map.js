@@ -54,7 +54,7 @@ define([
                 return buttonEl;
             };
             this._fitEl = newButton('fa-expand-arrows-alt', 'Fit the whole region');
-            this._toggleEl = newButton('fa-sitemap', 'Switch to the standard map (boxes and connections, e.g. to set EOL or mass). Click again for the region view');
+            this._toggleEl = newButton('fa-sitemap', 'Switch to the standard map (boxes and connections, read-only). Click again for the region view');
             this._legendButtonEl = newButton('fa-question', 'Legend');
             this._titleEl = Object.assign(document.createElement('span'), {className: 'pf-region-map-title'});
             toolbarEl.append(this._titleEl, this._fitEl, this._toggleEl, this._legendButtonEl);
@@ -76,6 +76,7 @@ define([
             areaEl.append(this._wrapperEl, toolbarEl);
 
             this.setObserver();
+            this.setReadOnlyGuard();
 
             this._titleEl.textContent = 'loading region…';
             this._loadPromise = RegionMap.getRegionData(this._regionId).then(regionData => {
@@ -97,6 +98,53 @@ define([
                     this.drawOverlays();
                 }
             }, RegionMap.updateInterval);
+        }
+
+        /**
+         * standard view of a region map is read-only: no dragging, alias editing, context menus or edit shortcuts
+         * -> capture listeners on the map area stop those events before the map handlers see them
+         * -> single clicks still select a system (system modules below the map)
+         */
+        setReadOnlyGuard(){
+            let isMapEvent = e => this._areaEl.classList.contains(RegionMap.standardViewClass) &&
+                !!this.getMapElement() && this.getMapElement().contains(e.target);
+
+            let stop = e => {
+                if(isMapEvent(e)){
+                    e.stopPropagation();
+                    if(e.type !== 'mousedown'){
+                        e.preventDefault();
+                    }
+                }
+            };
+
+            this._guardListeners = {
+                mousedown: e => {
+                    if(e.button !== 1){     // keep middle click (browser autoscroll)
+                        stop(e);
+                    }
+                },
+                dblclick: stop,
+                contextmenu: stop,
+                click: e => {
+                    // double click (alias edit) or ctrl+click (multi select for delete)
+                    if(e.detail > 1 || e.ctrlKey){
+                        stop(e);
+                    }
+                },
+                keydown: e => {
+                    // map edit shortcuts (both views): Alt+2 new system, Alt+N rename, Ctrl+A select all, Ctrl+D delete
+                    // -> others (Ctrl+V paste signatures, Alt+M maximize, ...) keep working
+                    let key = (e.key || '').toUpperCase();
+                    if((e.altKey && ['2', 'N'].includes(key)) || (e.ctrlKey && ['A', 'D'].includes(key))){
+                        e.stopPropagation();
+                        e.preventDefault();
+                    }
+                }
+            };
+            for(let [type, listener] of Object.entries(this._guardListeners)){
+                this._areaEl.addEventListener(type, listener, {capture: true});
+            }
         }
 
         /**
@@ -145,6 +193,9 @@ define([
                 this._resizeObserver.disconnect();
             }
             this._areaEl.classList.remove(RegionMap.standardViewClass);
+            for(let [type, listener] of Object.entries(this._guardListeners || {})){
+                this._areaEl.removeEventListener(type, listener, {capture: true});
+            }
             this._wrapperEl.remove();
             this._toolbarEl.remove();
         }
@@ -359,19 +410,30 @@ define([
                 node.title = titleEl.textContent;
                 node.titleEl = titleEl;
 
-                let labelEl = svgEl('text', {class: 'pf-region-map-label', y: 21, 'text-anchor': 'middle'});
+                let labelEl = svgEl('text', {class: 'pf-region-map-label', y: RegionMap.dotRadius + 14, 'text-anchor': 'middle'});
                 labelEl.textContent = system.name;
+
+                // wormhole mark inside the dot + destination tags under the name (shown by drawOverlays())
+                let whMarkEl = svgEl('g', {class: 'pf-region-map-whmark'});
+                whMarkEl.append(
+                    svgEl('circle', {class: 'pf-region-map-whmark-bg', r: RegionMap.dotRadius - 3}),
+                    svgEl('path', {class: 'pf-region-map-whmark-glyph', d: RegionMap.whGlyphPath})
+                );
+                let whTagsEl = svgEl('text', {class: 'pf-region-map-label pf-region-map-whtags', y: RegionMap.dotRadius + 25, 'text-anchor': 'middle'});
 
                 groupEl.append(
                     titleEl,
+                    svgEl('circle', {class: 'pf-region-map-ring pf-region-map-ring-outer', r: RegionMap.dotRadius + 8}),
                     svgEl('circle', {class: 'pf-region-map-ring', r: RegionMap.dotRadius + 4}),
                     svgEl('circle', {class: 'pf-region-map-dot', r: RegionMap.dotRadius}),
-                    svgEl('rect', {class: 'pf-region-map-scan', x: -12, y: -12, width: 6, height: 6, rx: 1}),
-                    labelEl
+                    whMarkEl,
+                    svgEl('rect', {class: 'pf-region-map-scan', x: -RegionMap.dotRadius - 6, y: -RegionMap.dotRadius - 6, width: 6, height: 6, rx: 1}),
+                    labelEl,
+                    whTagsEl
                 );
 
                 if(node.border){
-                    let regionEl = svgEl('text', {class: 'pf-region-map-label pf-region-map-label-region', y: 32, 'text-anchor': 'middle'});
+                    let regionEl = svgEl('text', {class: 'pf-region-map-label pf-region-map-label-region', y: RegionMap.dotRadius + 25, 'text-anchor': 'middle'});
                     regionEl.textContent = system.region.name;
                     groupEl.append(regionEl);
                 }
@@ -403,7 +465,9 @@ define([
                 }
             }
 
+            let connectionsById = new Map();
             for(let connectionData of (Util.getObjVal(mapData, 'data.connections') || [])){
+                connectionsById.set(connectionData.id, connectionData);
                 if(connectionData.scope === 'stargate'){
                     continue;
                 }
@@ -439,7 +503,74 @@ define([
             let drawnSystemIds = new Set(mapEl ?
                 [...mapEl.querySelectorAll(`.${MapUtil.config.systemClass}`)].map(el => $(el).data('systemId')) : []);
 
-            return {systems, connections, users, activeSystemId, drawnSystemIds};
+            return {systems, connections, connectionsById, users, activeSystemId, drawnSystemIds};
+        }
+
+        /**
+         * wormhole signatures of a system, with destination and state
+         * -> state by age (signature created) and the wormhole type's max lifetime, or by a linked connection
+         *    (EOL, mass critical) if there is one
+         * @param systemData        map system data
+         * @param connectionsById   map connections by id
+         * @returns {Array<{name: string, to: string, type: string, state: string, text: string}>}
+         */
+        static getWormholes(systemData, connectionsById = new Map()){
+            let now = Date.now() / 1000;
+            return ((systemData || {}).wormholes || []).map(sig => {
+                let whType = sig.typeId ? Object.values(Init.wormholes || {}).find(wh => wh.typeId === sig.typeId) : null;
+                let to = '?';
+                let type = '';
+                let lifetime = 0;           // hours, 0: unknown
+                if(whType){
+                    type = whType.name;
+                    to = whType.security || '?';
+                    lifetime = parseFloat(whType.maxStableTime) || 0;
+                }else if(sig.typeId){
+                    let incoming = [...(Init.incomingWormholesSpecific || []), ...(Init.incomingWormholesGeneric || [])]
+                        .find(option => option.value === sig.typeId);
+                    if(incoming){
+                        type = 'K162';
+                        to = incoming.text.replace(/^K162 - /, '').replace(/ \(.*\)$/, '');
+                    }
+                }
+
+                let age = Math.max(0, now - sig.created);
+                let knownLifetime = lifetime > 0;
+                let lifetimeSec = (knownLifetime ? lifetime : RegionMap.whDefaultLifetime) * 3600;
+                let left = lifetimeSec - age;
+
+                let connection = sig.connectionId ? connectionsById.get(sig.connectionId) : null;
+                let connectionTypes = connection ? (connection.type || []) : [];
+                let eol = connectionTypes.some(type => type.startsWith('wh_eol'));
+                let critical = connectionTypes.includes('wh_critical');
+                let reduced = connectionTypes.includes('wh_reduced');
+
+                let state = 'normal';
+                if(left <= 0 && !eol && !critical){
+                    state = 'gone';
+                }else if(eol || critical || left < RegionMap.whEolTime){
+                    state = 'eol';
+                }else if(age < RegionMap.whNewAge){
+                    state = 'new';
+                }
+
+                let parts = [`${RegionMap.formatAge(age)} old`];
+                if(left > 0){
+                    parts.push(`${knownLifetime ? '' : '~'}${RegionMap.formatAge(left)} left${knownLifetime ? '' : ' (lifetime unknown, assumed ' + RegionMap.whDefaultLifetime + 'h)'}`);
+                }else{
+                    parts.push('probably closed');
+                }
+                if(eol){
+                    parts.push('marked EOL');
+                }
+                if(critical){
+                    parts.push('mass critical');
+                }else if(reduced){
+                    parts.push('mass reduced');
+                }
+
+                return {name: sig.name, to, type, state, text: parts.join(', ')};
+            });
         }
 
         /**
@@ -500,10 +631,32 @@ define([
                 let scanAge = lastScanned ? Math.max(0, Date.now() / 1000 - lastScanned) : Infinity;
                 el.classList.toggle('pf-region-map-scan-fresh', scanAge < RegionMap.scanFreshAge);
                 el.classList.toggle('pf-region-map-scan-aging', scanAge >= RegionMap.scanFreshAge && scanAge < RegionMap.scanAgingAge);
+                // wormholes (from signatures) ---------------------------------------------------------------------
+                let wormholes = RegionMap.getWormholes(mapData.systems.get(systemId), mapData.connectionsById);
+                let whState = wormholes.length ? RegionMap.whStateOrder.find(state => wormholes.some(wh => wh.state === state)) : '';
+                for(let state of RegionMap.whStateOrder){
+                    el.classList.toggle(`pf-region-map-wh-${state}`, whState === state);
+                }
+                el.classList.toggle('pf-region-map-node-wh', wormholes.length > 0);
+                let tagsEl = el.querySelector('.pf-region-map-whtags');
+                let tagsKey = wormholes.map(wh => `${wh.state}:${wh.to}`).join('|');
+                if(tagsEl && tagsEl.dataset.key !== tagsKey){
+                    tagsEl.dataset.key = tagsKey;
+                    tagsEl.replaceChildren(...wormholes.map((wh, i) => {
+                        let tspanEl = svgEl('tspan', {class: `pf-region-map-whtag-${wh.state}`});
+                        tspanEl.textContent = (i ? ' ' : '') + wh.to;
+                        return tspanEl;
+                    }));
+                }
+
                 if(node.titleEl){
-                    let scanText = lastScanned ? `scanned ${RegionMap.formatAge(scanAge)} ago` : 'not scanned';
-                    if(node.titleEl.textContent !== `${node.title}\n${scanText}`){
-                        node.titleEl.textContent = `${node.title}\n${scanText}`;
+                    let lines = [node.title, lastScanned ? `scanned ${RegionMap.formatAge(scanAge)} ago` : 'not scanned'];
+                    for(let wh of wormholes){
+                        lines.push(`${wh.name.toUpperCase()} → ${wh.to}${wh.type ? ` (${wh.type})` : ''}: ${wh.text}`);
+                    }
+                    let title = lines.join('\n');
+                    if(node.titleEl.textContent !== title){
+                        node.titleEl.textContent = title;
                     }
                 }
 
@@ -511,7 +664,7 @@ define([
                 let userCount = mapData.users.get(systemId) || 0;
                 if(userCount){
                     if(!badgeEl){
-                        badgeEl = svgEl('g', {class: 'pf-region-map-badge', transform: 'translate(8,-8)'});
+                        badgeEl = svgEl('g', {class: 'pf-region-map-badge', transform: `translate(${RegionMap.dotRadius + 1},${-RegionMap.dotRadius - 1})`});
                         badgeEl.append(svgEl('circle', {r: 7}), svgEl('text', {'text-anchor': 'middle', 'dominant-baseline': 'central'}));
                         el.append(badgeEl);
                     }
@@ -839,6 +992,18 @@ define([
                     '1.0 … 0.5 highsec, 0.4 … 0.1 lowsec, nullsec'],
                 ['You', svgIcon(dot('pf-region-map-sec-0 pf-region-map-node-current')), 'your current location'],
                 ['Selected', svgIcon(dot('pf-region-map-sec-0 pf-region-map-node-active')), 'selected system (details below the map)'],
+                ['', `<svg width="34" height="24" viewBox="-17 -12 34 24"><g class="pf-region-map-node pf-region-map-sec-0 pf-region-map-node-active pf-region-map-node-current">` +
+                    '<circle class="pf-region-map-ring pf-region-map-ring-outer" r="11"/><circle class="pf-region-map-ring" r="7"/><circle class="pf-region-map-dot" r="4"/></g></svg>',
+                    'selected, and you are there'],
+                ...[['new', 'Wormholes', `wormhole signature found in the last ${RegionMap.whNewAge / 3600}h`],
+                    ['normal', '', 'wormhole signature'],
+                    ['eol', '', `end of life: under ${RegionMap.whEolTime / 3600}h left (estimated from its type and age), EOL or mass critical`],
+                    ['gone', '', 'probably closed (older than its lifetime)']
+                ].map(([state, title, text]) => [title, svgIcon(
+                    `<g class="pf-region-map-node pf-region-map-sec-0 pf-region-map-node-wh pf-region-map-wh-${state}">` +
+                    `<circle class="pf-region-map-dot" r="8"/><g class="pf-region-map-whmark"><circle class="pf-region-map-whmark-bg" r="6"/>` +
+                    `<path class="pf-region-map-whmark-glyph" d="${RegionMap.whGlyphPath}"/></g></g>`), text]),
+                ['', `<span class="pf-region-map-legend-tags">C5 <s>H</s></span>`, 'where they lead (zoom in or hover; hover for age and time left)'],
                 ['Scanned', svgIcon(dot('pf-region-map-sec-0 pf-region-map-scan-fresh', '<rect class="pf-region-map-scan" x="-14" y="-9" width="6" height="6" rx="1"/>')),
                     `signatures pasted in the last ${RegionMap.scanFreshAge / 3600}h`],
                 ['', svgIcon(dot('pf-region-map-sec-0 pf-region-map-scan-aging', '<rect class="pf-region-map-scan" x="-14" y="-9" width="6" height="6" rx="1"/>')),
@@ -919,10 +1084,15 @@ define([
     };
 
     RegionMap.systemSpacing = 70;                                   // px between neighbouring systems
-    RegionMap.dotRadius = 7;                                        // screen px
+    RegionMap.dotRadius = 10;                                       // screen px
     RegionMap.labelMinSpacing = 60;                                 // screen px between systems to show labels
     RegionMap.scanFreshAge = 2 * 3600;                              // s since the last scan: "fresh" mark
     RegionMap.scanAgingAge = 24 * 3600;                             // s since the last scan: "aging" mark, older: none
+    RegionMap.whNewAge = 2 * 3600;                                  // s since the wormhole sig was found: "new"
+    RegionMap.whEolTime = 4 * 3600;                                 // s left: "end of life" (in-game EOL is the last 4h)
+    RegionMap.whDefaultLifetime = 16;                               // h, lifetime if the wormhole type is unknown (K162)
+    RegionMap.whStateOrder = ['eol', 'new', 'normal', 'gone'];       // mark color of a system: first state found
+    RegionMap.whGlyphPath = 'M-0.8,0 A0.8,0.8 0 0,1 0.8,0 A1.6,1.6 0 0,1 -2.4,0 A2.4,2.4 0 0,1 2.4,0 A3.2,3.2 0 0,1 -4,0';
     RegionMap.updateInterval = 3000;                                // ms between redraws of dynamic data
     RegionMap.standardViewClass = 'pf-map-area-region-standard';    // map area class: standard map shown
     RegionMap._regionCache = new Map();

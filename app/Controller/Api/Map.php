@@ -684,7 +684,12 @@ class Map extends Controller\AccessController {
                         foreach($systems as $i => $systemData){
                             // check if current system belongs to the current map
                             if($system = $map->getSystemById((int)$systemData['id'])){
-                                $system->copyfrom($systemData, ['alias', 'status', 'position', 'locked', 'rallyUpdated', 'rallyPoke']);
+                                // region maps: system positions are fixed (auto-placed), the standard view is read-only
+                                $fields = ['alias', 'status', 'position', 'locked', 'rallyUpdated', 'rallyPoke'];
+                                if($map->regionId){
+                                    $fields = array_diff($fields, ['position']);
+                                }
+                                $system->copyfrom($systemData, $fields);
                                 if($system->save($character)){
                                     if(!in_array($map->_id, $mapIdsChanged)){
                                         $mapIdsChanged[] = $map->_id;

@@ -32,6 +32,11 @@ class SystemModel extends AbstractMapTrackingModel {
     const MAX_SIGNATURES_HISTORY_DATA       = 10;
 
     /**
+     * signature groupId of wormholes
+     */
+    const SIGNATURE_GROUP_WORMHOLE          = 5;
+
+    /**
      * TTL for history signature data
      */
     const TTL_SIGNATURES_HISTORY            = 7200;
@@ -236,6 +241,7 @@ class SystemModel extends AbstractMapTrackingModel {
             $data->rallyUpdated             = $this->rallyUpdated ? strtotime($this->rallyUpdated) : false;
             $data->rallyPoke                = $this->rallyPoke;
             $data->lastScanned              = $this->lastScanned ? strtotime($this->lastScanned) : null;
+            $data->wormholes                = $this->getWormholeSignaturesData();
             $data->description              = $this->description ? : '';
 
             $data->groupId                  = $this->groupId ? $this->get('groupId', true) : null;
@@ -956,6 +962,34 @@ class SystemModel extends AbstractMapTrackingModel {
             //    because a "bulk" change to signatures would clear the system cache multiple times
             $this->clearCacheData();
         }
+    }
+
+    /**
+     * short data of the wormhole signatures in this system (e.g. for the region map)
+     * -> one query, no models: this runs for every system on (uncached) map data
+     * @return array<int, array<string, mixed>>
+     */
+    public function getWormholeSignaturesData() : array {
+        $data = [];
+        if(!$this->dry()){
+            $rows = $this->db->exec(
+                'SELECT `id`, `name`, `typeId`, `connectionId`, UNIX_TIMESTAMP(`created`) AS `created`
+                FROM `system_signature`
+                WHERE `systemId` = :systemId AND `active` = 1 AND `groupId` = :groupId
+                ORDER BY `name`',
+                [':systemId' => $this->_id, ':groupId' => self::SIGNATURE_GROUP_WORMHOLE]
+            );
+            foreach((array)$rows as $row){
+                $data[] = [
+                    'id'            => (int)$row['id'],
+                    'name'          => (string)$row['name'],
+                    'typeId'        => (int)$row['typeId'],
+                    'connectionId'  => $row['connectionId'] ? (int)$row['connectionId'] : null,
+                    'created'       => (int)$row['created']
+                ];
+            }
+        }
+        return $data;
     }
 
     /**
