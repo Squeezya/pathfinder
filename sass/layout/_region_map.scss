@@ -1,33 +1,52 @@
-@use "../../colors";
+@use "../colors";
 
-.pf-global-region-module {
+// region map ("Region" tab next to the map tabs) -> js/app/ui/region_map.js
+.pf-region-map {
+  position: relative;
+  height: 600px;                  // set by JS to the window height
+  min-height: 400px;
+  overflow: hidden;
+  background: #0b0f14;
+  border: 1px solid colors.$gray-dark;
+  border-top: none;
+
+  .pf-region-map-toolbar {
+    position: absolute;
+    top: 8px;
+    right: 10px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
 
   .pf-region-map-select {
-    max-width: 140px;
-    height: 20px;
-    margin-right: 6px;
+    max-width: 180px;
+    height: 24px;
     padding: 0 4px;
-    font-size: 11px;
+    font-size: 12px;
     color: colors.$gray-lighter;
     background: colors.$gray-darker;
     border: 1px solid colors.$gray;
     border-radius: 2px;
-    vertical-align: middle;
   }
 
-  .pf-region-map-follow.active {
-    color: colors.$teal-lightest;
-  }
+  .pf-region-map-button {
+    padding: 5px;
+    font-size: 14px;
+    color: colors.$gray-lighter;
+    background: colors.$gray-darker;
+    border: 1px solid colors.$gray;
+    border-radius: 2px;
+    cursor: pointer;
 
-  .pf-region-map-body {
-    position: relative;
-    height: 420px;
-    min-height: 200px;
-    max-height: 1200px;
-    resize: vertical;
-    overflow: hidden;
-    background: #0b0f14;
-    border: 1px solid colors.$gray-dark;
+    &:hover {
+      color: colors.$gray-lightest;
+    }
+
+    &.active {
+      color: colors.$teal-lightest;
+      border-color: colors.$teal-lighter;
+    }
   }
 
   .pf-region-map-svg {
@@ -52,9 +71,9 @@
 
   .pf-region-map-info {
     position: absolute;
-    left: 6px;
-    bottom: 4px;
-    font-size: 10px;
+    left: 10px;
+    bottom: 6px;
+    font-size: 11px;
     color: colors.$gray-light;
     pointer-events: none;
   }
@@ -102,11 +121,8 @@
       opacity: 0.5;
     }
 
-    &.pf-region-map-node-mapped .pf-region-map-ring {
-      stroke: colors.$teal-lighter;
-    }
-
-    &.pf-region-map-node-active-map {
+    // on any map -> click opens it there
+    &.pf-region-map-node-mapped {
       cursor: pointer;
 
       .pf-region-map-ring {
