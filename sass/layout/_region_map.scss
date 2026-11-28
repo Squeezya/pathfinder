@@ -1,33 +1,35 @@
 @use "../colors";
 
-// region map ("Region" tab next to the map tabs) -> js/app/ui/region_map.js
-.pf-region-map {
-  position: relative;
-  height: 600px;                  // set by JS to the window height
-  min-height: 400px;
-  overflow: hidden;
-  background: #0b0f14;
-  border: 1px solid colors.$gray-dark;
-  border-top: none;
-
-  .pf-region-map-toolbar {
-    position: absolute;
-    top: 8px;
-    right: 10px;
-    display: flex;
-    align-items: center;
-    gap: 6px;
+// region map (map with a regionId) -> js/app/ui/region_map.js
+// the region view covers the standard map in the map area. Map overlays (z-index 10000) stay on top of it
+.pf-map-area-region {
+  // zoom and connection info overlays belong to the standard map
+  &:not(.pf-map-area-region-standard) {
+    .pf-map-overlay-zoom,
+    .pf-map-overlay-info {
+      display: none !important;
+    }
   }
 
-  .pf-region-map-select {
-    max-width: 180px;
-    height: 24px;
-    padding: 0 4px;
-    font-size: 12px;
+  &.pf-map-area-region-standard .pf-region-map {
+    display: none;
+  }
+}
+
+// toolbar: sibling of .pf-region-map -> stays visible while the standard map is shown
+.pf-region-map-toolbar {
+  position: absolute;
+  top: 8px;
+  left: 10px;
+  z-index: 10001;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+
+  .pf-region-map-title {
+    margin-right: 4px;
+    font-size: 13px;
     color: colors.$gray-lighter;
-    background: colors.$gray-darker;
-    border: 1px solid colors.$gray;
-    border-radius: 2px;
   }
 
   .pf-region-map-button {
@@ -48,6 +50,14 @@
       border-color: colors.$teal-lighter;
     }
   }
+}
+
+.pf-region-map {
+  position: absolute;
+  inset: 0;
+  z-index: 9000;
+  overflow: hidden;
+  background: #0b0f14;
 
   .pf-region-map-svg {
     display: block;
@@ -71,8 +81,10 @@
 
   .pf-region-map-info {
     position: absolute;
-    left: 10px;
+    left: 50%;
     bottom: 6px;
+    transform: translateX(-50%);
+    white-space: nowrap;
     font-size: 11px;
     color: colors.$gray-light;
     pointer-events: none;
@@ -93,7 +105,6 @@
   // systems ----------------------------------------------------------------------------------------------------------
   // the node <g> carries the trueSec class (sets "color") -> dot uses currentColor
   .pf-region-map-node {
-    cursor: default;
 
     .pf-region-map-dot {
       fill: currentColor;
@@ -121,9 +132,10 @@
       opacity: 0.5;
     }
 
-    // on any map -> click opens it there
+    cursor: pointer;
+
+    // on this map
     &.pf-region-map-node-mapped {
-      cursor: pointer;
 
       .pf-region-map-ring {
         stroke: colors.$teal-lightest;
@@ -142,6 +154,14 @@
 
       .pf-region-map-label {
         fill: colors.$green-light;
+      }
+    }
+
+    // selected on the map (system modules below show this system)
+    &.pf-region-map-node-active {
+      .pf-region-map-ring {
+        stroke: colors.$orange-dark;
+        stroke-width: 3;
       }
     }
 

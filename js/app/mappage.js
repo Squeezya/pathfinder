@@ -443,10 +443,6 @@ define([
         if(activeMap){
             mapId = activeMap.data('id');
             newSystemPositions = MapUtil.newSystemPositionsByMap(activeMap);
-        }else{
-            // no map visible (e.g. "Region" tab) -> keep updating the last shown map (location tracking, map users)
-            let tabEl = document.getElementById('pf-map-tab-element');
-            mapId = tabEl ? (parseInt(tabEl.dataset.lastMapId) || undefined) : undefined;
         }
 
         let updatedUserData = {

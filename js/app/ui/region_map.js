@@ -24,43 +24,40 @@ define([
 
     /**
      * RegionMap class
-     * -> k-space region map (in-game 2D layout, stargates) with the wormhole connections of all maps on top of it
-     * -> shown in its own "Region" tab next to the map tabs
+     * -> view of a "region map" (map with a regionId): the k-space region in CCP's in-game 2D layout (stargates),
+     *    with the systems, wormhole connections and characters of that map on top of it
+     * -> drawn over the (hidden) standard map in the map tab. The standard map keeps working underneath
+     *    (map updates, location tracking, system modules) and can be shown with a toolbar button
      * @type {RegionMap}
      */
     let RegionMap = class RegionMap {
 
         /**
-         * @param containerEl   tab content element
-         * @param options       {getLastMapId: () => int, openSystem: (mapId, mapSystemId) => void}
+         * @param areaEl    map area element of the map tab
+         * @param options   {mapId: int, regionId: int, map: jsPlumb instance}
          */
-        constructor(containerEl, options = {}){
-            this._options = options;
+        constructor(areaEl, options = {}){
+            this._areaEl = areaEl;
+            this._mapId = options.mapId;
+            this._regionId = options.regionId;
+            this._map = options.map;
             this._regionData = null;
             this._layout = null;
-            this._follow = true;
-            this._regionId = 0;
-            this._locationId = 0;
 
             this._wrapperEl = Object.assign(document.createElement('div'), {className: 'pf-region-map'});
 
             // toolbar
             let toolbarEl = Object.assign(document.createElement('div'), {className: 'pf-region-map-toolbar'});
-            this._selectEl = Object.assign(document.createElement('select'), {
-                className: 'pf-region-map-select',
-                title: 'Select region'
-            });
-            this._selectEl.append(new Option('loading…', '0'));
-
-            this._followEl = Object.assign(document.createElement('i'), {
-                className: 'fas fa-fw fa-crosshairs pf-region-map-button',
-                title: 'Follow my location'
-            });
             this._fitEl = Object.assign(document.createElement('i'), {
                 className: 'fas fa-fw fa-expand-arrows-alt pf-region-map-button',
                 title: 'Fit region'
             });
-            toolbarEl.append(this._selectEl, this._followEl, this._fitEl);
+            this._toggleEl = Object.assign(document.createElement('i'), {
+                className: 'fas fa-fw fa-sitemap pf-region-map-button',
+                title: 'Show the standard map (edit connections). Click again for the region view'
+            });
+            this._titleEl = Object.assign(document.createElement('span'), {className: 'pf-region-map-title'});
+            toolbarEl.append(this._titleEl, this._fitEl, this._toggleEl);
 
             this._svgEl = svgEl('svg', {class: 'pf-region-map-svg'});
             this._linkLayerEl = svgEl('g', {class: 'pf-region-map-links'});
@@ -70,128 +67,74 @@ define([
 
             this._infoEl = Object.assign(document.createElement('div'), {className: 'pf-region-map-info'});
 
-            this._wrapperEl.append(this._svgEl, toolbarEl, this._infoEl);
-            containerEl.append(this._wrapperEl);
+            this._wrapperEl.append(this._svgEl, this._infoEl);
+            // toolbar outside the region view -> stays visible while the standard map is shown
+            this._toolbarEl = toolbarEl;
+            areaEl.append(this._wrapperEl, toolbarEl);
 
             this.setObserver();
-            this._initPromise = this.init();
-        }
 
-        /**
-         * load stored view settings and the region list
-         * @returns {Promise}
-         */
-        init(){
-            return Promise.all([
-                this.getStore().getItem(this.getStoreKey()),
-                RegionMap.getRegions()
-            ]).then(([view, regions]) => {
-                if(view){
-                    this._follow = view.follow !== false;
-                    this._regionId = parseInt(view.regionId) || 0;
+            this._titleEl.textContent = 'loading region…';
+            this._loadPromise = RegionMap.getRegionData(this._regionId).then(regionData => {
+                if(this._destroyed){
+                    return;
                 }
-                this.updateFollowIcon();
-
-                this._selectEl.textContent = '';
-                this._selectEl.append(new Option('- region -', '0'));
-                for(let region of regions){
-                    this._selectEl.append(new Option(region.name, region.id));
-                }
-            });
-        }
-
-        getStore(){
-            return Util.getLocalStore('character');
-        }
-
-        getStoreKey(){
-            return `${Util.getCurrentCharacterId()}.regionMap`;
-        }
-
-        /**
-         * store current view settings
-         */
-        storeView(){
-            this.getStore().setItem(this.getStoreKey(), {follow: this._follow, regionId: this._regionId});
-        }
-
-        updateFollowIcon(){
-            this._followEl.classList.toggle('active', this._follow);
-        }
-
-        /**
-         * tab became visible -> size to the window, start updates
-         */
-        show(){
-            this.resize();
-            this._initPromise.then(() => this.checkLocation(true));
-            clearInterval(this._interval);
-            // map data and location are updated by the map update loop -> redraw dynamic data regularly
-            this._interval = setInterval(() => this.checkLocation(), RegionMap.updateInterval);
-        }
-
-        /**
-         * tab got hidden -> stop updates
-         */
-        hide(){
-            clearInterval(this._interval);
-            this._interval = null;
-        }
-
-        /**
-         * fill the browser window height below the tab bar
-         */
-        resize(){
-            let top = this._wrapperEl.getBoundingClientRect().top + window.scrollY;
-            this._wrapperEl.style.height = `${Math.max(400, window.innerHeight - top - 15)}px`;
-        }
-
-        /**
-         * load a region (by regionId or by a systemId inside that region)
-         * @param regionId
-         * @param systemId
-         * @returns {Promise}
-         */
-        loadRegion(regionId = 0, systemId = 0){
-            return RegionMap.getRegionData(regionId, systemId).then(regionData => {
-                if(!regionData || !regionData.id){
-                    return false;
-                }
-                if(!this._regionData || this._regionData.id !== regionData.id){
+                if(regionData && regionData.id){
                     this._regionData = regionData;
-                    this._regionId = regionData.id;
-                    this._selectEl.value = regionData.id;
-                    this.storeView();
+                    this._titleEl.textContent = regionData.name;
                     this.drawRegion();
+                }else{
+                    this._titleEl.textContent = 'region not found';
                 }
-                return true;
             });
+
+            // location and map users change between map updates -> redraw dynamic data regularly (only if visible)
+            this._interval = setInterval(() => {
+                if(this.isVisible()){
+                    this.drawOverlays();
+                }
+            }, RegionMap.updateInterval);
+        }
+
+        get regionId(){
+            return this._regionId;
         }
 
         /**
-         * check current character location
-         * -> switch region if "follow" is active and location changed to another k-space region
-         * @param force
+         * @returns {boolean}
          */
-        checkLocation(force = false){
-            let locationId = Util.getCurrentLocationData().id || 0;
-            let locationChanged = locationId !== this._locationId;
-            this._locationId = locationId;
-
-            let promise = Promise.resolve(false);
-            if(
-                this._follow && locationId &&
-                (force || (locationChanged && !(this._layout && this._layout.nodes.has(locationId) && !this._layout.nodes.get(locationId).border)))
-            ){
-                promise = this.loadRegion(0, locationId);
+        isVisible(){
+            if(!this._wrapperEl.isConnected){
+                // map tab got removed
+                this.destroy();
+                return false;
             }
+            return !!this._wrapperEl.offsetParent && !this._areaEl.classList.contains(RegionMap.standardViewClass);
+        }
 
-            promise.then(loaded => {
-                if(!loaded && force && !this._regionData && this._regionId){
-                    // not following (or location is in w-space) -> show last region
-                    return this.loadRegion(this._regionId);
-                }
-            }).then(() => this.drawOverlays());
+        /**
+         * map data changed -> redraw dynamic data
+         * @param map   jsPlumb instance
+         */
+        update(map){
+            this._map = map || this._map;
+            if(this._layout){
+                this.drawOverlays();
+            }
+        }
+
+        /**
+         * remove region view (map deleted, regionId changed)
+         */
+        destroy(){
+            this._destroyed = true;
+            clearInterval(this._interval);
+            if(this._resizeObserver){
+                this._resizeObserver.disconnect();
+            }
+            this._areaEl.classList.remove(RegionMap.standardViewClass);
+            this._wrapperEl.remove();
+            this._toolbarEl.remove();
         }
 
         // layout -----------------------------------------------------------------------------------------------------
@@ -357,39 +300,32 @@ define([
         }
 
         /**
-         * collect data from all maps of the current user
-         * -> systems by CCP systemId and their wormhole connections
-         * @returns {{systems: Map, connections: Array, users: Map}}
+         * data of this map
+         * -> systems by CCP systemId, wormhole connections, characters by CCP systemId, active system
+         * @returns {{systems: Map, connections: Array, users: Map, activeSystemId: number}}
          */
-        static getMapsData(){
-            let systems = new Map();        // CCP systemId => {name, alias, mapIds: Set}
-            let connections = new Map();    // pair key => {source, target, types}
-            let users = new Map();          // CCP systemId => Set of character ids
+        getMapData(){
+            let systems = new Map();        // CCP systemId => system data
+            let connections = [];
+            let users = new Map();          // CCP systemId => character count
 
-            for(let mapData of (Util.getCurrentMapData() || [])){
-                let mapId = Util.getObjVal(mapData, 'config.id');
-                let systemsById = new Map();
-                for(let systemData of (Util.getObjVal(mapData, 'data.systems') || [])){
-                    systemsById.set(systemData.id, systemData);
-                    if(systemData.systemId){
-                        let entry = systems.get(systemData.systemId) || {name: systemData.name, alias: '', mapIds: new Set()};
-                        entry.alias = entry.alias || (systemData.alias !== systemData.name ? systemData.alias : '');
-                        entry.mapIds.add(mapId);
-                        systems.set(systemData.systemId, entry);
-                    }
+            let mapData = Util.getCurrentMapData(this._mapId) || {};
+            let systemsById = new Map();
+            for(let systemData of (Util.getObjVal(mapData, 'data.systems') || [])){
+                systemsById.set(systemData.id, systemData);
+                if(systemData.systemId){
+                    systems.set(systemData.systemId, systemData);
                 }
+            }
 
-                for(let connectionData of (Util.getObjVal(mapData, 'data.connections') || [])){
-                    if(connectionData.scope === 'stargate'){
-                        continue;
-                    }
-                    let source = systemsById.get(connectionData.source);
-                    let target = systemsById.get(connectionData.target);
-                    if(!source || !target){
-                        continue;
-                    }
-                    let key = [source.systemId || `u${source.id}`, target.systemId || `u${target.id}`].sort().join('_');
-                    connections.set(key, {
+            for(let connectionData of (Util.getObjVal(mapData, 'data.connections') || [])){
+                if(connectionData.scope === 'stargate'){
+                    continue;
+                }
+                let source = systemsById.get(connectionData.source);
+                let target = systemsById.get(connectionData.target);
+                if(source && target){
+                    connections.push({
                         scope: connectionData.scope,
                         types: connectionData.type || [],
                         source: source,
@@ -398,17 +334,20 @@ define([
                 }
             }
 
-            for(let mapUserData of (Util.getCurrentMapUserData() || [])){
-                for(let systemUserData of (Util.getObjVal(mapUserData, 'data.systems') || [])){
-                    let ids = users.get(systemUserData.id) || new Set();
-                    for(let userData of (systemUserData.user || [])){
-                        ids.add(userData.id);
-                    }
-                    users.set(systemUserData.id, ids);
-                }
+            let mapUserData = Util.getCurrentMapUserData(this._mapId) || {};
+            for(let systemUserData of (Util.getObjVal(mapUserData, 'data.systems') || [])){
+                users.set(systemUserData.id, (systemUserData.user || []).length);
             }
 
-            return {systems: systems, connections: [...connections.values()], users: users};
+            // active (selected) system of the standard map
+            let activeSystemId = 0;
+            let container = this._map ? this._map.getContainer() : null;
+            let activeSystemEl = container ? container[0].querySelector(`.${MapUtil.config.systemActiveClass}`) : null;
+            if(activeSystemEl){
+                activeSystemId = parseInt($(activeSystemEl).data('systemId')) || 0;
+            }
+
+            return {systems, connections, users, activeSystemId};
         }
 
         /**
@@ -431,26 +370,26 @@ define([
         }
 
         /**
-         * draw dynamic data: wormholes, mapped systems, characters, current location
+         * draw dynamic data: wormholes, mapped systems, characters, current location, selected system
          */
         drawOverlays(){
             if(!this._layout){
-                this._infoEl.textContent = this._follow ?
-                    'Waiting for your location in k-space (or select a region)' : 'Select a region';
                 return;
             }
 
             let nodes = this._layout.nodes;
-            let mapsData = RegionMap.getMapsData();
+            let mapData = this.getMapData();
+            let locationId = Util.getCurrentLocationData().id || 0;
 
             // nodes --------------------------------------------------------------------------------------------------
             for(let [systemId, node] of nodes){
                 let el = node.el;
-                el.classList.toggle('pf-region-map-node-mapped', mapsData.systems.has(systemId));
-                el.classList.toggle('pf-region-map-node-current', systemId === this._locationId);
+                el.classList.toggle('pf-region-map-node-mapped', mapData.systems.has(systemId));
+                el.classList.toggle('pf-region-map-node-current', systemId === locationId);
+                el.classList.toggle('pf-region-map-node-active', systemId === mapData.activeSystemId);
 
                 let badgeEl = el.querySelector('.pf-region-map-badge');
-                let userCount = (mapsData.users.get(systemId) || new Set()).size;
+                let userCount = mapData.users.get(systemId) || 0;
                 if(userCount){
                     if(!badgeEl){
                         badgeEl = svgEl('g', {class: 'pf-region-map-badge', transform: 'translate(9,-9)'});
@@ -468,7 +407,7 @@ define([
             let stubCount = new Map();
             let whCount = 0;
 
-            for(let connection of mapsData.connections){
+            for(let connection of mapData.connections){
                 let a = nodes.get(connection.source.systemId);
                 let b = nodes.get(connection.target.systemId);
                 if(!a && !b){
@@ -516,8 +455,8 @@ define([
                 }
             }
 
-            let regionName = this._regionData ? this._regionData.name : '';
-            this._infoEl.textContent = `${regionName}: ${whCount} wormhole connection${whCount === 1 ? '' : 's'} from your maps`;
+            this._infoEl.textContent = `${whCount} wormhole connection${whCount === 1 ? '' : 's'} in this region` +
+                ' · click a system to select it (or add it to the map)';
         }
 
         // view (pan/zoom) --------------------------------------------------------------------------------------------
@@ -571,31 +510,27 @@ define([
          * set observer (toolbar, pan/zoom, click, resize)
          */
         setObserver(){
-            // region select
-            this._selectEl.addEventListener('change', () => {
-                let regionId = parseInt(this._selectEl.value) || 0;
-                if(regionId){
-                    this._follow = false;
-                    this.updateFollowIcon();
-                    this.loadRegion(regionId).then(() => this.storeView());
-                }
-            });
-
-            // follow location
-            this._followEl.addEventListener('click', () => {
-                this._follow = !this._follow;
-                this.updateFollowIcon();
-                this.storeView();
-                if(this._follow){
-                    this.checkLocation(true);
-                }
-            });
-
             this._fitEl.addEventListener('click', () => this.fitView());
+
+            // keep mouse events away from the standard map underneath (drag select, scroll)
+            for(let el of [this._wrapperEl, this._toolbarEl]){
+                el.addEventListener('mousedown', e => e.stopPropagation());
+                el.addEventListener('contextmenu', e => e.stopPropagation());
+            }
+
+            // switch between region view and the standard map
+            this._toggleEl.addEventListener('click', () => {
+                let standard = this._areaEl.classList.toggle(RegionMap.standardViewClass);
+                this._toggleEl.classList.toggle('active', standard);
+                if(!standard){
+                    this.drawOverlays();
+                }
+            });
 
             // zoom (mouse wheel)
             this._svgEl.addEventListener('wheel', e => {
                 e.preventDefault();
+                e.stopPropagation();
                 this.zoom(e.deltaY > 0 ? 1.15 : 1 / 1.15, e.clientX, e.clientY);
             }, {passive: false});
 
@@ -632,7 +567,6 @@ define([
                 this._svgEl.classList.remove('dragging');
 
                 if(!moved && e.type === 'pointerup'){
-                    // click on a system -> select it on the active map (if it is there)
                     let nodeEl = document.elementFromPoint(e.clientX, e.clientY);
                     nodeEl = nodeEl ? nodeEl.closest('.pf-region-map-node') : null;
                     if(nodeEl){
@@ -644,43 +578,46 @@ define([
             this._svgEl.addEventListener('pointercancel', endDrag);
 
             // keep the scale on resize, adapt the visible area to the new aspect ratio
+            // -> fit the region on the first real size (map tab was hidden while the region loaded)
             this._resizeObserver = new ResizeObserver(() => {
-                if(this._layout && this._viewBox){
-                    let rect = this._svgEl.getBoundingClientRect();
-                    if(rect.width && rect.height){
-                        let vb = this._viewBox;
-                        this.setViewBox(vb.x, vb.y, vb.w, vb.w * rect.height / rect.width);
-                    }
+                let rect = this._svgEl.getBoundingClientRect();
+                if(!this._layout || !rect.width || !rect.height){
+                    return;
+                }
+                if(!this._viewBox || !this._sized){
+                    this._sized = true;
+                    this.fitView();
+                }else{
+                    let vb = this._viewBox;
+                    this.setViewBox(vb.x, vb.y, vb.w, vb.w * rect.height / rect.width);
                 }
             });
             this._resizeObserver.observe(this._svgEl);
-
-            window.addEventListener('resize', () => {
-                if(this._interval){
-                    this.resize();
-                }
-            });
         }
 
         /**
-         * click on a system -> open the map that has it (last used map first) and select it there
+         * click on a system
+         * -> on the map: select it (shows the system modules below the map)
+         * -> not on the map: open the "add system" dialog
          * @param systemId  CCP systemId
          */
         onSystemClick(systemId){
-            let lastMapId = this._options.getLastMapId ? this._options.getLastMapId() : 0;
-            let mapsData = Util.getCurrentMapData() || [];
-            mapsData = [
-                ...mapsData.filter(mapData => mapData.config.id === lastMapId),
-                ...mapsData.filter(mapData => mapData.config.id !== lastMapId)
-            ];
-            for(let mapData of mapsData){
-                let systemData = MapUtil.getSystemDataFromMapData(mapData, systemId, 'systemId');
-                if(systemData){
-                    if(this._options.openSystem){
-                        this._options.openSystem(mapData.config.id, systemData.id);
-                    }
-                    return;
+            if(!this._map || !this._layout){
+                return;
+            }
+            let mapContainer = this._map.getContainer();
+            let systemData = MapUtil.getSystemDataFromMapData(Util.getCurrentMapData(this._mapId), systemId, 'systemId');
+            if(systemData){
+                let systemEl = document.getElementById(MapUtil.getSystemId(this._mapId, systemData.id));
+                if(systemEl){
+                    MapUtil.showSystemInfo(this._map, $(systemEl));
+                    this.drawOverlays();
                 }
+            }else{
+                let node = this._layout.nodes.get(systemId);
+                Util.triggerMenuAction(mapContainer, 'AddSystem', {
+                    systemData: {id: systemId, name: node ? node.system.name : String(systemId)}
+                });
             }
         }
 
@@ -734,6 +671,7 @@ define([
     RegionMap.systemSpacing = 70;                                   // px between neighbouring systems
     RegionMap.dotRadius = 6;
     RegionMap.updateInterval = 3000;                                // ms between redraws of dynamic data
+    RegionMap.standardViewClass = 'pf-map-area-region-standard';    // map area class: standard map shown
     RegionMap._regionCache = new Map();
     RegionMap._regionsPromise = null;
 
