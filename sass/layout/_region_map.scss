@@ -147,15 +147,6 @@ $wh-gone:   #7a7a7a;
       }
     }
 
-    .pf-region-map-legend-tags {
-      font-weight: bold;
-      color: $wh-normal;
-
-      s {
-        color: $wh-gone;
-      }
-    }
-
     .pf-region-map-legend-hint {
       margin-top: 6px;
       max-width: 300px;
@@ -304,37 +295,24 @@ $wh-gone:   #7a7a7a;
       .pf-region-map-whmark .pf-region-map-icon-bg { animation: pf-region-map-wh-eol 1.6s ease-in-out infinite; }
     }
 
-    // destination tags under the name (e.g. "C5 H"), each colored by its wormhole state
-    .pf-region-map-whtags {
-      font-weight: bold;
-    }
-    .pf-region-map-whtag-normal { fill: $wh-normal; }
-    .pf-region-map-whtag-new { fill: $wh-new; }
-    .pf-region-map-whtag-eol { fill: $wh-eol; }
-    .pf-region-map-whtag-reduced { fill: $wh-reduced; }
-    .pf-region-map-whtag-gone { fill: $wh-gone; text-decoration: line-through; }
 
-    // scan age clock (inside the dot): hidden unless fresh/aging
-    .pf-region-map-scanmark {
+    // scan age: soft glowing ring around the dot (RIFT style), hidden unless fresh/aging
+    .pf-region-map-scanring {
       display: none;
+      fill: none;
+      stroke-width: 5;
+      opacity: 0.9;
       pointer-events: none;
     }
 
-    .pf-region-map-scanmark-glyph {
-      fill: none;
-      stroke-width: 1.3;
-      stroke-linecap: round;
-      stroke-linejoin: round;
+    &.pf-region-map-scan-fresh .pf-region-map-scanring {
+      display: inline;
+      stroke: #5fd35f;
     }
 
-    &.pf-region-map-scan-fresh .pf-region-map-scanmark {
+    &.pf-region-map-scan-aging .pf-region-map-scanring {
       display: inline;
-      .pf-region-map-scanmark-glyph { stroke: #5fd35f; }
-    }
-
-    &.pf-region-map-scan-aging .pf-region-map-scanmark {
-      display: inline;
-      .pf-region-map-scanmark-glyph { stroke: #e8a21c; }
+      stroke: #e8a21c;
     }
 
     .pf-region-map-badge {
