@@ -189,16 +189,72 @@ define([
             }
 
             // border systems (other regions): short step from their gate system, in their real direction
+            // -> if that spot is crowded (near other systems or on top of stargate lines), try nearby angles
+            //    and longer steps, pick the closest free spot (like RIFT)
+            let spacing = RegionMap.systemSpacing;
+            let segments = regionData.links
+                .filter(([a, b]) => nodes.has(a) && nodes.has(b))
+                .map(([a, b]) => [nodes.get(a), nodes.get(b)]);
+            let distToSegment = (px, py, ax, ay, bx, by) => {
+                let dx = bx - ax, dy = by - ay;
+                let lenSq = dx * dx + dy * dy;
+                let t = lenSq ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / lenSq)) : 0;
+                return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
+            };
+
             for(let system of regionData.systems.filter(s => s.border)){
                 let link = regionData.links.find(([a, b]) => (a === system.id && nodes.has(b)) || (b === system.id && nodes.has(a)));
                 let gate = link ? nodes.get(link[0] === system.id ? link[1] : link[0]) : null;
-                if(gate){
-                    let hasPos = typeof system.x2d === 'number' || !use2d;
-                    let dx = hasPos ? posX(system) - posX(gate.system) : 0;
-                    let dy = hasPos ? posY(system) - posY(gate.system) : -1;
-                    let len = Math.hypot(dx, dy) || 1;
-                    addNode(system, gate.x0 + dx / len * RegionMap.systemSpacing, gate.y0 + dy / len * RegionMap.systemSpacing);
+                if(!gate){
+                    continue;
                 }
+                let hasPos = typeof system.x2d === 'number' || !use2d;
+                let dx = hasPos ? posX(system) - posX(gate.system) : 0;
+                let dy = hasPos ? posY(system) - posY(gate.system) : -1;
+                let baseAngle = Math.atan2(dy, dx);
+
+                let best = null;
+                for(let factor of [1, 1.4, 1.8]){
+                    for(let step = -8; step <= 8; step++){
+                        let angle = baseAngle + step * Math.PI / 12; // 15° steps, up to ±120°
+                        let x = gate.x0 + Math.cos(angle) * spacing * factor;
+                        let y = gate.y0 + Math.sin(angle) * spacing * factor;
+                        let free = true;
+                        for(let other of nodes.values()){
+                            if(other === gate){
+                                continue;
+                            }
+                            // spot near another system, or new gate line passing close to one
+                            if(
+                                Math.hypot(x - other.x0, y - other.y0) < spacing * 0.75 ||
+                                distToSegment(other.x0, other.y0, gate.x0, gate.y0, x, y) < spacing * 0.35
+                            ){
+                                free = false;
+                                break;
+                            }
+                        }
+                        if(free){
+                            // spot on top of a stargate line, or too close in angle to another line of the gate system
+                            free = !segments.some(([a, b]) => {
+                                if(a === gate || b === gate){
+                                    let other = a === gate ? b : a;
+                                    let diff = Math.abs(Math.atan2(other.y0 - gate.y0, other.x0 - gate.x0) - angle) % (2 * Math.PI);
+                                    return Math.min(diff, 2 * Math.PI - diff) < Math.PI / 5; // 36°
+                                }
+                                return distToSegment(x, y, a.x0, a.y0, b.x0, b.y0) < spacing * 0.4;
+                            });
+                        }
+                        let cost = Math.abs(step) + (factor - 1) * 10;
+                        if(free && (!best || cost < best.cost)){
+                            best = {x, y, cost};
+                        }
+                    }
+                }
+                if(!best){
+                    best = {x: gate.x0 + Math.cos(baseAngle) * spacing, y: gate.y0 + Math.sin(baseAngle) * spacing};
+                }
+                addNode(system, best.x, best.y);
+                segments.push([gate, nodes.get(system.id)]);
             }
 
             // overlap removal (+ weak pull back to the original position)
