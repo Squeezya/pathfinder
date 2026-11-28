@@ -815,7 +815,8 @@ class Map extends Controller\AccessController {
             // get map and check map access
             if( !is_null($map = $activeCharacter->getMap($mapId)) ){
                 // check character log (current system) and manipulate map (e.g. add new system)
-                if($mapTracking){
+                // -> not for region maps: systems are not added by location (regionId set)
+                if($mapTracking && !$map->regionId){
                     $map = $this->updateMapByCharacter($map, $activeCharacter, $newSystemPositions);
                 }
 
