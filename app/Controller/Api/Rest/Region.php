@@ -21,6 +21,13 @@ class Region extends AbstractRestController {
      */
     public function get(\Base $f3, array $params) : void {
         $requestData = $this->getRequestData($f3);
+
+        // system data for the system modules (system not on the map, never saved)
+        if($detailsSystemId = (int)($requestData['systemDetails'] ?? 0)){
+            $this->out($this->getSystemDetails($detailsSystemId, (int)($requestData['mapId'] ?? 0)));
+            return;
+        }
+
         $regionId = (int)($params['id'] ?? 0);
         $systemId = (int)($requestData['systemId'] ?? 0);
         $data = (object)[];
@@ -135,6 +142,43 @@ class Region extends AbstractRestController {
         $data->systems = array_values($systems);
         $data->links = array_values(array_filter($links, fn(array $link) : bool => isset($systems[$link[0]], $systems[$link[1]])));
 
+        return $data;
+    }
+
+    /**
+     * data of a k-space system like a map system has it, for a system that is not on the map
+     * -> region maps show the system modules (info, killboard, graphs, route) for any system in the region
+     * -> unsaved model: id 0, "virtual" flag. Nothing is written to the DB
+     * @param int $systemId CCP systemId
+     * @param int $mapId
+     * @return \stdClass
+     * @throws \Exception
+     */
+    protected function getSystemDetails(int $systemId, int $mapId) : \stdClass {
+        $data = (object)[];
+        if(
+            $systemId >= 30000000 && $systemId < 31000000 &&
+            ($activeCharacter = $this->getCharacter()) &&
+            ($map = $activeCharacter->getMap($mapId))
+        ){
+            /**
+             * NO ->rel() / save() here, this is an unsaved model
+             * @var \Exodus4D\Pathfinder\Model\Pathfinder\SystemModel $system
+             */
+            $system = \Exodus4D\Pathfinder\Model\Pathfinder\AbstractPathfinderModel::getNew('SystemModel');
+            $system->systemId = $systemId;
+            $system->mapId = $map;
+            $system->statusId = 1; // unknown
+            $system->created = $system->updated = date('Y-m-d H:i:s');
+            $system->setType();
+
+            if($system->name){
+                $data = $system->getData();
+                $data->id = 0;
+                $data->virtual = true;
+                $data->alias = $data->alias ?? '';
+            }
+        }
         return $data;
     }
 
