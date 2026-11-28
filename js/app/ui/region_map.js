@@ -457,7 +457,6 @@ define([
                     titleEl,
                     // scan age: soft glowing ring (RIFT style)
                     svgEl('circle', {class: 'pf-region-map-scanring', r: RegionMap.dotRadius + 5, filter: `url(#${this._glowFilterId})`}),
-                    svgEl('circle', {class: 'pf-region-map-ring pf-region-map-ring-outer', r: RegionMap.dotRadius + 8}),
                     svgEl('circle', {class: 'pf-region-map-ring', r: RegionMap.dotRadius + 4}),
                     svgEl('circle', {class: 'pf-region-map-dot', r: RegionMap.dotRadius}),
                     iconsEl,
@@ -869,6 +868,10 @@ define([
 
                 let badgeEl = el.querySelector('.pf-region-map-badge');
                 let userCount = mapData.users.get(systemId) || 0;
+                // your location: green circle around the pilots badge (at least you are there)
+                if(systemId === locationId){
+                    userCount = Math.max(userCount, 1);
+                }
                 if(userCount){
                     if(!badgeEl){
                         badgeEl = svgEl('g', {class: 'pf-region-map-badge', transform: `translate(${RegionMap.dotRadius + 1},${-RegionMap.dotRadius - 1})`});
@@ -1258,11 +1261,9 @@ define([
                 ['Security', svgIcon([10, 5, 4, 1, 0].map((level, i) =>
                     `<circle cx="${-14 + i * 7}" cy="0" r="3" class="pf-region-map-sec-${level}" fill="currentColor"/>`).join('')),
                     '1.0 … 0.5 highsec, 0.4 … 0.1 lowsec, nullsec'],
-                ['You', svgIcon(dot('pf-region-map-sec-0 pf-region-map-node-current')), 'your current location'],
+                ['You', svgIcon(dot('pf-region-map-sec-0 pf-region-map-node-current', '<g class="pf-region-map-badge" transform="translate(7,-3)"><circle r="6"/><text text-anchor="middle" dominant-baseline="central">3</text></g>')),
+                    'your current location: green circle around the pilots count'],
                 ['Selected', svgIcon(dot('pf-region-map-sec-0 pf-region-map-node-active')), 'selected system (details below the map)'],
-                ['', `<svg width="34" height="24" viewBox="-17 -12 34 24"><g class="pf-region-map-node pf-region-map-sec-0 pf-region-map-node-active pf-region-map-node-current">` +
-                    '<circle class="pf-region-map-ring pf-region-map-ring-outer" r="11"/><circle class="pf-region-map-ring" r="7"/><circle class="pf-region-map-dot" r="4"/></g></svg>',
-                    'selected, and you are there'],
                 ['Scanned', svgIcon(iconDot('pf-region-map-scan-fresh', 'scan')), `signatures pasted in the last ${RegionMap.scanFreshAge / 3600}h`],
                 ['', svgIcon(iconDot('pf-region-map-scan-aging', 'scan')), `scanned in the last ${RegionMap.scanAgingAge / 3600}h (no glow: older or never)`],
                 ...[['new', 'Wormholes', `found in the last ${RegionMap.whNewAge / 3600}h`],
