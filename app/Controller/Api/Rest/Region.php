@@ -125,10 +125,37 @@ class Region extends AbstractRestController {
             }
         }
 
+        // schematic 2D positions (layout of the in-game 2D map, from CCP's SDE)
+        $positions2D = $this->getPositions2D();
+        foreach($systems as $id => $system){
+            $systems[$id]['x2d'] = $positions2D[$id][0] ?? null;
+            $systems[$id]['y2d'] = $positions2D[$id][1] ?? null;
+        }
+
         $data->systems = array_values($systems);
         $data->links = array_values(array_filter($links, fn(array $link) : bool => isset($systems[$link[0]], $systems[$link[1]])));
 
         return $data;
+    }
+
+    /**
+     * schematic 2D positions by systemId (export/csv/system_position2d.csv, see export/tools/build_system_position2d.php)
+     * @return array
+     */
+    protected function getPositions2D() : array {
+        $positions = [];
+        $file = $this->getF3()->get('EXPORT') . 'csv/system_position2d.csv';
+        if(is_readable($file) && ($handle = fopen($file, 'r'))){
+            fgets($handle); // header
+            while(($line = fgets($handle)) !== false){
+                $parts = explode(';', trim($line));
+                if(count($parts) === 3){
+                    $positions[(int)$parts[0]] = [(float)$parts[1], (float)$parts[2]];
+                }
+            }
+            fclose($handle);
+        }
+        return $positions;
     }
 
     /**
