@@ -258,14 +258,15 @@ $wh-gone:   #7a7a7a;
     }
 
     // selected on the map (system modules below show this system)
+    // selected: thin ring in the system color
     &.pf-region-map-node-active {
       .pf-region-map-ring:not(.pf-region-map-ring-outer) {
-        stroke: colors.$orange-dark;
-        stroke-width: 3;
+        stroke: currentColor;
+        stroke-width: 1.5;
       }
     }
 
-    // selected AND current location: orange ring inside, green ring outside
+    // selected AND current location: system color ring inside, green ring outside
     &.pf-region-map-node-active.pf-region-map-node-current {
       .pf-region-map-ring-outer {
         stroke: colors.$green-light;
