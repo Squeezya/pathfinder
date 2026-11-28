@@ -141,6 +141,17 @@ define([
                     .then(modules => removeModules(modules, e.target));
                 return;
             }
+            if(data && data.payload && data.payload.virtual){
+                // system not on the map (region map) -> read only modules, no signatures/structures (need a map system)
+                getModules()
+                    .then(modules => filterModules(modules, 'system'))
+                    .then(modules => {
+                        let mapSystemModules = [SystemSignatureModule, SystemIntelModule];
+                        return removeModules(modules.filter(Module => mapSystemModules.includes(Module)), e.target)
+                            .then(() => renderModules(modules.filter(Module => !mapSystemModules.includes(Module)), e.target, data));
+                    });
+                return;
+            }
             getModules()
                 .then(modules => filterModules(modules, 'system'))
                 .then(modules => renderModules(modules, e.target, data));
@@ -305,7 +316,9 @@ define([
                 }
 
                 let renderPromises = [];
-                if(requestSystemData){
+                // system not on the map (region map): payload is already the full system data
+                let virtualSystem = Boolean(Util.getObjVal(data, 'payload.virtual'));
+                if(requestSystemData && !virtualSystem){
                     renderPromises.push(Util.request('GET', 'System', data.payload.id, {mapId: data.mapId}));
                 }
                 renderPromises.push(render(dataStore));
@@ -315,7 +328,9 @@ define([
                         let promiseUpdateAll = [];
 
                         let systemData;
-                        if(requestSystemData){
+                        if(requestSystemData && virtualSystem){
+                            systemData = data.payload;
+                        }else if(requestSystemData){
                             // get systemData from first Promise (ajax call)
                             let responseData = payload.shift();
                             systemData = Util.getObjVal(responseData, 'data');

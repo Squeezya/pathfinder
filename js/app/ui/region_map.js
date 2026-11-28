@@ -95,6 +95,15 @@ define([
             }, RegionMap.updateInterval);
         }
 
+        /**
+         * standard map element (DOM)
+         * @returns {HTMLElement|null}
+         */
+        getMapElement(){
+            let container = this._map ? this._map.getContainer() : null;
+            return container ? $(container)[0] || null : null;
+        }
+
         get regionId(){
             return this._regionId;
         }
@@ -354,15 +363,18 @@ define([
 
             // active (selected) system of the standard map
             let activeSystemId = 0;
-            let container = this._map ? this._map.getContainer() : null;
-            let activeSystemEl = container ? container[0].querySelector(`.${MapUtil.config.systemActiveClass}`) : null;
+            let mapEl = this.getMapElement();
+            let activeSystemEl = mapEl ? mapEl.querySelector(`.${MapUtil.config.systemActiveClass}`) : null;
             if(activeSystemEl){
                 activeSystemId = parseInt($(activeSystemEl).data('systemId')) || 0;
+            }else{
+                // system not on the map, selected in the region view
+                activeSystemId = this._virtualSystemId || 0;
             }
 
             // systems drawn on the map but not yet in the map data (added since the last map update)
-            let drawnSystemIds = new Set(container ?
-                [...container[0].querySelectorAll(`.${MapUtil.config.systemClass}`)].map(el => $(el).data('systemId')) : []);
+            let drawnSystemIds = new Set(mapEl ?
+                [...mapEl.querySelectorAll(`.${MapUtil.config.systemClass}`)].map(el => $(el).data('systemId')) : []);
 
             return {systems, connections, users, activeSystemId, drawnSystemIds};
         }
@@ -475,7 +487,7 @@ define([
             }
 
             this._infoEl.textContent = `${whCount} wormhole connection${whCount === 1 ? '' : 's'} in this region` +
-                ' · hover a system for its name, scroll to zoom';
+                ' · click a system for its details, scroll to zoom';
         }
 
         // view (pan/zoom) --------------------------------------------------------------------------------------------
@@ -666,28 +678,65 @@ define([
          * @returns {HTMLElement|undefined}
          */
         getSystemElement(systemId){
-            let container = this._map ? this._map.getContainer() : null;
-            if(!container){
+            let mapEl = this.getMapElement();
+            if(!mapEl){
                 return;
             }
-            return [...container[0].querySelectorAll(`.${MapUtil.config.systemClass}`)]
+            return [...mapEl.querySelectorAll(`.${MapUtil.config.systemClass}`)]
                 .find(el => $(el).data('systemId') === systemId);
         }
 
         /**
-         * click on a system -> select it if it is on the map (system modules below the map)
-         * -> region maps are read only: systems are never added from here
+         * click on a system -> select it, system modules show below the map
+         * -> on the map: select it there (all modules, e.g. signatures)
+         * -> not on the map: read only modules (info, killboard, graphs, route) with system data that is not saved.
+         *    Region maps never add systems
          * @param systemId  CCP systemId
          */
         onSystemClick(systemId){
+            let mapEl = this.getMapElement();
+            if(!mapEl){
+                return;
+            }
             let systemEl = this.getSystemElement(systemId);
             if(systemEl){
+                this._virtualSystemId = 0;
                 MapUtil.showSystemInfo(this._map, $(systemEl));
                 this.drawOverlays();
+                return;
             }
+
+            this._virtualSystemId = systemId;
+            this.drawOverlays();
+            RegionMap.getSystemDetails(systemId, this._mapId).then(systemData => {
+                if(!systemData || this._virtualSystemId !== systemId){
+                    return;
+                }
+                // deselect systems on the standard map
+                for(let el of mapEl.getElementsByClassName(MapUtil.config.systemActiveClass)){
+                    el.classList.remove(MapUtil.config.systemActiveClass);
+                }
+                Util.setCurrentSystemData(this._mapId, systemData);
+                MapUtil.getTabContentElementByMapElement($(mapEl)).trigger('pf:renderSystemModules', {
+                    mapId: this._mapId,
+                    payload: systemData
+                });
+            });
         }
 
         // static data (cached for all instances) ------- --------------------------------------------------------------
+
+        /**
+         * system data for the system modules (system not on the map, not saved)
+         * @param systemId  CCP systemId
+         * @param mapId
+         * @returns {Promise<Object|null>}
+         */
+        static getSystemDetails(systemId, mapId){
+            return Util.request('GET', 'Region', [], {systemDetails: systemId, mapId: mapId})
+                .then(payload => (payload.data && payload.data.virtual) ? payload.data : null)
+                .catch(() => null);
+        }
 
         /**
          * @returns {Promise<Array>}
