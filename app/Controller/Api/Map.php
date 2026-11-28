@@ -820,8 +820,8 @@ class Map extends Controller\AccessController {
             // get map and check map access
             if( !is_null($map = $activeCharacter->getMap($mapId)) ){
                 // check character log (current system) and manipulate map (e.g. add new system)
-                // -> not for region maps: systems are not added by location (regionId set)
-                if($mapTracking && !$map->regionId){
+                // -> region maps: only wormhole jumps (systems outside the region, at a free position)
+                if($mapTracking){
                     $map = $this->updateMapByCharacter($map, $activeCharacter, $newSystemPositions);
                 }
 
@@ -952,7 +952,8 @@ class Map extends Controller\AccessController {
                     $addConnection = false;
                     $route = [];
 
-                    switch($mapScope->name){
+                    // region maps: always "wh" (stargate jumps are already drawn by the region view)
+                    switch($map->regionId ? 'wh' : $mapScope->name){
                         case 'all':
                             if($sameSystem){
                                 $addSourceSystem = true;
@@ -1032,6 +1033,9 @@ class Map extends Controller\AccessController {
                         $sourceSystem &&
                         !$sourceExists
                     ){
+                        if($map->regionId){
+                            ['x' => $systemPosX, 'y' => $systemPosY] = Controller\Api\Rest\Region::getFreePosition($map);
+                        }
                         $sourceSystem = $map->saveSystem($sourceSystem, $character, $systemPosX, $systemPosY);
                         // get updated maps object
                         if($sourceSystem){
@@ -1056,6 +1060,10 @@ class Map extends Controller\AccessController {
                         $targetSystem &&
                         !$targetExists
                     ){
+                        if($map->regionId){
+                            $taken = $sourceSystem && $sourceSystem->posX !== null ? [[(int)$sourceSystem->posX, (int)$sourceSystem->posY]] : [];
+                            ['x' => $systemPosX, 'y' => $systemPosY] = Controller\Api\Rest\Region::getFreePosition($map, $taken);
+                        }
                         $targetSystem = $map->saveSystem($targetSystem, $character, $systemPosX, $systemPosY);
                         // get updated maps object
                         if($targetSystem){

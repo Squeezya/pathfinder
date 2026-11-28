@@ -255,10 +255,10 @@ class Region extends AbstractRestController {
      * -> region maps: nobody positions systems by hand. Scan a grid from the right edge (the region layout keeps
      *    its aspect ratio, so there is usually room on the right) for a spot away from all systems
      * @param \Exodus4D\Pathfinder\Model\Pathfinder\MapModel $map
+     * @param array<int, array{0: int, 1: int}> $taken  more taken positions (e.g. a system saved right before)
      * @return array{x: int, y: int}
      */
-    public static function getFreePosition(\Exodus4D\Pathfinder\Model\Pathfinder\MapModel $map) : array {
-        $taken = [];
+    public static function getFreePosition(\Exodus4D\Pathfinder\Model\Pathfinder\MapModel $map, array $taken = []) : array {
         foreach($map->getSystemsData() as $systemData){
             $taken[] = [(int)$systemData->position->x, (int)$systemData->position->y];
         }
