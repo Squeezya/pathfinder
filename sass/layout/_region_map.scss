@@ -332,9 +332,13 @@ $wh-gone:   #7a7a7a;
     }
 
 
-    // scan age: not scanned in the last 24h (or never) -> dimmed dot (opaque: links stay hidden behind it)
+    // scan age: full color <2h, slightly dimmed <24h, dimmed if older or never (opaque: links stay hidden behind it)
+    &.pf-region-map-scan-aging .pf-region-map-dot {
+      filter: brightness(0.78) saturate(0.9);
+    }
+
     &.pf-region-map-scan-old .pf-region-map-dot {
-      filter: brightness(0.55) saturate(0.8);
+      filter: brightness(0.5) saturate(0.8);
     }
 
     // Jove Observatory beacon (top left of the dot)
