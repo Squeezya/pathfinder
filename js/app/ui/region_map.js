@@ -34,13 +34,16 @@ define([
 
         /**
          * @param areaEl    map area element of the map tab
-         * @param options   {mapId: int, regionId: int, map: jsPlumb instance}
+         * @param options   {mapId: int, regionId: int, map: jsPlumb instance,
+         *                   addSystem: (map, systemId, position) => Promise<HTMLElement>}
          */
         constructor(areaEl, options = {}){
             this._areaEl = areaEl;
             this._mapId = options.mapId;
             this._regionId = options.regionId;
             this._map = options.map;
+            this._options = options;
+            this._pendingSystemIds = new Set();
             this._regionData = null;
             this._layout = null;
 
@@ -48,14 +51,13 @@ define([
 
             // toolbar
             let toolbarEl = Object.assign(document.createElement('div'), {className: 'pf-region-map-toolbar'});
-            this._fitEl = Object.assign(document.createElement('i'), {
-                className: 'fas fa-fw fa-expand-arrows-alt pf-region-map-button',
-                title: 'Fit region'
-            });
-            this._toggleEl = Object.assign(document.createElement('i'), {
-                className: 'fas fa-fw fa-sitemap pf-region-map-button',
-                title: 'Show the standard map (edit connections). Click again for the region view'
-            });
+            let newButton = (icon, title) => {
+                let buttonEl = Object.assign(document.createElement('span'), {className: 'pf-region-map-button', title: title});
+                buttonEl.append(Object.assign(document.createElement('i'), {className: `fas fa-fw ${icon}`}));
+                return buttonEl;
+            };
+            this._fitEl = newButton('fa-expand-arrows-alt', 'Fit the whole region');
+            this._toggleEl = newButton('fa-sitemap', 'Switch to the standard map (boxes and connections, e.g. to set EOL or mass). Click again for the region view');
             this._titleEl = Object.assign(document.createElement('span'), {className: 'pf-region-map-title'});
             toolbarEl.append(this._titleEl, this._fitEl, this._toggleEl);
 
@@ -348,7 +350,11 @@ define([
                 activeSystemId = parseInt($(activeSystemEl).data('systemId')) || 0;
             }
 
-            return {systems, connections, users, activeSystemId};
+            // systems drawn on the map but not yet in the map data (added since the last map update)
+            let drawnSystemIds = new Set(container ?
+                [...container[0].querySelectorAll(`.${MapUtil.config.systemClass}`)].map(el => $(el).data('systemId')) : []);
+
+            return {systems, connections, users, activeSystemId, drawnSystemIds};
         }
 
         /**
@@ -385,7 +391,7 @@ define([
             // nodes --------------------------------------------------------------------------------------------------
             for(let [systemId, node] of nodes){
                 let el = node.el;
-                el.classList.toggle('pf-region-map-node-mapped', mapData.systems.has(systemId));
+                el.classList.toggle('pf-region-map-node-mapped', mapData.systems.has(systemId) || mapData.drawnSystemIds.has(systemId));
                 el.classList.toggle('pf-region-map-node-current', systemId === locationId);
                 el.classList.toggle('pf-region-map-node-active', systemId === mapData.activeSystemId);
 
@@ -645,22 +651,49 @@ define([
         }
 
         /**
-         * click on a system
-         * -> on the map: select it (shows the system modules below the map)
-         * -> region view is read only: systems are added/edited on the standard map
+         * system element on the standard map
+         * @param systemId  CCP systemId
+         * @returns {HTMLElement|undefined}
+         */
+        getSystemElement(systemId){
+            let container = this._map ? this._map.getContainer() : null;
+            if(!container){
+                return;
+            }
+            return [...container[0].querySelectorAll(`.${MapUtil.config.systemClass}`)]
+                .find(el => $(el).data('systemId') === systemId);
+        }
+
+        /**
+         * click on a system -> select it (system modules below the map: signatures, killboard, graphs, ...)
+         * -> not on the map yet: add it first (modules need a map system, e.g. for signatures),
+         *    at its region layout position so the standard map looks like the region
          * @param systemId  CCP systemId
          */
         onSystemClick(systemId){
             if(!this._map || !this._layout){
                 return;
             }
-            let systemData = MapUtil.getSystemDataFromMapData(Util.getCurrentMapData(this._mapId), systemId, 'systemId');
-            if(systemData){
-                let systemEl = document.getElementById(MapUtil.getSystemId(this._mapId, systemData.id));
+            let select = systemEl => {
                 if(systemEl){
                     MapUtil.showSystemInfo(this._map, $(systemEl));
                     this.drawOverlays();
                 }
+            };
+
+            let systemEl = this.getSystemElement(systemId);
+            if(systemEl){
+                select(systemEl);
+            }else if(this._options.addSystem && !this._pendingSystemIds.has(systemId)){
+                let node = this._layout.nodes.get(systemId);
+                this._pendingSystemIds.add(systemId);
+                this._options.addSystem(this._map, systemId, {
+                    x: Math.round(node.x * RegionMap.mapPositionScale),
+                    y: Math.round(node.y * RegionMap.mapPositionScale)
+                })
+                    .then(select)
+                    .catch(Util.handleAjaxErrorResponse)
+                    .finally(() => this._pendingSystemIds.delete(systemId));
             }
         }
 
@@ -713,6 +746,7 @@ define([
 
     RegionMap.systemSpacing = 70;                                   // px between neighbouring systems
     RegionMap.dotRadius = 7;                                        // screen px
+    RegionMap.mapPositionScale = 1.6;                               // region layout -> standard map position
     RegionMap.labelMinSpacing = 60;                                 // screen px between systems to show labels
     RegionMap.updateInterval = 3000;                                // ms between redraws of dynamic data
     RegionMap.standardViewClass = 'pf-map-area-region-standard';    // map area class: standard map shown
