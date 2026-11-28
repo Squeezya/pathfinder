@@ -176,18 +176,6 @@
 
     cursor: pointer;
 
-    // on this map
-    &.pf-region-map-node-mapped {
-
-      .pf-region-map-ring {
-        stroke: colors.$teal-lightest;
-      }
-
-      .pf-region-map-label {
-        fill: colors.$gray-lightest;
-      }
-    }
-
     &.pf-region-map-node-current {
       .pf-region-map-ring {
         stroke: colors.$green-light;
