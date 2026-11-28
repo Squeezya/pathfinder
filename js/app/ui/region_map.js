@@ -964,8 +964,18 @@ define([
 
         // view (pan/zoom) --------------------------------------------------------------------------------------------
 
-        setViewBox(x, y, w, h){
+        /**
+         * @param x
+         * @param y
+         * @param w
+         * @param h
+         * @param userView  false: set by a resize -> keep the view the user chose (zoom, pan, fit) for the next resize
+         */
+        setViewBox(x, y, w, h, userView = true){
             this._viewBox = {x, y, w, h};
+            if(userView){
+                this._userView = {x, y, w, h};
+            }
             this._svgEl.setAttribute('viewBox', `${x} ${y} ${w} ${h}`);
             this.applyScale();
         }
@@ -1166,7 +1176,8 @@ define([
             });
             this._svgEl.addEventListener('pointercancel', endDrag);
 
-            // keep the scale on resize, adapt the visible area to the new aspect ratio
+            // resize (e.g. maximize, height drag): show the same part of the region -> the last view the user chose
+            // (zoom, pan, fit) fitted into the new size, centered. Maximize and back returns to the exact same view
             // -> fit the region on the first real size (map tab was hidden while the region loaded)
             this._resizeObserver = new ResizeObserver(() => {
                 let rect = this._svgEl.getBoundingClientRect();
@@ -1177,9 +1188,16 @@ define([
                     this._sized = true;
                     this.fitView();
                 }else{
-                    let vb = this._viewBox;
+                    let view = this._userView || this._viewBox;
+                    let ratio = rect.width / rect.height;
+                    let w = view.w, h = view.h;
+                    if(w / h > ratio){
+                        h = w / ratio;
+                    }else{
+                        w = h * ratio;
+                    }
                     this._unitsPerPx = 0;
-                    this.setViewBox(vb.x, vb.y, vb.w, vb.w * rect.height / rect.width);
+                    this.setViewBox(view.x + view.w / 2 - w / 2, view.y + view.h / 2 - h / 2, w, h, false);
                 }
             });
             this._resizeObserver.observe(this._svgEl);
