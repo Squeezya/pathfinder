@@ -258,11 +258,11 @@ $wh-gone:   #7a7a7a;
     }
 
     // selected on the map (system modules below show this system)
-    // selected: thin ring in the system color
+    // selected: white ring with a small gap around the dot (hover: white border on the dot itself)
     &.pf-region-map-node-active {
       .pf-region-map-ring {
-        stroke: currentColor;
-        stroke-width: 1.5;
+        stroke: colors.$gray-lightest;
+        stroke-width: 2;
       }
     }
 
