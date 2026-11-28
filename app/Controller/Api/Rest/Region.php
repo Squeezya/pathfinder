@@ -133,7 +133,7 @@ class Region extends AbstractRestController {
         }
 
         // schematic 2D positions (layout of the in-game 2D map, from CCP's SDE)
-        $positions2D = $this->getPositions2D();
+        $positions2D = self::getPositions2D();
         foreach($systems as $id => $system){
             $systems[$id]['x2d'] = $positions2D[$id][0] ?? null;
             $systems[$id]['y2d'] = $positions2D[$id][1] ?? null;
@@ -183,12 +183,80 @@ class Region extends AbstractRestController {
     }
 
     /**
+     * region map: put every system of the map's region on the map (missing ones only, inactive ones get reactivated)
+     * -> positions: region layout (SDE 2D positions), scaled into the max map size
+     * -> region maps do not add systems by location tracking, so the map holds exactly its region
+     * @param \Exodus4D\Pathfinder\Model\Pathfinder\MapModel $map
+     * @param \Exodus4D\Pathfinder\Model\Pathfinder\CharacterModel $character
+     * @param \DB\SQL $universeDB
+     * @return int number of added systems
+     * @throws \Exception
+     */
+    public static function addRegionSystems(
+        \Exodus4D\Pathfinder\Model\Pathfinder\MapModel $map,
+        \Exodus4D\Pathfinder\Model\Pathfinder\CharacterModel $character,
+        \DB\SQL $universeDB
+    ) : int {
+        $regionId = (int)$map->regionId;
+        if(!$regionId || $map->dry()){
+            return 0;
+        }
+
+        $systemIds = array_map(fn(array $row) : int => (int)$row['systemId'], $universeDB->exec(
+            'SELECT `systemId` FROM `system_neighbour` WHERE `regionId` = :regionId',
+            [':regionId' => $regionId],
+            self::CACHE_TTL
+        ));
+
+        // systems already on the map (active)
+        $existingIds = [];
+        foreach($map->getSystemsData() as $systemData){
+            $existingIds[(int)$systemData->systemId] = true;
+        }
+        $missingIds = array_values(array_filter($systemIds, fn(int $id) : bool => !isset($existingIds[$id])));
+        if(empty($missingIds)){
+            return 0;
+        }
+
+        // region layout -> map coordinates (y points north in the SDE -> screen y = -y)
+        $positions2D = self::getPositions2D();
+        $regionPositions = array_intersect_key($positions2D, array_flip($systemIds));
+        $toMap = null;
+        if($regionPositions){
+            $xs = array_column($regionPositions, 0);
+            $ys = array_map(fn(array $p) : float => -$p[1], $regionPositions);
+            $minX = min($xs);
+            $minY = min($ys);
+            $width = max(max($xs) - $minX, 0.0001);
+            $height = max(max($ys) - $minY, 0.0001);
+            $pad = 20;
+            $scale = min((\Exodus4D\Pathfinder\Model\Pathfinder\SystemModel::MAX_POS_X - 2 * $pad) / $width,
+                (\Exodus4D\Pathfinder\Model\Pathfinder\SystemModel::MAX_POS_Y - 2 * $pad) / $height);
+            $toMap = fn(array $p) : array => [
+                'x' => (int)round(($p[0] - $minX) * $scale) + $pad,
+                'y' => (int)round((-$p[1] - $minY) * $scale) + $pad
+            ];
+        }
+
+        $added = 0;
+        foreach($missingIds as $systemId){
+            $system = $map->getNewSystem($systemId);
+            if($toMap && isset($positions2D[$systemId])){
+                $system->setData(['position' => $toMap($positions2D[$systemId])]);
+            }
+            $system->save($character);
+            $added++;
+        }
+        return $added;
+    }
+
+    /**
      * schematic 2D positions by systemId (export/csv/system_position2d.csv, see export/tools/build_system_position2d.php)
      * @return array
      */
-    protected function getPositions2D() : array {
+    public static function getPositions2D() : array {
         $positions = [];
-        $file = $this->getF3()->get('EXPORT') . 'csv/system_position2d.csv';
+        $file = \Base::instance()->get('EXPORT') . 'csv/system_position2d.csv';
         if(is_readable($file) && ($handle = fopen($file, 'r'))){
             fgets($handle); // header
             while(($line = fgets($handle)) !== false){
