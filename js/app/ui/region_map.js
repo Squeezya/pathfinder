@@ -431,11 +431,9 @@ define([
                 labelEl.textContent = system.name;
 
                 // wormhole mark inside the dot + destination tags under the name (shown by drawOverlays())
-                let whMarkEl = svgEl('g', {class: 'pf-region-map-whmark'});
-                whMarkEl.append(
-                    svgEl('circle', {class: 'pf-region-map-whmark-bg', r: RegionMap.dotRadius - 3}),
-                    svgEl('path', {class: 'pf-region-map-whmark-glyph', d: RegionMap.whGlyphPath})
-                );
+                // icons inside the dot (shown and placed by drawOverlays()): scan age clock, wormhole spiral
+                let iconsEl = svgEl('g', {class: 'pf-region-map-icons'});
+                iconsEl.innerHTML = RegionMap.getIconsSvg();
                 let whTagsEl = svgEl('text', {class: 'pf-region-map-label pf-region-map-whtags', y: RegionMap.dotRadius + 25, 'text-anchor': 'middle'});
 
                 groupEl.append(
@@ -443,8 +441,7 @@ define([
                     svgEl('circle', {class: 'pf-region-map-ring pf-region-map-ring-outer', r: RegionMap.dotRadius + 8}),
                     svgEl('circle', {class: 'pf-region-map-ring', r: RegionMap.dotRadius + 4}),
                     svgEl('circle', {class: 'pf-region-map-dot', r: RegionMap.dotRadius}),
-                    whMarkEl,
-                    svgEl('rect', {class: 'pf-region-map-scan', x: -RegionMap.dotRadius - 6, y: -RegionMap.dotRadius - 6, width: 6, height: 6, rx: 1}),
+                    iconsEl,
                     labelEl,
                     whTagsEl
                 );
@@ -611,6 +608,36 @@ define([
         }
 
         /**
+         * svg of the icons inside a system dot (scan age clock, wormhole spiral), each on a dark disc
+         * @returns {string}
+         */
+        static getIconsSvg(){
+            return '<g class="pf-region-map-scanmark"><circle class="pf-region-map-icon-bg" r="5.5"/>' +
+                    `<path class="pf-region-map-scanmark-glyph" d="${RegionMap.clockGlyphPath}"/></g>` +
+                '<g class="pf-region-map-whmark"><circle class="pf-region-map-icon-bg" r="5.5"/>' +
+                    `<path class="pf-region-map-whmark-glyph" transform="translate(0.8,-0.4)" d="${RegionMap.whGlyphPath}"/></g>`;
+        }
+
+        /**
+         * position the icons inside a dot: one icon centered, two side by side
+         * @param el        node (or legend) element
+         * @param hasScan   scan age clock shown
+         * @param hasWh     wormhole spiral shown
+         */
+        static placeIcons(el, hasScan, hasWh){
+            let both = hasScan && hasWh;
+            let scanEl = el.querySelector('.pf-region-map-scanmark');
+            let whEl = el.querySelector('.pf-region-map-whmark');
+            // a single icon is drawn larger
+            if(scanEl){
+                scanEl.setAttribute('transform', both ? 'translate(-6,0)' : 'scale(1.4)');
+            }
+            if(whEl){
+                whEl.setAttribute('transform', both ? 'translate(6,0)' : 'scale(1.4)');
+            }
+        }
+
+        /**
          * short age text: "5m", "3h", "2d"
          * @param seconds
          * @returns {string}
@@ -675,6 +702,7 @@ define([
                     el.classList.toggle(`pf-region-map-wh-${state}`, whState === state);
                 }
                 el.classList.toggle('pf-region-map-node-wh', wormholes.length > 0);
+                RegionMap.placeIcons(el, scanAge < RegionMap.scanAgingAge, wormholes.length > 0);
                 let tagsEl = el.querySelector('.pf-region-map-whtags');
                 let tagsKey = wormholes.map(wh => `${wh.state}:${wh.to}`).join('|');
                 if(tagsEl && tagsEl.dataset.key !== tagsKey){
@@ -1047,6 +1075,13 @@ define([
             let svgIcon = content => `<svg width="34" height="18" viewBox="-17 -9 34 18">${content}</svg>`;
             let dot = (cls, extra = '') => `<g class="pf-region-map-node ${cls}">` +
                 `<circle class="pf-region-map-ring" r="8"/><circle class="pf-region-map-dot" r="5"/>${extra}</g>`;
+            // system dot with icons inside, scaled down to fit the legend row
+            let iconDot = (cls, icons) => {
+                let groupEl = svgEl('g', {class: `pf-region-map-node pf-region-map-sec-0 ${cls}`, transform: 'scale(0.6)'});
+                groupEl.innerHTML = `<circle class="pf-region-map-dot" r="${RegionMap.dotRadius}"/>` + RegionMap.getIconsSvg();
+                RegionMap.placeIcons(groupEl, icons !== 'wh', icons !== 'scan');
+                return groupEl.outerHTML;
+            };
             let line = (cls, tag = 'line') => tag === 'line' ?
                 `<line x1="-15" y1="0" x2="15" y2="0" class="${cls}"/>` :
                 `<path d="M-15,4 Q0,-8 15,4" class="${cls}"/>`;
@@ -1059,19 +1094,15 @@ define([
                 ['', `<svg width="34" height="24" viewBox="-17 -12 34 24"><g class="pf-region-map-node pf-region-map-sec-0 pf-region-map-node-active pf-region-map-node-current">` +
                     '<circle class="pf-region-map-ring pf-region-map-ring-outer" r="11"/><circle class="pf-region-map-ring" r="7"/><circle class="pf-region-map-dot" r="4"/></g></svg>',
                     'selected, and you are there'],
+                ['Scanned', svgIcon(iconDot('pf-region-map-scan-fresh', 'scan')), `signatures pasted in the last ${RegionMap.scanFreshAge / 3600}h`],
+                ['', svgIcon(iconDot('pf-region-map-scan-aging', 'scan')), `scanned in the last ${RegionMap.scanAgingAge / 3600}h (no clock: older or never)`],
                 ...[['new', 'Wormholes', `wormhole signature found in the last ${RegionMap.whNewAge / 3600}h`],
                     ['normal', '', 'wormhole signature'],
                     ['eol', '', `end of life: under ${RegionMap.whEolTime / 3600}h left (estimated from its type and age), EOL or mass critical`],
                     ['gone', '', 'probably closed (older than its lifetime)']
-                ].map(([state, title, text]) => [title, svgIcon(
-                    `<g class="pf-region-map-node pf-region-map-sec-0 pf-region-map-node-wh pf-region-map-wh-${state}">` +
-                    `<circle class="pf-region-map-dot" r="8"/><g class="pf-region-map-whmark"><circle class="pf-region-map-whmark-bg" r="6"/>` +
-                    `<path class="pf-region-map-whmark-glyph" d="${RegionMap.whGlyphPath}"/></g></g>`), text]),
+                ].map(([state, title, text]) => [title, svgIcon(iconDot(`pf-region-map-node-wh pf-region-map-wh-${state}`, 'wh')), text]),
+                ['', svgIcon(iconDot('pf-region-map-scan-fresh pf-region-map-node-wh pf-region-map-wh-normal', 'both')), 'both: clock left, wormhole right'],
                 ['', `<span class="pf-region-map-legend-tags">C5 <s>H</s></span>`, 'where they lead (zoom in or hover; hover for age and time left)'],
-                ['Scanned', svgIcon(dot('pf-region-map-sec-0 pf-region-map-scan-fresh', '<rect class="pf-region-map-scan" x="-14" y="-9" width="6" height="6" rx="1"/>')),
-                    `signatures pasted in the last ${RegionMap.scanFreshAge / 3600}h`],
-                ['', svgIcon(dot('pf-region-map-sec-0 pf-region-map-scan-aging', '<rect class="pf-region-map-scan" x="-14" y="-9" width="6" height="6" rx="1"/>')),
-                    `scanned in the last ${RegionMap.scanAgingAge / 3600}h (no mark: older or never)`],
                 ['Pilots', svgIcon(dot('pf-region-map-sec-0', '<g class="pf-region-map-badge" transform="translate(7,-3)"><circle r="6"/><text text-anchor="middle" dominant-baseline="central">2</text></g>')), 'pilots with map access in that system'],
                 ['Stargate', svgIcon(line('pf-region-map-link pf-region-map-sec-0')), 'stargate in the constellation'],
                 ['', svgIcon(line('pf-region-map-link pf-region-map-link-constellation pf-region-map-sec-0')), 'to another constellation or region'],
@@ -1149,7 +1180,7 @@ define([
     };
 
     RegionMap.systemSpacing = 70;                                   // px between neighbouring systems
-    RegionMap.dotRadius = 10;                                       // screen px
+    RegionMap.dotRadius = 14;                                       // screen px (room for 2 icons inside)
     RegionMap.labelMinSpacing = 60;                                 // screen px between systems to show labels
     RegionMap.scanFreshAge = 2 * 3600;                              // s since the last scan: "fresh" mark
     RegionMap.scanAgingAge = 24 * 3600;                             // s since the last scan: "aging" mark, older: none
@@ -1158,6 +1189,7 @@ define([
     RegionMap.whDefaultLifetime = 16;                               // h, lifetime if the wormhole type is unknown (K162)
     RegionMap.whStateOrder = ['eol', 'new', 'normal', 'gone'];       // mark color of a system: first state found
     RegionMap.whGlyphPath = 'M-0.8,0 A0.8,0.8 0 0,1 0.8,0 A1.6,1.6 0 0,1 -2.4,0 A2.4,2.4 0 0,1 2.4,0 A3.2,3.2 0 0,1 -4,0';
+    RegionMap.clockGlyphPath = 'M0,-3.6 A3.6,3.6 0 1,1 0,3.6 A3.6,3.6 0 1,1 0,-3.6 M0,-2.2 V0 L1.6,1.1';
     RegionMap.updateInterval = 3000;                                // ms between redraws of dynamic data
     RegionMap.standardViewClass = 'pf-map-area-region-standard';    // map area class: standard map shown
     RegionMap._regionCache = new Map();
