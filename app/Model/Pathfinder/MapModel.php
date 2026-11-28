@@ -38,7 +38,7 @@ class MapModel extends AbstractMapTrackingModel {
      * -> 'active' is left out: deactivate a map with DELETE
      */
     const EDITABLE_FIELDS = [
-        'scopeId', 'typeId', 'name', 'icon',
+        'scopeId', 'typeId', 'name', 'icon', 'regionId',
         'deleteExpiredConnections', 'deleteEolConnections', 'persistentAliases', 'persistentSignatures',
         'trackAbyssalJumps', 'allowUnknownSystems', 'granularK162', 'allowGroups', 'logActivity', 'logHistory',
         'slackWebHookURL', 'slackUsername', 'slackIcon', 'slackChannelHistory', 'slackChannelRally',
@@ -78,6 +78,12 @@ class MapModel extends AbstractMapTrackingModel {
             ],
             'validate' => 'notDry',
             'activity-log' => true
+        ],
+        'regionId' => [
+            // k-space region (universe DB) -> the map is shown as a "region map" (0 = standard map)
+            'type' => Schema::DT_INT,
+            'nullable' => false,
+            'default' => 0
         ],
         'name' => [
             'type' => Schema::DT_VARCHAR128,
@@ -257,6 +263,7 @@ class MapModel extends AbstractMapTrackingModel {
             $mapData->id                                    = $this->id;
             $mapData->name                                  = $this->name;
             $mapData->icon                                  = $this->icon;
+            $mapData->regionId                              = (int)$this->regionId;
             $mapData->deleteExpiredConnections              = $this->deleteExpiredConnections;
             $mapData->deleteEolConnections                  = $this->deleteEolConnections;
             $mapData->persistentAliases                     = $this->persistentAliases;
@@ -458,6 +465,16 @@ class MapModel extends AbstractMapTrackingModel {
     protected function set_icon($icon){
         $icon = is_string($icon) ? trim($icon) : '';
         return preg_match('/^fa-[a-z0-9-]{1,60}$/', $icon) ? $icon : 'fa-desktop';
+    }
+
+    /**
+     * region map: k-space regionId, anything else -> 0 (standard map)
+     * @param mixed $regionId
+     * @return int
+     */
+    protected function set_regionId($regionId){
+        $regionId = (int)$regionId;
+        return ($regionId >= 10000000 && $regionId < 11000000) ? $regionId : 0;
     }
 
     /**
