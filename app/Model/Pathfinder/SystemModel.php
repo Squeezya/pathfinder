@@ -126,6 +126,10 @@ class SystemModel extends AbstractMapTrackingModel {
             'type' => Schema::DT_TIMESTAMP,
             'default' => null
         ],
+        'lastScanned' => [
+            'type' => Schema::DT_TIMESTAMP,
+            'default' => null
+        ],
         'rallyPoke' => [
             'type' => Schema::DT_BOOL,
             'nullable' => false,
@@ -231,6 +235,7 @@ class SystemModel extends AbstractMapTrackingModel {
             $data->drifter                  = $this->isDrifter();
             $data->rallyUpdated             = $this->rallyUpdated ? strtotime($this->rallyUpdated) : false;
             $data->rallyPoke                = $this->rallyPoke;
+            $data->lastScanned              = $this->lastScanned ? strtotime($this->lastScanned) : null;
             $data->description              = $this->description ? : '';
 
             $data->groupId                  = $this->groupId ? $this->get('groupId', true) : null;
@@ -949,6 +954,21 @@ class SystemModel extends AbstractMapTrackingModel {
             // clear system cache here
             // -> Signature model updates should NOT update the system cache on change
             //    because a "bulk" change to signatures would clear the system cache multiple times
+            $this->clearCacheData();
+        }
+    }
+
+    /**
+     * mark this system as scanned now (signatures pasted or added)
+     * -> plain UPDATE: a scan is not a system change ("updated" and the activity log stay as they are)
+     * -> also set when the pasted signatures are unchanged, so a re-scan counts
+     */
+    public function touchScanned() : void {
+        if(!$this->dry()){
+            $this->db->exec(
+                'UPDATE ' . $this->getTable() . ' SET `lastScanned` = NOW() WHERE `id` = :id',
+                [':id' => $this->_id]
+            );
             $this->clearCacheData();
         }
     }

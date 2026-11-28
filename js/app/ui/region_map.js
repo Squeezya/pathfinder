@@ -356,6 +356,8 @@ define([
 
                 let titleEl = svgEl('title');
                 titleEl.textContent = `${system.name} (${system.trueSec.toFixed(1)})\n${system.constellation.name} - ${system.region.name}`;
+                node.title = titleEl.textContent;
+                node.titleEl = titleEl;
 
                 let labelEl = svgEl('text', {class: 'pf-region-map-label', y: 21, 'text-anchor': 'middle'});
                 labelEl.textContent = system.name;
@@ -364,6 +366,7 @@ define([
                     titleEl,
                     svgEl('circle', {class: 'pf-region-map-ring', r: RegionMap.dotRadius + 4}),
                     svgEl('circle', {class: 'pf-region-map-dot', r: RegionMap.dotRadius}),
+                    svgEl('rect', {class: 'pf-region-map-scan', x: -12, y: -12, width: 6, height: 6, rx: 1}),
                     labelEl
                 );
 
@@ -440,6 +443,21 @@ define([
         }
 
         /**
+         * short age text: "5m", "3h", "2d"
+         * @param seconds
+         * @returns {string}
+         */
+        static formatAge(seconds){
+            if(seconds < 3600){
+                return `${Math.max(1, Math.round(seconds / 60))}m`;
+            }
+            if(seconds < 86400 * 2){
+                return `${Math.round(seconds / 3600)}h`;
+            }
+            return `${Math.round(seconds / 86400)}d`;
+        }
+
+        /**
          * css class for a wormhole connection, by its "worst" type
          * @param connection
          * @returns {string}
@@ -476,6 +494,18 @@ define([
                 el.classList.toggle('pf-region-map-node-mapped', mapData.systems.has(systemId) || mapData.drawnSystemIds.has(systemId));
                 el.classList.toggle('pf-region-map-node-current', systemId === locationId);
                 el.classList.toggle('pf-region-map-node-active', systemId === mapData.activeSystemId);
+
+                // scan age: when signatures were last pasted/added -----------------------------------------------------
+                let lastScanned = Util.getObjVal(mapData.systems.get(systemId) || {}, 'lastScanned') || 0;
+                let scanAge = lastScanned ? Math.max(0, Date.now() / 1000 - lastScanned) : Infinity;
+                el.classList.toggle('pf-region-map-scan-fresh', scanAge < RegionMap.scanFreshAge);
+                el.classList.toggle('pf-region-map-scan-aging', scanAge >= RegionMap.scanFreshAge && scanAge < RegionMap.scanAgingAge);
+                if(node.titleEl){
+                    let scanText = lastScanned ? `scanned ${RegionMap.formatAge(scanAge)} ago` : 'not scanned';
+                    if(node.titleEl.textContent !== `${node.title}\n${scanText}`){
+                        node.titleEl.textContent = `${node.title}\n${scanText}`;
+                    }
+                }
 
                 let badgeEl = el.querySelector('.pf-region-map-badge');
                 let userCount = mapData.users.get(systemId) || 0;
@@ -809,6 +839,10 @@ define([
                     '1.0 … 0.5 highsec, 0.4 … 0.1 lowsec, nullsec'],
                 ['You', svgIcon(dot('pf-region-map-sec-0 pf-region-map-node-current')), 'your current location'],
                 ['Selected', svgIcon(dot('pf-region-map-sec-0 pf-region-map-node-active')), 'selected system (details below the map)'],
+                ['Scanned', svgIcon(dot('pf-region-map-sec-0 pf-region-map-scan-fresh', '<rect class="pf-region-map-scan" x="-14" y="-9" width="6" height="6" rx="1"/>')),
+                    `signatures pasted in the last ${RegionMap.scanFreshAge / 3600}h`],
+                ['', svgIcon(dot('pf-region-map-sec-0 pf-region-map-scan-aging', '<rect class="pf-region-map-scan" x="-14" y="-9" width="6" height="6" rx="1"/>')),
+                    `scanned in the last ${RegionMap.scanAgingAge / 3600}h (no mark: older or never)`],
                 ['Pilots', svgIcon(dot('pf-region-map-sec-0', '<g class="pf-region-map-badge" transform="translate(7,-3)"><circle r="6"/><text text-anchor="middle" dominant-baseline="central">2</text></g>')), 'pilots with map access in that system'],
                 ['Stargate', svgIcon(line('pf-region-map-link pf-region-map-sec-0')), 'stargate in the constellation'],
                 ['', svgIcon(line('pf-region-map-link pf-region-map-link-constellation pf-region-map-sec-0')), 'to another constellation or region'],
@@ -887,6 +921,8 @@ define([
     RegionMap.systemSpacing = 70;                                   // px between neighbouring systems
     RegionMap.dotRadius = 7;                                        // screen px
     RegionMap.labelMinSpacing = 60;                                 // screen px between systems to show labels
+    RegionMap.scanFreshAge = 2 * 3600;                              // s since the last scan: "fresh" mark
+    RegionMap.scanAgingAge = 24 * 3600;                             // s since the last scan: "aging" mark, older: none
     RegionMap.updateInterval = 3000;                                // ms between redraws of dynamic data
     RegionMap.standardViewClass = 'pf-map-area-region-standard';    // map area class: standard map shown
     RegionMap._regionCache = new Map();

@@ -102,6 +102,9 @@ class Signature extends AbstractRestController {
                     $system->reset(false);
                     $system->updateSignaturesHistory($activeCharacter, 'sync');
                 }
+
+                // pasted scan result -> system scanned now (even if nothing changed)
+                $system->touchScanned();
             }
         }
 
@@ -132,6 +135,7 @@ class Signature extends AbstractRestController {
                 $signaturesData[] = $signature->getData();
 
                 $signature->systemId->updateSignaturesHistory($activeCharacter, 'add');
+                $signature->systemId->touchScanned();
             }
         }
 
