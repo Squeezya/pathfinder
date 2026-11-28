@@ -58,6 +58,9 @@
   }
 }
 
+// Jove Observatory beacon
+$jove: #7fd4ff;
+
 // scan age (region map dot color)
 $scan-fresh: #5fd35f;
 $scan-aging: #e8a21c;
@@ -308,6 +311,33 @@ $wh-gone:   #7a7a7a;
 
     &.pf-region-map-scan-aging .pf-region-map-dot {
       fill: $scan-aging;
+    }
+
+    // Jove Observatory beacon (top left of the dot)
+    .pf-region-map-jove {
+      display: none;
+      pointer-events: none;
+    }
+
+    &.pf-region-map-node-jove .pf-region-map-jove {
+      display: inline;
+    }
+
+    .pf-region-map-jove-bg {
+      fill: #0b0f14;
+      stroke: $jove;
+      stroke-width: 1;
+    }
+
+    .pf-region-map-jove-tower {
+      fill: $jove;
+    }
+
+    .pf-region-map-jove-arcs {
+      fill: none;
+      stroke: $jove;
+      stroke-width: 1.1;
+      stroke-linecap: round;
     }
 
     .pf-region-map-badge {
