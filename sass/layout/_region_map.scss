@@ -58,6 +58,17 @@
   }
 }
 
+// wormhole states (region map wormhole marks)
+$wh-new:    #3fe0ff;
+$wh-normal: #f0f0f0;
+$wh-eol:    #ff4040;
+$wh-gone:   #7a7a7a;
+
+@keyframes pf-region-map-wh-eol {
+  0%, 100% { fill: rgba(colors.$gray-darkest, 0.9); }
+  50%      { fill: rgba(#ff4040, 0.45); }
+}
+
 .pf-region-map {
   position: absolute;
   inset: 0;
@@ -132,6 +143,15 @@
 
       text {
         font-family: "Oxygen Bold", sans-serif;
+      }
+    }
+
+    .pf-region-map-legend-tags {
+      font-weight: bold;
+      color: $wh-normal;
+
+      s {
+        color: $wh-gone;
       }
     }
 
@@ -227,7 +247,7 @@
     cursor: pointer;
 
     &.pf-region-map-node-current {
-      .pf-region-map-ring {
+      .pf-region-map-ring:not(.pf-region-map-ring-outer) {
         stroke: colors.$green-light;
         stroke-width: 3;
       }
@@ -239,11 +259,56 @@
 
     // selected on the map (system modules below show this system)
     &.pf-region-map-node-active {
-      .pf-region-map-ring {
+      .pf-region-map-ring:not(.pf-region-map-ring-outer) {
         stroke: colors.$orange-dark;
         stroke-width: 3;
       }
     }
+
+    // selected AND current location: orange ring inside, green ring outside
+    &.pf-region-map-node-active.pf-region-map-node-current {
+      .pf-region-map-ring-outer {
+        stroke: colors.$green-light;
+        stroke-width: 3;
+      }
+    }
+
+    // wormhole mark inside the dot (wormhole signatures): color by the most urgent wormhole
+    .pf-region-map-whmark {
+      display: none;
+      pointer-events: none;
+    }
+
+    .pf-region-map-whmark-bg {
+      fill: rgba(colors.$gray-darkest, 0.9);
+    }
+
+    .pf-region-map-whmark-glyph {
+      fill: none;
+      stroke: $wh-normal;
+      stroke-width: 1.4;
+      stroke-linecap: round;
+    }
+
+    &.pf-region-map-node-wh .pf-region-map-whmark {
+      display: inline;
+    }
+
+    &.pf-region-map-wh-new .pf-region-map-whmark-glyph { stroke: $wh-new; }
+    &.pf-region-map-wh-gone .pf-region-map-whmark-glyph { stroke: $wh-gone; }
+    &.pf-region-map-wh-eol {
+      .pf-region-map-whmark-glyph { stroke: $wh-eol; }
+      .pf-region-map-whmark-bg { animation: pf-region-map-wh-eol 1.6s ease-in-out infinite; }
+    }
+
+    // destination tags under the name (e.g. "C5 H"), each colored by its wormhole state
+    .pf-region-map-whtags {
+      font-weight: bold;
+    }
+    .pf-region-map-whtag-normal { fill: $wh-normal; }
+    .pf-region-map-whtag-new { fill: $wh-new; }
+    .pf-region-map-whtag-eol { fill: $wh-eol; }
+    .pf-region-map-whtag-gone { fill: $wh-gone; text-decoration: line-through; }
 
     // scan age mark (top left of the dot): hidden unless fresh/aging
     .pf-region-map-scan {
