@@ -165,8 +165,9 @@ define([
             let addNode = (system, x, y) => nodes.set(system.id, {
                 system: system,
                 border: !!system.border,
-                w: Math.max(16, system.name.length * 5.6),     // dot + label below it
-                h: 30,
+                // dots have a fixed screen size -> keep systems apart by a part of the system spacing
+                w: RegionMap.systemSpacing * 0.55,
+                h: RegionMap.systemSpacing * 0.55,
                 x0: x, y0: y,
                 x: x, y: y
             });
@@ -225,7 +226,7 @@ define([
             // normalize to a 0/0 origin with padding
             let pad = 50;
             let left = Math.min(...list.map(n => n.x - n.w / 2));
-            let top = Math.min(...list.map(n => n.y - 10));
+            let top = Math.min(...list.map(n => n.y - n.h / 2));
             for(let node of list){
                 node.x = Math.round(node.x - left + pad);
                 node.y = Math.round(node.y - top + pad);
@@ -234,7 +235,7 @@ define([
             return {
                 nodes: nodes,
                 width: Math.max(...list.map(n => n.x + n.w / 2)) + pad,
-                height: Math.max(...list.map(n => n.y + 20)) + pad
+                height: Math.max(...list.map(n => n.y + n.h / 2)) + pad
             };
         }
 
@@ -268,25 +269,25 @@ define([
                 let system = node.system;
                 let groupEl = svgEl('g', {
                     class: ['pf-region-map-node', node.border ? 'pf-region-map-node-border' : '', Util.getTrueSecClassForSystem(system.trueSec)].join(' ').trim(),
-                    transform: `translate(${node.x},${node.y})`,
+                    transform: this.getNodeTransform(node),
                     'data-id': system.id
                 });
 
                 let titleEl = svgEl('title');
                 titleEl.textContent = `${system.name} (${system.trueSec.toFixed(1)})\n${system.constellation.name} - ${system.region.name}`;
 
-                let labelEl = svgEl('text', {class: 'pf-region-map-label', y: 16, 'text-anchor': 'middle'});
+                let labelEl = svgEl('text', {class: 'pf-region-map-label', y: 21, 'text-anchor': 'middle'});
                 labelEl.textContent = system.name;
 
                 groupEl.append(
                     titleEl,
-                    svgEl('circle', {class: 'pf-region-map-ring', r: 10}),
+                    svgEl('circle', {class: 'pf-region-map-ring', r: RegionMap.dotRadius + 4}),
                     svgEl('circle', {class: 'pf-region-map-dot', r: RegionMap.dotRadius}),
                     labelEl
                 );
 
                 if(node.border){
-                    let regionEl = svgEl('text', {class: 'pf-region-map-label pf-region-map-label-region', y: 26, 'text-anchor': 'middle'});
+                    let regionEl = svgEl('text', {class: 'pf-region-map-label pf-region-map-label-region', y: 32, 'text-anchor': 'middle'});
                     regionEl.textContent = system.region.name;
                     groupEl.append(regionEl);
                 }
@@ -392,7 +393,7 @@ define([
                 let userCount = mapData.users.get(systemId) || 0;
                 if(userCount){
                     if(!badgeEl){
-                        badgeEl = svgEl('g', {class: 'pf-region-map-badge', transform: 'translate(9,-9)'});
+                        badgeEl = svgEl('g', {class: 'pf-region-map-badge', transform: 'translate(8,-8)'});
                         badgeEl.append(svgEl('circle', {r: 7}), svgEl('text', {'text-anchor': 'middle', 'dominant-baseline': 'central'}));
                         el.append(badgeEl);
                     }
@@ -430,24 +431,26 @@ define([
                     let index = stubCount.get(node) || 0;
                     stubCount.set(node, index + 1);
 
+                    // screen px, relative to the node (scaled like the node)
                     let angle = (-90 + 40 * (index % 2 ? Math.ceil(index / 2) : -Math.ceil(index / 2))) * Math.PI / 180;
-                    let length = 34;
-                    let x2 = node.x + Math.cos(angle) * length;
-                    let y2 = node.y + Math.sin(angle) * length;
+                    let length = 30;
+                    let x2 = Math.round(Math.cos(angle) * length);
+                    let y2 = Math.round(Math.sin(angle) * length);
 
                     let label = other.alias && other.alias !== other.name ? `${other.alias}` : other.name;
                     if(other.security && other.security !== label && !/^(H|L|0\.0)$/.test(other.security)){
                         label = `${other.security} ${label}`;
                     }
 
-                    let groupEl = svgEl('g', {class: cls + ' pf-region-map-wh-stub'});
+                    let groupEl = svgEl('g', {class: cls + ' pf-region-map-wh-stub', transform: this.getNodeTransform(node)});
+                    groupEl.pfNode = node;
                     let titleEl = svgEl('title');
                     titleEl.textContent = `${node.system.name} ⇄ ${other.name}${other.alias && other.alias !== other.name ? ` (${other.alias})` : ''}`;
                     let textEl = svgEl('text', {x: x2, y: y2 - 4, 'text-anchor': 'middle'});
                     textEl.textContent = label;
                     groupEl.append(
                         titleEl,
-                        svgEl('line', {x1: node.x, y1: node.y, x2: x2, y2: y2}),
+                        svgEl('line', {x1: 0, y1: 0, x2: x2, y2: y2}),
                         svgEl('circle', {cx: x2, cy: y2, r: 3}),
                         textEl
                     );
@@ -456,7 +459,7 @@ define([
             }
 
             this._infoEl.textContent = `${whCount} wormhole connection${whCount === 1 ? '' : 's'} in this region` +
-                ' · click a system to select it (or add it to the map)';
+                ' · hover a system for its name, scroll to zoom';
         }
 
         // view (pan/zoom) --------------------------------------------------------------------------------------------
@@ -464,6 +467,51 @@ define([
         setViewBox(x, y, w, h){
             this._viewBox = {x, y, w, h};
             this._svgEl.setAttribute('viewBox', `${x} ${y} ${w} ${h}`);
+            this.applyScale();
+        }
+
+        /**
+         * svg units per screen px (current zoom)
+         * @returns {number}
+         */
+        getUnitsPerPx(){
+            let width = this._svgEl.getBoundingClientRect().width;
+            return (this._viewBox && width) ? this._viewBox.w / width : 1;
+        }
+
+        /**
+         * node position, scaled so dots/labels/badges keep their screen size at any zoom
+         * @param node
+         * @returns {string}
+         */
+        getNodeTransform(node){
+            let k = this._unitsPerPx || 1;
+            return `translate(${node.x},${node.y}) scale(${k})`;
+        }
+
+        /**
+         * zoom changed -> keep node size on screen, show labels only if there is room for them
+         */
+        applyScale(){
+            let k = this.getUnitsPerPx();
+            if(k === this._unitsPerPx){
+                return;
+            }
+            this._unitsPerPx = k;
+            if(this._layout){
+                for(let node of this._layout.nodes.values()){
+                    if(node.el){
+                        node.el.setAttribute('transform', this.getNodeTransform(node));
+                    }
+                }
+                for(let stubEl of this._whLayerEl.querySelectorAll('.pf-region-map-wh-stub')){
+                    if(stubEl.pfNode){
+                        stubEl.setAttribute('transform', this.getNodeTransform(stubEl.pfNode));
+                    }
+                }
+            }
+            // px between neighbouring systems
+            this._svgEl.classList.toggle('pf-region-map-labels', RegionMap.systemSpacing / k >= RegionMap.labelMinSpacing);
         }
 
         /**
@@ -589,6 +637,7 @@ define([
                     this.fitView();
                 }else{
                     let vb = this._viewBox;
+                    this._unitsPerPx = 0;
                     this.setViewBox(vb.x, vb.y, vb.w, vb.w * rect.height / rect.width);
                 }
             });
@@ -598,14 +647,13 @@ define([
         /**
          * click on a system
          * -> on the map: select it (shows the system modules below the map)
-         * -> not on the map: open the "add system" dialog
+         * -> region view is read only: systems are added/edited on the standard map
          * @param systemId  CCP systemId
          */
         onSystemClick(systemId){
             if(!this._map || !this._layout){
                 return;
             }
-            let mapContainer = this._map.getContainer();
             let systemData = MapUtil.getSystemDataFromMapData(Util.getCurrentMapData(this._mapId), systemId, 'systemId');
             if(systemData){
                 let systemEl = document.getElementById(MapUtil.getSystemId(this._mapId, systemData.id));
@@ -613,11 +661,6 @@ define([
                     MapUtil.showSystemInfo(this._map, $(systemEl));
                     this.drawOverlays();
                 }
-            }else{
-                let node = this._layout.nodes.get(systemId);
-                Util.triggerMenuAction(mapContainer, 'AddSystem', {
-                    systemData: {id: systemId, name: node ? node.system.name : String(systemId)}
-                });
             }
         }
 
@@ -669,7 +712,8 @@ define([
     };
 
     RegionMap.systemSpacing = 70;                                   // px between neighbouring systems
-    RegionMap.dotRadius = 6;
+    RegionMap.dotRadius = 7;                                        // screen px
+    RegionMap.labelMinSpacing = 60;                                 // screen px between systems to show labels
     RegionMap.updateInterval = 3000;                                // ms between redraws of dynamic data
     RegionMap.standardViewClass = 'pf-map-area-region-standard';    // map area class: standard map shown
     RegionMap._regionCache = new Map();

@@ -71,9 +71,14 @@
       cursor: grabbing;
     }
 
+    // links/wormholes: stroke width in screen px at any zoom
+    line, path {
+      vector-effect: non-scaling-stroke;
+    }
+
     text {
       font-family: "Oxygen Bold", sans-serif;
-      font-size: 9px;
+      font-size: 10px;
       fill: currentColor;
       pointer-events: none;
     }
@@ -104,8 +109,15 @@
 
   // systems ----------------------------------------------------------------------------------------------------------
   // the node <g> carries the trueSec class (sets "color") -> dot uses currentColor
-  .pf-region-map-node {
+  // system names: only if zoomed in far enough (js toggles .pf-region-map-labels), on hover,
+  // and for the current/selected system
+  .pf-region-map-svg:not(.pf-region-map-labels) .pf-region-map-node:not(:hover):not(.pf-region-map-node-current):not(.pf-region-map-node-active) {
+    .pf-region-map-label {
+      display: none;
+    }
+  }
 
+  .pf-region-map-node {
     .pf-region-map-dot {
       fill: currentColor;
       stroke: colors.$gray-darkest;
@@ -119,8 +131,16 @@
     }
 
     .pf-region-map-label {
-      font-size: 9px;
       fill: colors.$gray-lighter;
+      // readable on top of links
+      stroke: #0b0f14;
+      stroke-width: 3px;
+      paint-order: stroke;
+    }
+
+    &:hover .pf-region-map-dot {
+      stroke: colors.$gray-lightest;
+      stroke-width: 2;
     }
 
     .pf-region-map-label-region {
@@ -136,6 +156,7 @@
 
     // on this map
     &.pf-region-map-node-mapped {
+      cursor: pointer;
 
       .pf-region-map-ring {
         stroke: colors.$teal-lightest;
@@ -213,7 +234,8 @@
 
       text {
         font-size: 9px;
-        stroke: none;
+        stroke: #0b0f14;
+        stroke-width: 3px;
         paint-order: stroke;
       }
     }
