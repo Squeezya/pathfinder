@@ -34,16 +34,13 @@ define([
 
         /**
          * @param areaEl    map area element of the map tab
-         * @param options   {mapId: int, regionId: int, map: jsPlumb instance,
-         *                   addSystem: (map, systemId, position) => Promise<HTMLElement>}
+         * @param options   {mapId: int, regionId: int, map: jsPlumb instance}
          */
         constructor(areaEl, options = {}){
             this._areaEl = areaEl;
             this._mapId = options.mapId;
             this._regionId = options.regionId;
             this._map = options.map;
-            this._options = options;
-            this._pendingSystemIds = new Set();
             this._regionData = null;
             this._layout = null;
 
@@ -675,35 +672,15 @@ define([
         }
 
         /**
-         * click on a system -> select it (system modules below the map: signatures, killboard, graphs, ...)
-         * -> not on the map yet: add it first (modules need a map system, e.g. for signatures),
-         *    at its region layout position so the standard map looks like the region
+         * click on a system -> select it if it is on the map (system modules below the map)
+         * -> region maps are read only: systems are never added from here
          * @param systemId  CCP systemId
          */
         onSystemClick(systemId){
-            if(!this._map || !this._layout){
-                return;
-            }
-            let select = systemEl => {
-                if(systemEl){
-                    MapUtil.showSystemInfo(this._map, $(systemEl));
-                    this.drawOverlays();
-                }
-            };
-
             let systemEl = this.getSystemElement(systemId);
             if(systemEl){
-                select(systemEl);
-            }else if(this._options.addSystem && !this._pendingSystemIds.has(systemId)){
-                let node = this._layout.nodes.get(systemId);
-                this._pendingSystemIds.add(systemId);
-                this._options.addSystem(this._map, systemId, {
-                    x: Math.round(node.x * RegionMap.mapPositionScale),
-                    y: Math.round(node.y * RegionMap.mapPositionScale)
-                })
-                    .then(select)
-                    .catch(Util.handleAjaxErrorResponse)
-                    .finally(() => this._pendingSystemIds.delete(systemId));
+                MapUtil.showSystemInfo(this._map, $(systemEl));
+                this.drawOverlays();
             }
         }
 
@@ -756,7 +733,6 @@ define([
 
     RegionMap.systemSpacing = 70;                                   // px between neighbouring systems
     RegionMap.dotRadius = 7;                                        // screen px
-    RegionMap.mapPositionScale = 1.6;                               // region layout -> standard map position
     RegionMap.labelMinSpacing = 60;                                 // screen px between systems to show labels
     RegionMap.updateInterval = 3000;                                // ms between redraws of dynamic data
     RegionMap.standardViewClass = 'pf-map-area-region-standard';    // map area class: standard map shown

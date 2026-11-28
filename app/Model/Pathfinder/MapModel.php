@@ -1557,6 +1557,22 @@ class MapModel extends AbstractMapTrackingModel {
             }
         }
 
+        // region map: systems are not added by location -> report characters in all other systems too
+        // (the region view shows the ones inside its region)
+        if($this->regionId){
+            $usersBySystemId = [];
+            foreach($activeUserCharactersData as $activeUserCharacterData){
+                $systemId = (int)($activeUserCharacterData->log->system->id ?? 0);
+                if($systemId){
+                    $usersBySystemId[$systemId][] = $activeUserCharacterData;
+                }
+            }
+            foreach($usersBySystemId as $systemId => $users){
+                usort($users, $sortByActiveLog);
+                $mapUserData->data->systems[] = (object)['id' => $systemId, 'user' => $users];
+            }
+        }
+
         return $mapUserData;
     }
 

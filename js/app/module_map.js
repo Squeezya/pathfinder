@@ -102,14 +102,7 @@ define([
             regionMap = areaMap.pfRegionMap = new RegionMap(areaMap, {
                 mapId: mapConfig.config.id,
                 regionId: regionId,
-                map: mapConfig.map,
-                // add a system without the "add system" dialog (click on the region view)
-                addSystem: (map, systemId, position) => Util.request('PUT', 'System', [], {
-                    mapId: mapConfig.config.id,
-                    systemId: systemId,
-                    position: position
-                }).then(payload => Map.saveSystemCallback(map, payload.data))
-                    .then(payload => Util.getObjVal(payload, 'data.system.0'))
+                map: mapConfig.map
             });
         }
         if(regionMap){
