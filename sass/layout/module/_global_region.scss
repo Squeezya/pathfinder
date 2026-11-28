@@ -26,7 +26,7 @@
     max-height: 1200px;
     resize: vertical;
     overflow: hidden;
-    background: colors.$gray-darkest;
+    background: #0b0f14;
     border: 1px solid colors.$gray-dark;
   }
 
@@ -44,7 +44,7 @@
 
     text {
       font-family: "Oxygen Bold", sans-serif;
-      font-size: 10px;
+      font-size: 9px;
       fill: currentColor;
       pointer-events: none;
     }
@@ -62,50 +62,71 @@
   // stargates --------------------------------------------------------------------------------------------------------
   .pf-region-map-link {
     stroke: colors.$gray-light;
-    stroke-width: 1.2;
+    stroke-width: 1.4;
 
-    &.pf-region-map-link-constellation {
-      stroke: colors.$gray;
-    }
-
+    // between constellations / regions
+    &.pf-region-map-link-constellation,
     &.pf-region-map-link-border {
-      stroke: colors.$gray;
       stroke-dasharray: 3 3;
     }
   }
 
   // systems ----------------------------------------------------------------------------------------------------------
+  // the node <g> carries the trueSec class (sets "color") -> dot uses currentColor
   .pf-region-map-node {
     cursor: default;
-    color: colors.$gray-lighter;
 
-    rect {
-      fill: colors.$gray-darker;
-      stroke: colors.$gray;
+    .pf-region-map-dot {
+      fill: currentColor;
+      stroke: colors.$gray-darkest;
       stroke-width: 1;
     }
 
-    &.pf-region-map-node-border {
-      opacity: 0.45;
+    .pf-region-map-ring {
+      fill: none;
+      stroke: none;
+      stroke-width: 2;
     }
 
-    &.pf-region-map-node-mapped rect {
+    .pf-region-map-label {
+      font-size: 9px;
+      fill: colors.$gray-lighter;
+    }
+
+    .pf-region-map-label-region {
+      fill: colors.$gray-light;
+      font-style: italic;
+    }
+
+    &.pf-region-map-node-border {
+      opacity: 0.5;
+    }
+
+    &.pf-region-map-node-mapped .pf-region-map-ring {
       stroke: colors.$teal-lighter;
     }
 
     &.pf-region-map-node-active-map {
       cursor: pointer;
 
-      rect {
+      .pf-region-map-ring {
         stroke: colors.$teal-lightest;
-        stroke-width: 1.5;
+      }
+
+      .pf-region-map-label {
+        fill: colors.$gray-lightest;
       }
     }
 
-    &.pf-region-map-node-current rect {
-      fill: colors.$teal-darker;
-      stroke: colors.$orange-light;
-      stroke-width: 2;
+    &.pf-region-map-node-current {
+      .pf-region-map-ring {
+        stroke: colors.$green-light;
+        stroke-width: 3;
+      }
+
+      .pf-region-map-label {
+        fill: colors.$green-light;
+      }
     }
 
     .pf-region-map-badge {
@@ -115,7 +136,7 @@
       }
 
       text {
-        font-size: 9px;
+        font-size: 8px;
         fill: colors.$white;
       }
     }

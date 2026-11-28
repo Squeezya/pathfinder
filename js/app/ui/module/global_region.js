@@ -174,59 +174,57 @@ define([
 
         /**
          * calculate node positions
-         * -> real EVE coordinates (top view: x, -z), scaled into a fixed box
-         * -> then pushed apart until the system labels do not overlap
+         * -> CCP's schematic 2D positions (in-game 2D map layout) if available, else the real positions (top view)
+         * -> scaled so that systems are ~70px apart, then pushed apart where labels would overlap
          * @param regionData
          * @returns {{nodes: Map, width: number, height: number}}
          */
         static getLayout(regionData){
-            let nodeH = RegionModule.nodeHeight;
-            let gap = 12;
             let nodes = new Map();
-
-            // scale from systems inside the region
-            // -> "border" systems (other regions) can be far away, they get placed next to their gate system later
             let inner = regionData.systems.filter(s => !s.border);
-            let xs = inner.map(s => s.x);
-            let zs = inner.map(s => -s.z);
-            let minX = Math.min(...xs), maxX = Math.max(...xs);
-            let minZ = Math.min(...zs), maxZ = Math.max(...zs);
-            let spanX = (maxX - minX) || 1;
-            let spanZ = (maxZ - minZ) || 1;
+            let use2d = inner.every(s => typeof s.x2d === 'number' && typeof s.y2d === 'number');
+            let posX = s => use2d ? s.x2d : s.x;
+            let posY = s => use2d ? -s.y2d : -s.z;
 
-            // scale by system count -> bigger regions get more room
-            let size = Math.max(700, Math.sqrt(inner.length) * 190);
-            let scale = size / Math.max(spanX, spanZ);
+            // median distance to the nearest system -> scale
+            let nearest = inner.map(a => Math.min(...inner.filter(b => b !== a).map(b => Math.hypot(posX(a) - posX(b), posY(a) - posY(b)))));
+            nearest = nearest.filter(d => d > 0 && isFinite(d)).sort((a, b) => a - b);
+            let median = nearest.length ? nearest[Math.floor(nearest.length / 2)] : 1;
+            let scale = RegionModule.systemSpacing / median;
+
+            let minX = Math.min(...inner.map(posX));
+            let minY = Math.min(...inner.map(posY));
 
             let addNode = (system, x, y) => nodes.set(system.id, {
                 system: system,
                 border: !!system.border,
-                w: 10 + system.name.length * 6.4,
-                h: nodeH,
+                w: Math.max(16, system.name.length * 5.6),     // dot + label below it
+                h: 30,
                 x0: x, y0: y,
                 x: x, y: y
             });
 
             for(let system of inner){
-                addNode(system, (system.x - minX) * scale, (-system.z - minZ) * scale);
+                addNode(system, (posX(system) - minX) * scale, (posY(system) - minY) * scale);
             }
 
-            // border systems: short step from their gate system, in the real direction
-            let borderStep = 70;
+            // border systems (other regions): short step from their gate system, in their real direction
             for(let system of regionData.systems.filter(s => s.border)){
                 let link = regionData.links.find(([a, b]) => (a === system.id && nodes.has(b)) || (b === system.id && nodes.has(a)));
                 let gate = link ? nodes.get(link[0] === system.id ? link[1] : link[0]) : null;
                 if(gate){
-                    let dx = system.x - gate.system.x;
-                    let dy = -system.z + gate.system.z;
+                    let hasPos = typeof system.x2d === 'number' || !use2d;
+                    let dx = hasPos ? posX(system) - posX(gate.system) : 0;
+                    let dy = hasPos ? posY(system) - posY(gate.system) : -1;
                     let len = Math.hypot(dx, dy) || 1;
-                    addNode(system, gate.x0 + dx / len * borderStep, gate.y0 + dy / len * borderStep);
+                    addNode(system, gate.x0 + dx / len * RegionModule.systemSpacing, gate.y0 + dy / len * RegionModule.systemSpacing);
                 }
             }
 
-            // overlap removal (+ weak pull back to the real position)
+            // overlap removal (+ weak pull back to the original position)
             let list = [...nodes.values()];
-            for(let iteration = 0; iteration < 300; iteration++){
+            let gap = 4;
+            for(let iteration = 0; iteration < 200; iteration++){
                 let moved = false;
                 for(let i = 0; i < list.length; i++){
                     let a = list[i];
@@ -238,7 +236,6 @@ define([
                         let overlapY = (a.h + b.h) / 2 + gap - Math.abs(dy);
                         if(overlapX > 0 && overlapY > 0){
                             moved = true;
-                            // push apart on the axis with less overlap
                             if(overlapX / (a.w + b.w) < overlapY / (a.h + b.h)){
                                 let push = overlapX / 2 * (dx < 0 ? -1 : 1) || overlapX / 2;
                                 a.x -= push; b.x += push;
@@ -253,15 +250,15 @@ define([
                     node.x += (node.x0 - node.x) * 0.02;
                     node.y += (node.y0 - node.y) * 0.02;
                 }
-                if(!moved && iteration > 10){
+                if(!moved && iteration > 5){
                     break;
                 }
             }
 
             // normalize to a 0/0 origin with padding
-            let pad = 60;
+            let pad = 50;
             let left = Math.min(...list.map(n => n.x - n.w / 2));
-            let top = Math.min(...list.map(n => n.y - n.h / 2));
+            let top = Math.min(...list.map(n => n.y - 10));
             for(let node of list){
                 node.x = Math.round(node.x - left + pad);
                 node.y = Math.round(node.y - top + pad);
@@ -270,7 +267,7 @@ define([
             return {
                 nodes: nodes,
                 width: Math.max(...list.map(n => n.x + n.w / 2)) + pad,
-                height: Math.max(...list.map(n => n.y + n.h / 2)) + pad
+                height: Math.max(...list.map(n => n.y + 20)) + pad
             };
         }
 
@@ -303,7 +300,7 @@ define([
             for(let node of nodes.values()){
                 let system = node.system;
                 let groupEl = svgEl('g', {
-                    class: 'pf-region-map-node' + (node.border ? ' pf-region-map-node-border' : ''),
+                    class: ['pf-region-map-node', node.border ? 'pf-region-map-node-border' : '', Util.getTrueSecClassForSystem(system.trueSec)].join(' ').trim(),
                     transform: `translate(${node.x},${node.y})`,
                     'data-id': system.id
                 });
@@ -311,18 +308,22 @@ define([
                 let titleEl = svgEl('title');
                 titleEl.textContent = `${system.name} (${system.trueSec.toFixed(1)})\n${system.constellation.name} - ${system.region.name}`;
 
-                let rectEl = svgEl('rect', {
-                    x: -node.w / 2, y: -node.h / 2, width: node.w, height: node.h, rx: 3
-                });
+                let labelEl = svgEl('text', {class: 'pf-region-map-label', y: 16, 'text-anchor': 'middle'});
+                labelEl.textContent = system.name;
 
-                let textEl = svgEl('text', {
-                    class: Util.getTrueSecClassForSystem(system.trueSec),
-                    'text-anchor': 'middle',
-                    'dominant-baseline': 'central'
-                });
-                textEl.textContent = system.name;
+                groupEl.append(
+                    titleEl,
+                    svgEl('circle', {class: 'pf-region-map-ring', r: 10}),
+                    svgEl('circle', {class: 'pf-region-map-dot', r: RegionModule.dotRadius}),
+                    labelEl
+                );
 
-                groupEl.append(titleEl, rectEl, textEl);
+                if(node.border){
+                    let regionEl = svgEl('text', {class: 'pf-region-map-label pf-region-map-label-region', y: 26, 'text-anchor': 'middle'});
+                    regionEl.textContent = system.region.name;
+                    groupEl.append(regionEl);
+                }
+
                 node.el = groupEl;
                 this._nodeLayerEl.append(groupEl);
             }
@@ -433,7 +434,7 @@ define([
                 let userCount = (mapsData.users.get(systemId) || new Set()).size;
                 if(userCount){
                     if(!badgeEl){
-                        badgeEl = svgEl('g', {class: 'pf-region-map-badge', transform: `translate(${node.w / 2},${-node.h / 2})`});
+                        badgeEl = svgEl('g', {class: 'pf-region-map-badge', transform: 'translate(9,-9)'});
                         badgeEl.append(svgEl('circle', {r: 7}), svgEl('text', {'text-anchor': 'middle', 'dominant-baseline': 'central'}));
                         el.append(badgeEl);
                     }
@@ -474,7 +475,7 @@ define([
                     let angle = (-90 + 40 * (index % 2 ? Math.ceil(index / 2) : -Math.ceil(index / 2))) * Math.PI / 180;
                     let length = 34;
                     let x2 = node.x + Math.cos(angle) * length;
-                    let y2 = node.y - node.h / 2 + Math.sin(angle) * length;
+                    let y2 = node.y + Math.sin(angle) * length;
 
                     let label = other.alias && other.alias !== other.name ? `${other.alias}` : other.name;
                     if(other.security && other.security !== label && !/^(H|L|0\.0)$/.test(other.security)){
@@ -488,7 +489,7 @@ define([
                     textEl.textContent = label;
                     groupEl.append(
                         titleEl,
-                        svgEl('line', {x1: node.x, y1: node.y - node.h / 2, x2: x2, y2: y2}),
+                        svgEl('line', {x1: node.x, y1: node.y, x2: x2, y2: y2}),
                         svgEl('circle', {cx: x2, cy: y2, r: 3}),
                         textEl
                     );
@@ -729,7 +730,8 @@ define([
     RegionModule.sortArea = 'b';                                    // default sortable area
     RegionModule.position = 1;                                      // default sort/order position within sortable area
     RegionModule.label = 'Region map';                              // static module label (e.g. description)
-    RegionModule.nodeHeight = 18;
+    RegionModule.systemSpacing = 70;                                // px between neighbouring systems
+    RegionModule.dotRadius = 6;
     RegionModule._regionCache = new Map();
     RegionModule._regionsPromise = null;
 
