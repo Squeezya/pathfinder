@@ -61,10 +61,6 @@
 // Jove Observatory beacon
 $jove: #7fd4ff;
 
-// scan age (region map dot color)
-$scan-fresh: #5fd35f;
-$scan-aging: #e8a21c;
-
 // wormhole states (region map wormhole marks)
 $wh-new:    #3fe0ff;
 $wh-normal: #f0f0f0;
@@ -336,13 +332,9 @@ $wh-gone:   #7a7a7a;
     }
 
 
-    // scan age: dot color (green <2h, amber <24h), else the security color
-    &.pf-region-map-scan-fresh .pf-region-map-dot {
-      fill: $scan-fresh;
-    }
-
-    &.pf-region-map-scan-aging .pf-region-map-dot {
-      fill: $scan-aging;
+    // scan age: not scanned in the last 24h (or never) -> dimmed dot (opaque: links stay hidden behind it)
+    &.pf-region-map-scan-old .pf-region-map-dot {
+      filter: brightness(0.55) saturate(0.8);
     }
 
     // Jove Observatory beacon (top left of the dot)
