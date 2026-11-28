@@ -114,7 +114,7 @@
   }
 
   // systems ----------------------------------------------------------------------------------------------------------
-  // the node <g> carries the trueSec class (sets "color") -> dot uses currentColor
+  // the node <g> carries the security band class (sets "color") -> dot uses currentColor
   // system names: only if zoomed in far enough (js toggles .pf-region-map-labels), on hover,
   // and for the current/selected system
   .pf-region-map-svg:not(.pf-region-map-labels) .pf-region-map-node:not(:hover):not(.pf-region-map-node-current):not(.pf-region-map-node-active) {
@@ -124,6 +124,10 @@
   }
 
   .pf-region-map-node {
+    &.pf-region-map-sec-high { color: #e2ce48; }
+    &.pf-region-map-sec-low  { color: #e28a0d; }
+    &.pf-region-map-sec-null { color: #a04a8c; }
+
     .pf-region-map-dot {
       fill: currentColor;
       stroke: colors.$gray-darkest;
