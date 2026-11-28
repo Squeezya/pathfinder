@@ -2,9 +2,8 @@ define([
     'jquery',
     'app/init',
     'app/util',
-    'module/base',
     'app/map/util'
-], ($, Init, Util, BaseModule, MapUtil) => {
+], ($, Init, Util, MapUtil) => {
     'use strict';
 
     const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -24,76 +23,68 @@ define([
     };
 
     /**
-     * RegionModule class
-     * -> k-space region map (stargates) with wormhole connections from all maps on top of it
-     * @type {RegionModule}
+     * RegionMap class
+     * -> k-space region map (in-game 2D layout, stargates) with the wormhole connections of all maps on top of it
+     * -> shown in its own "Region" tab next to the map tabs
+     * @type {RegionMap}
      */
-    let RegionModule = class RegionModule extends BaseModule {
-        constructor(config = {}){
-            super(Object.assign({}, new.target.defaultConfig, config));
-        }
+    let RegionMap = class RegionMap {
 
         /**
-         * initial module render method
-         * @param mapId
-         * @returns {HTMLElement}
+         * @param containerEl   tab content element
+         * @param options       {getLastMapId: () => int, openSystem: (mapId, mapSystemId) => void}
          */
-        render(mapId){
-            this._mapId = mapId;
+        constructor(containerEl, options = {}){
+            this._options = options;
             this._regionData = null;
             this._layout = null;
             this._follow = true;
             this._regionId = 0;
             this._locationId = 0;
 
-            let toolbarEl = this.newHeadlineToolbarElement();
+            this._wrapperEl = Object.assign(document.createElement('div'), {className: 'pf-region-map'});
 
+            // toolbar
+            let toolbarEl = Object.assign(document.createElement('div'), {className: 'pf-region-map-toolbar'});
             this._selectEl = Object.assign(document.createElement('select'), {
-                className: this._config.regionSelectClass,
+                className: 'pf-region-map-select',
                 title: 'Select region'
             });
             this._selectEl.append(new Option('loading…', '0'));
 
-            this._followEl = this.newIconElement(['fa-crosshairs', this._config.moduleHeadlineIconClass, this._config.followIconClass]);
-            this._followEl.title = 'Follow my location';
-
-            let fitEl = this.newIconElement(['fa-expand-arrows-alt', this._config.moduleHeadlineIconClass, this._config.fitIconClass]);
-            fitEl.title = 'Fit region';
-
-            toolbarEl.append(this._selectEl, this._followEl, fitEl);
-            this.moduleElement.querySelector(`.${this._config.headClassName}`).append(toolbarEl);
-
-            this._bodyEl = Object.assign(document.createElement('div'), {
-                className: [this._config.bodyClassName, this._config.regionBodyClass].join(' ')
+            this._followEl = Object.assign(document.createElement('i'), {
+                className: 'fas fa-fw fa-crosshairs pf-region-map-button',
+                title: 'Follow my location'
             });
+            this._fitEl = Object.assign(document.createElement('i'), {
+                className: 'fas fa-fw fa-expand-arrows-alt pf-region-map-button',
+                title: 'Fit region'
+            });
+            toolbarEl.append(this._selectEl, this._followEl, this._fitEl);
 
-            this._svgEl = svgEl('svg', {class: this._config.regionSvgClass});
+            this._svgEl = svgEl('svg', {class: 'pf-region-map-svg'});
             this._linkLayerEl = svgEl('g', {class: 'pf-region-map-links'});
             this._whLayerEl = svgEl('g', {class: 'pf-region-map-wormholes'});
             this._nodeLayerEl = svgEl('g', {class: 'pf-region-map-nodes'});
             this._svgEl.append(this._linkLayerEl, this._whLayerEl, this._nodeLayerEl);
 
-            this._infoEl = Object.assign(document.createElement('div'), {
-                className: this._config.regionInfoClass
-            });
+            this._infoEl = Object.assign(document.createElement('div'), {className: 'pf-region-map-info'});
 
-            this._bodyEl.append(this._svgEl, this._infoEl);
-            this.moduleElement.append(this._bodyEl);
+            this._wrapperEl.append(this._svgEl, toolbarEl, this._infoEl);
+            containerEl.append(this._wrapperEl);
 
-            this.setModuleObserver();
-
-            return this.moduleElement;
+            this.setObserver();
+            this._initPromise = this.init();
         }
 
         /**
-         * called after module is rendered and visible
+         * load stored view settings and the region list
+         * @returns {Promise}
          */
         init(){
-            super.init();
-
-            Promise.all([
-                this.getLocalStore().getItem('view'),
-                RegionModule.getRegions()
+            return Promise.all([
+                this.getStore().getItem(this.getStoreKey()),
+                RegionMap.getRegions()
             ]).then(([view, regions]) => {
                 if(view){
                     this._follow = view.follow !== false;
@@ -101,25 +92,58 @@ define([
                 }
                 this.updateFollowIcon();
 
-                this._selectEl.innerHTML = '';
+                this._selectEl.textContent = '';
                 this._selectEl.append(new Option('- region -', '0'));
                 for(let region of regions){
                     this._selectEl.append(new Option(region.name, region.id));
                 }
-
-                this.checkLocation(true);
             });
+        }
+
+        getStore(){
+            return Util.getLocalStore('character');
+        }
+
+        getStoreKey(){
+            return `${Util.getCurrentCharacterId()}.regionMap`;
         }
 
         /**
          * store current view settings
          */
         storeView(){
-            this.getLocalStore().setItem('view', {follow: this._follow, regionId: this._regionId});
+            this.getStore().setItem(this.getStoreKey(), {follow: this._follow, regionId: this._regionId});
         }
 
         updateFollowIcon(){
             this._followEl.classList.toggle('active', this._follow);
+        }
+
+        /**
+         * tab became visible -> size to the window, start updates
+         */
+        show(){
+            this.resize();
+            this._initPromise.then(() => this.checkLocation(true));
+            clearInterval(this._interval);
+            // map data and location are updated by the map update loop -> redraw dynamic data regularly
+            this._interval = setInterval(() => this.checkLocation(), RegionMap.updateInterval);
+        }
+
+        /**
+         * tab got hidden -> stop updates
+         */
+        hide(){
+            clearInterval(this._interval);
+            this._interval = null;
+        }
+
+        /**
+         * fill the browser window height below the tab bar
+         */
+        resize(){
+            let top = this._wrapperEl.getBoundingClientRect().top + window.scrollY;
+            this._wrapperEl.style.height = `${Math.max(400, window.innerHeight - top - 15)}px`;
         }
 
         /**
@@ -129,7 +153,7 @@ define([
          * @returns {Promise}
          */
         loadRegion(regionId = 0, systemId = 0){
-            return RegionModule.getRegionData(regionId, systemId).then(regionData => {
+            return RegionMap.getRegionData(regionId, systemId).then(regionData => {
                 if(!regionData || !regionData.id){
                     return false;
                 }
@@ -190,7 +214,7 @@ define([
             let nearest = inner.map(a => Math.min(...inner.filter(b => b !== a).map(b => Math.hypot(posX(a) - posX(b), posY(a) - posY(b)))));
             nearest = nearest.filter(d => d > 0 && isFinite(d)).sort((a, b) => a - b);
             let median = nearest.length ? nearest[Math.floor(nearest.length / 2)] : 1;
-            let scale = RegionModule.systemSpacing / median;
+            let scale = RegionMap.systemSpacing / median;
 
             let minX = Math.min(...inner.map(posX));
             let minY = Math.min(...inner.map(posY));
@@ -217,7 +241,7 @@ define([
                     let dx = hasPos ? posX(system) - posX(gate.system) : 0;
                     let dy = hasPos ? posY(system) - posY(gate.system) : -1;
                     let len = Math.hypot(dx, dy) || 1;
-                    addNode(system, gate.x0 + dx / len * RegionModule.systemSpacing, gate.y0 + dy / len * RegionModule.systemSpacing);
+                    addNode(system, gate.x0 + dx / len * RegionMap.systemSpacing, gate.y0 + dy / len * RegionMap.systemSpacing);
                 }
             }
 
@@ -278,12 +302,12 @@ define([
          */
         drawRegion(){
             let regionData = this._regionData;
-            this._layout = RegionModule.getLayout(regionData);
+            this._layout = RegionMap.getLayout(regionData);
             let nodes = this._layout.nodes;
 
-            this._linkLayerEl.innerHTML = '';
-            this._nodeLayerEl.innerHTML = '';
-            this._whLayerEl.innerHTML = '';
+            this._linkLayerEl.replaceChildren();
+            this._nodeLayerEl.replaceChildren();
+            this._whLayerEl.replaceChildren();
 
             for(let [sourceId, targetId] of regionData.links){
                 let a = nodes.get(sourceId);
@@ -314,7 +338,7 @@ define([
                 groupEl.append(
                     titleEl,
                     svgEl('circle', {class: 'pf-region-map-ring', r: 10}),
-                    svgEl('circle', {class: 'pf-region-map-dot', r: RegionModule.dotRadius}),
+                    svgEl('circle', {class: 'pf-region-map-dot', r: RegionMap.dotRadius}),
                     labelEl
                 );
 
@@ -417,17 +441,12 @@ define([
             }
 
             let nodes = this._layout.nodes;
-            let mapsData = RegionModule.getMapsData();
-            let activeMapData = Util.getCurrentMapData(this._mapId);
-            let activeMapSystemIds = new Set(
-                (Util.getObjVal(activeMapData, 'data.systems') || []).map(systemData => systemData.systemId)
-            );
+            let mapsData = RegionMap.getMapsData();
 
             // nodes --------------------------------------------------------------------------------------------------
             for(let [systemId, node] of nodes){
                 let el = node.el;
                 el.classList.toggle('pf-region-map-node-mapped', mapsData.systems.has(systemId));
-                el.classList.toggle('pf-region-map-node-active-map', activeMapSystemIds.has(systemId));
                 el.classList.toggle('pf-region-map-node-current', systemId === this._locationId);
 
                 let badgeEl = el.querySelector('.pf-region-map-badge');
@@ -445,7 +464,7 @@ define([
             }
 
             // wormholes ----------------------------------------------------------------------------------------------
-            this._whLayerEl.innerHTML = '';
+            this._whLayerEl.replaceChildren();
             let stubCount = new Map();
             let whCount = 0;
 
@@ -456,7 +475,7 @@ define([
                     continue;
                 }
                 whCount++;
-                let cls = RegionModule.getConnectionClass(connection);
+                let cls = RegionMap.getConnectionClass(connection);
 
                 if(a && b){
                     // both ends on this region map -> curved line
@@ -549,9 +568,9 @@ define([
         }
 
         /**
-         * set module observer
+         * set observer (toolbar, pan/zoom, click, resize)
          */
-        setModuleObserver(){
+        setObserver(){
             // region select
             this._selectEl.addEventListener('change', () => {
                 let regionId = parseInt(this._selectEl.value) || 0;
@@ -572,7 +591,7 @@ define([
                 }
             });
 
-            this.moduleElement.querySelector(`.${this._config.fitIconClass}`).addEventListener('click', () => this.fitView());
+            this._fitEl.addEventListener('click', () => this.fitView());
 
             // zoom (mouse wheel)
             this._svgEl.addEventListener('wheel', e => {
@@ -624,75 +643,62 @@ define([
             this._svgEl.addEventListener('pointerup', endDrag);
             this._svgEl.addEventListener('pointercancel', endDrag);
 
-            // re-fit when the module gets resized (e.g. layout change)
+            // keep the scale on resize, adapt the visible area to the new aspect ratio
             this._resizeObserver = new ResizeObserver(() => {
                 if(this._layout && this._viewBox){
                     let rect = this._svgEl.getBoundingClientRect();
                     if(rect.width && rect.height){
-                        // keep the scale, adapt the height to the new aspect ratio
                         let vb = this._viewBox;
                         this.setViewBox(vb.x, vb.y, vb.w, vb.w * rect.height / rect.width);
                     }
                 }
             });
             this._resizeObserver.observe(this._svgEl);
+
+            window.addEventListener('resize', () => {
+                if(this._interval){
+                    this.resize();
+                }
+            });
         }
 
         /**
+         * click on a system -> open the map that has it (last used map first) and select it there
          * @param systemId  CCP systemId
          */
         onSystemClick(systemId){
-            let activeMap = Util.getMapModule().getActiveMap();
-            if(!activeMap){
-                return;
-            }
-            let mapData = Util.getCurrentMapData(activeMap.data('id'));
-            let systemData = MapUtil.getSystemDataFromMapData(mapData, systemId, 'systemId');
-            if(systemData){
-                Util.triggerMenuAction(activeMap, 'SelectSystem', {systemId: systemData.id});
-            }
-        }
-
-        /**
-         * update module (called after each map update)
-         * @param mapId
-         * @returns {Promise}
-         */
-        update(mapId){
-            return super.update(mapId).then(mapId => new Promise(resolve => {
-                this._mapId = mapId;
-                this.checkLocation();
-                resolve({
-                    action: 'update',
-                    data: {
-                        module: this
+            let lastMapId = this._options.getLastMapId ? this._options.getLastMapId() : 0;
+            let mapsData = Util.getCurrentMapData() || [];
+            mapsData = [
+                ...mapsData.filter(mapData => mapData.config.id === lastMapId),
+                ...mapsData.filter(mapData => mapData.config.id !== lastMapId)
+            ];
+            for(let mapData of mapsData){
+                let systemData = MapUtil.getSystemDataFromMapData(mapData, systemId, 'systemId');
+                if(systemData){
+                    if(this._options.openSystem){
+                        this._options.openSystem(mapData.config.id, systemData.id);
                     }
-                });
-            }));
-        }
-
-        beforeDestroy(){
-            if(this._resizeObserver){
-                this._resizeObserver.disconnect();
+                    return;
+                }
             }
-            super.beforeDestroy();
         }
 
-        // static data (cached for all module instances) --------------------------------------------------------------
+        // static data (cached for all instances) ------- --------------------------------------------------------------
 
         /**
          * @returns {Promise<Array>}
          */
         static getRegions(){
-            if(!RegionModule._regionsPromise){
-                RegionModule._regionsPromise = Util.request('GET', 'Region')
+            if(!RegionMap._regionsPromise){
+                RegionMap._regionsPromise = Util.request('GET', 'Region')
                     .then(payload => payload.data.regions || [])
                     .catch(() => {
-                        RegionModule._regionsPromise = null;
+                        RegionMap._regionsPromise = null;
                         return [];
                     });
             }
-            return RegionModule._regionsPromise;
+            return RegionMap._regionsPromise;
         }
 
         /**
@@ -701,7 +707,7 @@ define([
          * @returns {Promise<Object|null>}
          */
         static getRegionData(regionId = 0, systemId = 0){
-            let cache = RegionModule._regionCache;
+            let cache = RegionMap._regionCache;
             if(regionId && cache.has(regionId)){
                 return Promise.resolve(cache.get(regionId));
             }
@@ -725,28 +731,11 @@ define([
         }
     };
 
-    RegionModule.isPlugin = false;                                  // module is defined as 'plugin'
-    RegionModule.scope = 'global';                                  // module scope controls how module gets updated and what type of data is injected
-    RegionModule.sortArea = 'b';                                    // default sortable area
-    RegionModule.position = 1;                                      // default sort/order position within sortable area
-    RegionModule.label = 'Region map';                              // static module label (e.g. description)
-    RegionModule.systemSpacing = 70;                                // px between neighbouring systems
-    RegionModule.dotRadius = 6;
-    RegionModule._regionCache = new Map();
-    RegionModule._regionsPromise = null;
+    RegionMap.systemSpacing = 70;                                   // px between neighbouring systems
+    RegionMap.dotRadius = 6;
+    RegionMap.updateInterval = 3000;                                // ms between redraws of dynamic data
+    RegionMap._regionCache = new Map();
+    RegionMap._regionsPromise = null;
 
-    RegionModule.defaultConfig = {
-        className: 'pf-global-region-module',                       // class for module
-        sortTargetAreas: ['a', 'b', 'c'],                           // sortable areas where module can be dragged into
-        headline: 'Region map',
-
-        regionBodyClass: 'pf-region-map-body',
-        regionSvgClass: 'pf-region-map-svg',
-        regionInfoClass: 'pf-region-map-info',
-        regionSelectClass: 'pf-region-map-select',
-        followIconClass: 'pf-region-map-follow',
-        fitIconClass: 'pf-region-map-fit'
-    };
-
-    return RegionModule;
+    return RegionMap;
 });

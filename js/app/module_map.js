@@ -16,9 +16,9 @@ define([
     'module/system_killboard',
     'module/global_thera',
     'module/global_turnur',
-    'module/global_region',
     'module/connection_info',
-    'app/counter'
+    'app/counter',
+    'app/ui/region_map'
 ], (
     $,
     Init,
@@ -37,8 +37,9 @@ define([
     SystemKillboardModule,
     TheraModule,
     TurnurModule,
-    RegionModule,
-    ConnectionInfoModule
+    ConnectionInfoModule,
+    Counter,
+    RegionMap
 ) => {
     'use strict';
 
@@ -50,6 +51,7 @@ define([
         mapTabLinkTextClass: 'nav-tabs-link',                                   // class for span elements in a tab
         mapTabSharedIconClass: 'pf-map-tab-shared-icon',                        // class for map shared icon
         mapTabContentWrapperClass: 'pf-map-tab-content-wrapper',                // class for map tab content wrapper
+        mapTabRegionId: 'pf-map-tab-region',                                    // id for "Region" tab content
 
         // module
         moduleClass: 'pf-module',                                               // class for a module
@@ -77,6 +79,34 @@ define([
     };
 
     let mapTabChangeBlocked = false;                                            // flag for preventing map tab switch
+    let regionMap = null;                                                       // RegionMap instance ("Region" tab)
+
+    /**
+     * id of the last shown map tab
+     * -> used while the "Region" tab is open (user data updates, system click)
+     * @returns {number}
+     */
+    let getLastMapId = () => parseInt((document.getElementById(config.mapTabElementId) || {dataset: {}}).dataset.lastMapId) || 0;
+
+    /**
+     * check if the "Region" tab is the active tab
+     * @returns {boolean}
+     */
+    let isRegionTabActive = () => !!document.querySelector(`#${config.mapTabRegionId}.active`);
+
+    /**
+     * switch to a map tab and select a system on it
+     * @param mapId
+     * @param mapSystemId   Pathfinder systemId (not CCP)
+     */
+    let openSystemOnMap = (mapId, mapSystemId) => {
+        let linkEl = document.querySelector(`#${config.mapTabElementId} .${config.mapTabClass} > a[data-tab-type="map"][data-map-id="${mapId}"]`);
+        if(linkEl){
+            // picked up by the 'shown.bs.tab' handler
+            linkEl.dataset.defaultSystemId = mapSystemId;
+            linkEl.click();
+        }
+    };
 
     /**
      * get the current active mapElement
@@ -170,7 +200,6 @@ define([
                 SystemKillboardModule,
                 TheraModule,
                 TurnurModule,
-                RegionModule,
                 ConnectionInfoModule
             ];
 
@@ -913,7 +942,10 @@ define([
                 if(mapTabChangeBlocked === false){
                     let mapElement = $(document.getElementById(config.mapTabElementId)).getActiveMap();
 
-                    if(mapId !== mapElement.data('id')){
+                    if(!mapElement){
+                        // no map visible (e.g. "Region" tab) -> just switch
+                        $(linkEl).tab('show');
+                    }else if(mapId !== mapElement.data('id')){
                         // block tabs until switch is done
                         mapTabChangeBlocked = true;
                         // freeze active map -> no user data update while map switch
@@ -924,6 +956,19 @@ define([
                             // un-block map tabs
                             mapTabChangeBlocked = switchTabCallback(mapElement, linkEl);
                         });
+                    }
+                }
+            }else if(tabType === 'region'){
+                if(mapTabChangeBlocked === false && !isRegionTabActive()){
+                    let mapElement = $(document.getElementById(config.mapTabElementId)).getActiveMap();
+                    if(mapElement){
+                        mapTabChangeBlocked = true;
+                        mapElement.data('frozen', true);
+                        MapUtil.visualizeMap(mapElement, 'hide').then(payload => {
+                            mapTabChangeBlocked = switchTabCallback(mapElement, linkEl);
+                        });
+                    }else{
+                        $(linkEl).tab('show');
                     }
                 }
             }else{
@@ -954,6 +999,18 @@ define([
         $(tabBarEl).on('shown.bs.tab', 'a', function(e){
             // load new map right after tab-change
             let linkEl = e.currentTarget;
+
+            if(linkEl.dataset.tabType === 'region'){
+                if(!regionMap){
+                    regionMap = new RegionMap(document.getElementById(config.mapTabRegionId), {
+                        getLastMapId: getLastMapId,
+                        openSystem: openSystemOnMap
+                    });
+                }
+                regionMap.show();
+                return;
+            }
+
             let mapId = parseInt(linkEl.dataset.mapId) || 0;
             let defaultSystemId = parseInt(linkEl.dataset.defaultSystemId) || 0;
             let tabMapData = Util.getCurrentMapData(mapId);
@@ -977,7 +1034,15 @@ define([
 
                     // if there is an already an "active" system -> setCurrentSystemData for that again
                     let activeSystemEl = mapElement.querySelector(`.${MapUtil.config.systemActiveClass}`);
-                    if(activeSystemEl){
+                    let defaultSystemEl = defaultSystemId ?
+                        mapElement.querySelector(`#${MapUtil.getSystemId(mapConfig.config.id, defaultSystemId)}`) : null;
+                    // use it once (e.g. click on a system in the "Region" tab)
+                    delete linkEl.dataset.defaultSystemId;
+
+                    if(defaultSystemEl && defaultSystemEl !== activeSystemEl){
+                        // a system was requested for this tab (URL link, "Region" tab) -> make active and show panels
+                        MapUtil.showSystemInfo(mapConfig.map, $(defaultSystemEl));
+                    }else if(activeSystemEl){
                         MapUtil.setSystemActive(mapConfig.map, $(activeSystemEl));
                     }else if(defaultSystemId){
                         // currently no system "active" check if there is a default system set for this mapTab
@@ -1008,8 +1073,11 @@ define([
             let oldMapId = parseInt(oldLinkEl.dataset.mapId) || 0;
             let newMapId = parseInt(newLinkEl.dataset.mapId) || 0;
 
-            // skip "add button"
-            if(newMapId > 0){
+            if(oldLinkEl.dataset.tabType === 'region'){
+                if(regionMap){
+                    regionMap.hide();
+                }
+            }else if(oldMapId > 0 && (newMapId > 0 || newLinkEl.dataset.tabType === 'region')){
                 let currentTabContentEl = document.getElementById(config.mapTabIdPrefix + oldMapId);
 
                 // disable scrollbar for map that will be hidden. "freeze" current state
@@ -1035,7 +1103,7 @@ define([
         }
 
         // change "tab" link
-        tabLinkEl.setAttribute('href', `#${config.mapTabIdPrefix}${options.id}`);
+        tabLinkEl.setAttribute('href', `#${options.contentId || (config.mapTabIdPrefix + options.id)}`);
 
         // change "map" icon
         let mapIconEl = tabLinkEl.querySelector(`.${config.mapTabIconClass}`);
@@ -1163,7 +1231,7 @@ define([
          */
         let newTabContentElement = mapId => {
             let contentEl = document.createElement('div');
-            contentEl.id = config.mapTabIdPrefix + parseInt(mapId);
+            contentEl.id = options.contentId || (config.mapTabIdPrefix + parseInt(mapId));
             contentEl.classList.add(Util.config.mapTabContentClass, 'tab-pane');
             contentEl.dataset.mapId = mapId;
             return contentEl;
@@ -1477,7 +1545,7 @@ define([
                             }else{
                                 console.error('No active map found!');
                             }
-                        }else{
+                        }else if(!isRegionTabActive()){
                             // .. no map active, make one active
                             return showDefaultTab(tabEl);
                         }
@@ -1523,6 +1591,23 @@ define([
                         draggable: false
                     };
 
+                    // "Region" tab (region map, not a map)
+                    let tabRegionOptions = {
+                        id: 0,
+                        type: {
+                            classTab: MapUtil.getInfoForMap('standard', 'classTab'),
+                            name: 'region'
+                        },
+                        icon: 'fa-globe',
+                        name: 'Region',
+                        area: 'left',
+                        tabType: 'region',
+                        contentId: config.mapTabRegionId,
+                        position: 80, // right of the map tabs
+                        draggable: false
+                    };
+
+                    promisesAddTab.push(addTab(tabEl, tabRegionOptions));
                     promisesAddTab.push(addTab(tabEl, tabAddOptions));
                     promisesAddTab.push(addTab(tabEl, tabSettingsOptions));
 
@@ -1541,6 +1626,11 @@ define([
     };
 
     let mapTabOnShow = (tabBarEl, mapId) => {
+        // remember the last shown map (used while the "Region" tab is open)
+        let tabEl = document.getElementById(config.mapTabElementId);
+        if(tabEl){
+            tabEl.dataset.lastMapId = String(mapId);
+        }
         // save mapId as new "default" (local storage)
         Util.getLocalStore('character').setItem(`${Util.getCurrentCharacterId()}.defaultMapId`, mapId);
         // update mapTab element
