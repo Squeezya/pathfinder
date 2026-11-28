@@ -245,6 +245,24 @@
       }
     }
 
+    // scan age mark (top left of the dot): hidden unless fresh/aging
+    .pf-region-map-scan {
+      display: none;
+      stroke: colors.$gray-darkest;
+      stroke-width: 1px;
+      vector-effect: non-scaling-stroke;
+    }
+
+    &.pf-region-map-scan-fresh .pf-region-map-scan {
+      display: inline;
+      fill: #5fd35f;
+    }
+
+    &.pf-region-map-scan-aging .pf-region-map-scan {
+      display: inline;
+      fill: #e8a21c;
+    }
+
     .pf-region-map-badge {
       circle {
         fill: colors.$blue-dark;
