@@ -490,6 +490,7 @@ define([
                 if(source && target){
                     connections.push({
                         id: connectionData.id,
+                        created: connectionData.created,
                         scope: connectionData.scope,
                         types: connectionData.type || [],
                         source: source,
@@ -584,6 +585,8 @@ define([
                     state = 'gone';
                 }else if(eol || critical || left < RegionMap.whEolTime){
                     state = 'eol';
+                }else if(reduced){
+                    state = 'reduced';
                 }else if(age < RegionMap.whNewAge){
                     state = 'new';
                 }
@@ -603,7 +606,8 @@ define([
                     parts.push('mass reduced');
                 }
 
-                return {name: sig.name, to, type: [type, typeTo !== to ? typeTo : ''].filter(Boolean).join(' '), state, text: parts.join(', ')};
+                return {name: sig.name, connectionId: connection ? connection.id : null, to,
+                    type: [type, typeTo !== to ? typeTo : ''].filter(Boolean).join(' '), state, text: parts.join(', ')};
             });
         }
 
@@ -657,15 +661,26 @@ define([
          * @param connection
          * @returns {string}
          */
-        static getConnectionClass(connection){
+        static getConnectionClass(connection, state = ''){
             let types = connection.types;
+            let eol = types.some(type => type.startsWith('wh_eol'));
             let cls = [`pf-region-map-wh`, `pf-region-map-wh-${connection.scope}`];
-            if(types.includes('wh_critical')){
-                cls.push('pf-region-map-wh-critical');
-            }else if(types.includes('wh_reduced')){
-                cls.push('pf-region-map-wh-reduced');
+            if(connection.scope === 'wh'){
+                // same state (color) as the linked signature, else from the connection itself
+                if(!state){
+                    if(eol || types.includes('wh_critical')){
+                        state = 'eol';
+                    }else if(types.includes('wh_reduced')){
+                        state = 'reduced';
+                    }else if(connection.created && Date.now() / 1000 - connection.created < RegionMap.whNewAge){
+                        state = 'new';
+                    }else{
+                        state = 'normal';
+                    }
+                }
+                cls.push(`pf-region-map-whstate-${state}`);
             }
-            if(types.some(type => type.startsWith('wh_eol'))){
+            if(eol){
                 cls.push('pf-region-map-wh-eol');
             }
             return cls.join(' ');
@@ -682,6 +697,8 @@ define([
             let nodes = this._layout.nodes;
             let mapData = this.getMapData();
             let locationId = Util.getCurrentLocationData().id || 0;
+            // wormhole state of linked signatures -> lines/stubs use the same color as the icon and tags
+            let whStateByConnection = new Map();
 
             // nodes --------------------------------------------------------------------------------------------------
             for(let [systemId, node] of nodes){
@@ -697,6 +714,11 @@ define([
                 el.classList.toggle('pf-region-map-scan-aging', scanAge >= RegionMap.scanFreshAge && scanAge < RegionMap.scanAgingAge);
                 // wormholes (from signatures) ---------------------------------------------------------------------
                 let wormholes = RegionMap.getWormholes(mapData.systems.get(systemId), mapData);
+                for(let wh of wormholes){
+                    if(wh.connectionId){
+                        whStateByConnection.set(wh.connectionId, wh.state);
+                    }
+                }
                 let whState = wormholes.length ? RegionMap.whStateOrder.find(state => wormholes.some(wh => wh.state === state)) : '';
                 for(let state of RegionMap.whStateOrder){
                     el.classList.toggle(`pf-region-map-wh-${state}`, whState === state);
@@ -751,7 +773,7 @@ define([
                     continue;
                 }
                 whCount++;
-                let cls = RegionMap.getConnectionClass(connection);
+                let cls = RegionMap.getConnectionClass(connection, whStateByConnection.get(connection.id));
 
                 if(a && b){
                     // both ends on this region map -> curved line
@@ -1113,21 +1135,21 @@ define([
                     'selected, and you are there'],
                 ['Scanned', svgIcon(iconDot('pf-region-map-scan-fresh', 'scan')), `signatures pasted in the last ${RegionMap.scanFreshAge / 3600}h`],
                 ['', svgIcon(iconDot('pf-region-map-scan-aging', 'scan')), `scanned in the last ${RegionMap.scanAgingAge / 3600}h (no clock: older or never)`],
-                ...[['new', 'Wormholes', `wormhole signature found in the last ${RegionMap.whNewAge / 3600}h`],
-                    ['normal', '', 'wormhole signature'],
+                ...[['new', 'Wormholes', `found in the last ${RegionMap.whNewAge / 3600}h`],
+                    ['normal', '', 'wormhole'],
+                    ['reduced', '', 'mass reduced'],
                     ['eol', '', `end of life: under ${RegionMap.whEolTime / 3600}h left (estimated from its type and age), EOL or mass critical`],
                     ['gone', '', 'probably closed (older than its lifetime)']
-                ].map(([state, title, text]) => [title, svgIcon(iconDot(`pf-region-map-node-wh pf-region-map-wh-${state}`, 'wh')), text]),
+                ].map(([state, title, text]) => [title,
+                    svgIcon(iconDot(`pf-region-map-node-wh pf-region-map-wh-${state}`, 'wh')) +
+                    svgIcon(line(`pf-region-map-wh pf-region-map-wh-wh pf-region-map-whstate-${state}`, 'path')), text]),
+                ['', svgIcon(line('pf-region-map-wh pf-region-map-wh-wh pf-region-map-whstate-eol pf-region-map-wh-eol', 'path')), 'dashed: marked EOL on the connection'],
                 ['', svgIcon(iconDot('pf-region-map-scan-fresh pf-region-map-node-wh pf-region-map-wh-normal', 'both')), 'both: clock left, wormhole right'],
                 ['', `<span class="pf-region-map-legend-tags">C5 <s>H</s></span>`, 'where they lead (zoom in or hover; hover for age and time left)'],
                 ['Pilots', svgIcon(dot('pf-region-map-sec-0', '<g class="pf-region-map-badge" transform="translate(7,-3)"><circle r="6"/><text text-anchor="middle" dominant-baseline="central">2</text></g>')), 'pilots with map access in that system'],
                 ['Stargate', svgIcon(line('pf-region-map-link pf-region-map-sec-0')), 'stargate in the constellation'],
                 ['', svgIcon(line('pf-region-map-link pf-region-map-link-constellation pf-region-map-sec-0')), 'to another constellation or region'],
-                ['Wormhole', svgIcon(line('pf-region-map-wh pf-region-map-wh-wh', 'path')), 'wormhole (fresh)'],
-                ['', svgIcon(line('pf-region-map-wh pf-region-map-wh-wh pf-region-map-wh-reduced', 'path')), 'mass reduced'],
-                ['', svgIcon(line('pf-region-map-wh pf-region-map-wh-wh pf-region-map-wh-critical', 'path')), 'mass critical'],
-                ['', svgIcon(line('pf-region-map-wh pf-region-map-wh-wh pf-region-map-wh-eol', 'path')), 'end of life'],
-                ['', svgIcon('<g class="pf-region-map-wh pf-region-map-wh-wh pf-region-map-wh-stub"><line x1="-12" y1="6" x2="4" y2="-4"/><circle cx="4" cy="-4" r="3"/></g>'),
+                ['', svgIcon('<g class="pf-region-map-wh pf-region-map-wh-wh pf-region-map-whstate-normal pf-region-map-wh-stub"><line x1="-12" y1="6" x2="4" y2="-4"/><circle cx="4" cy="-4" r="3"/></g>'),
                     'wormhole leaving the region (label: where it goes)'],
                 ['', svgIcon(line('pf-region-map-wh pf-region-map-wh-jumpbridge', 'path')), 'jump bridge']
             ];
@@ -1204,7 +1226,7 @@ define([
     RegionMap.whNewAge = 2 * 3600;                                  // s since the wormhole sig was found: "new"
     RegionMap.whEolTime = 4 * 3600;                                 // s left: "end of life" (in-game EOL is the last 4h)
     RegionMap.whDefaultLifetime = 16;                               // h, lifetime if the wormhole type is unknown (K162)
-    RegionMap.whStateOrder = ['eol', 'new', 'normal', 'gone'];       // mark color of a system: first state found
+    RegionMap.whStateOrder = ['eol', 'reduced', 'new', 'normal', 'gone']; // mark color of a system: first state found
     RegionMap.whGlyphPath = 'M-0.8,0 A0.8,0.8 0 0,1 0.8,0 A1.6,1.6 0 0,1 -2.4,0 A2.4,2.4 0 0,1 2.4,0 A3.2,3.2 0 0,1 -4,0';
     RegionMap.clockGlyphPath = 'M0,-3.6 A3.6,3.6 0 1,1 0,3.6 A3.6,3.6 0 1,1 0,-3.6 M0,-2.2 V0 L1.6,1.1';
     RegionMap.nodeZoomMin = 0.6;                                    // dot size factor when zoomed out (vs. "fit")

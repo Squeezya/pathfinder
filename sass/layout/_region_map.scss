@@ -61,6 +61,7 @@
 // wormhole states (region map wormhole marks)
 $wh-new:    #3fe0ff;
 $wh-normal: #f0f0f0;
+$wh-reduced: #f0a030;
 $wh-eol:    #ff4040;
 $wh-gone:   #7a7a7a;
 
@@ -297,6 +298,7 @@ $wh-gone:   #7a7a7a;
 
     &.pf-region-map-wh-new .pf-region-map-whmark-glyph { stroke: $wh-new; }
     &.pf-region-map-wh-gone .pf-region-map-whmark-glyph { stroke: $wh-gone; }
+    &.pf-region-map-wh-reduced .pf-region-map-whmark-glyph { stroke: $wh-reduced; }
     &.pf-region-map-wh-eol {
       .pf-region-map-whmark-glyph { stroke: $wh-eol; }
       .pf-region-map-whmark .pf-region-map-icon-bg { animation: pf-region-map-wh-eol 1.6s ease-in-out infinite; }
@@ -309,6 +311,7 @@ $wh-gone:   #7a7a7a;
     .pf-region-map-whtag-normal { fill: $wh-normal; }
     .pf-region-map-whtag-new { fill: $wh-new; }
     .pf-region-map-whtag-eol { fill: $wh-eol; }
+    .pf-region-map-whtag-reduced { fill: $wh-reduced; }
     .pf-region-map-whtag-gone { fill: $wh-gone; text-decoration: line-through; }
 
     // scan age clock (inside the dot): hidden unless fresh/aging
@@ -379,14 +382,12 @@ $wh-gone:   #7a7a7a;
       stroke-dasharray: 6 3;
     }
 
-    &.pf-region-map-wh-reduced {
-      stroke: colors.$orange;
-      color: colors.$orange;
-    }
-
-    &.pf-region-map-wh-critical {
-      stroke: colors.$red;
-      color: colors.$red;
+    // same colors as the wormhole icon and tags (one state per wormhole)
+    @each $state, $color in (new: $wh-new, normal: $wh-normal, reduced: $wh-reduced, eol: $wh-eol, gone: $wh-gone) {
+      &.pf-region-map-whstate-#{$state} {
+        stroke: $color;
+        color: $color;
+      }
     }
 
     &.pf-region-map-wh-eol {
@@ -401,6 +402,7 @@ $wh-gone:   #7a7a7a;
 
       text {
         font-size: 9px;
+        fill: currentColor;
         stroke: #0b0f14;
         stroke-width: 3px;
         paint-order: stroke;
