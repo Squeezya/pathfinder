@@ -241,6 +241,16 @@ define([
             };
         }
 
+        /**
+         * security band class (region map colors: highsec yellow, lowsec orange, nullsec purple)
+         * -> in-game rounding: 0.45 shows as 0.5 (highsec), 0.05 shows as 0.1 (lowsec)
+         * @param trueSec
+         * @returns {string}
+         */
+        static getSecClass(trueSec){
+            return trueSec >= 0.45 ? 'pf-region-map-sec-high' : (trueSec >= 0.05 ? 'pf-region-map-sec-low' : 'pf-region-map-sec-null');
+        }
+
         // drawing ----------------------------------------------------------------------------------------------------
 
         /**
@@ -270,7 +280,7 @@ define([
             for(let node of nodes.values()){
                 let system = node.system;
                 let groupEl = svgEl('g', {
-                    class: ['pf-region-map-node', node.border ? 'pf-region-map-node-border' : '', Util.getTrueSecClassForSystem(system.trueSec)].join(' ').trim(),
+                    class: ['pf-region-map-node', node.border ? 'pf-region-map-node-border' : '', RegionMap.getSecClass(system.trueSec)].join(' ').trim(),
                     transform: this.getNodeTransform(node),
                     'data-id': system.id
                 });
