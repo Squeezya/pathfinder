@@ -66,12 +66,7 @@ define([
             this._linkLayerEl = svgEl('g', {class: 'pf-region-map-links'});
             this._whLayerEl = svgEl('g', {class: 'pf-region-map-wormholes'});
             this._nodeLayerEl = svgEl('g', {class: 'pf-region-map-nodes'});
-            // blur for the scan age ring (one id per map: several region maps can be open)
-            this._glowFilterId = `pf-region-map-glow-${this._mapId}`;
-            let defsEl = svgEl('defs');
-            defsEl.innerHTML = `<filter id="${this._glowFilterId}" x="-50%" y="-50%" width="200%" height="200%">` +
-                '<feGaussianBlur stdDeviation="2.2"/></filter>';
-            this._svgEl.append(defsEl, this._linkLayerEl, this._whLayerEl, this._nodeLayerEl);
+            this._svgEl.append(this._linkLayerEl, this._whLayerEl, this._nodeLayerEl);
 
             this._infoEl = Object.assign(document.createElement('div'), {className: 'pf-region-map-info'});
 
@@ -453,13 +448,16 @@ define([
                 let iconsEl = svgEl('g', {class: 'pf-region-map-icons'});
                 iconsEl.innerHTML = RegionMap.getIconsSvg();
 
+                // Jove Observatory beacon (top left of the dot, shown by drawOverlays())
+                let joveEl = svgEl('g', {class: 'pf-region-map-jove', transform: `translate(${-RegionMap.dotRadius - 1},${-RegionMap.dotRadius - 1})`});
+                joveEl.innerHTML = RegionMap.getJoveSvg();
+
                 groupEl.append(
                     titleEl,
-                    // scan age: soft glowing ring (RIFT style)
-                    svgEl('circle', {class: 'pf-region-map-scanring', r: RegionMap.dotRadius + 5, filter: `url(#${this._glowFilterId})`}),
                     svgEl('circle', {class: 'pf-region-map-ring', r: RegionMap.dotRadius + 4}),
                     svgEl('circle', {class: 'pf-region-map-dot', r: RegionMap.dotRadius}),
                     iconsEl,
+                    joveEl,
                     labelBlockEl
                 );
 
@@ -620,6 +618,16 @@ define([
                 return {name: sig.name, connectionId: connection ? connection.id : null, to,
                     type: [type, typeTo !== to ? typeTo : ''].filter(Boolean).join(' '), state, text: parts.join(', ')};
             });
+        }
+
+        /**
+         * svg of the Jove Observatory beacon: tower with signal arcs on a dark disc
+         * @returns {string}
+         */
+        static getJoveSvg(){
+            return '<circle class="pf-region-map-jove-bg" r="7"/>' +
+                '<path class="pf-region-map-jove-tower" d="M0,-3 L2.4,3.6 H-2.4 Z"/>' +
+                '<path class="pf-region-map-jove-arcs" d="M-2.6,-5 Q-4.6,-2.4 -2.6,0.2 M2.6,-5 Q4.6,-2.4 2.6,0.2"/>';
         }
 
         /**
@@ -855,8 +863,13 @@ define([
                     el.classList.toggle(`pf-region-map-wh-${state}`, whState === state);
                 }
                 el.classList.toggle('pf-region-map-node-wh', wormholes.length > 0);
+                let jove = !!Util.getObjVal(mapData.systems.get(systemId) || {}, 'jove');
+                el.classList.toggle('pf-region-map-node-jove', jove);
                 if(node.titleEl){
                     let lines = [node.title, lastScanned ? `scanned ${RegionMap.formatAge(scanAge)} ago` : 'not scanned'];
+                    if(jove){
+                        lines.push('Jove Observatory');
+                    }
                     for(let wh of wormholes){
                         lines.push(`${wh.name.toUpperCase()} → ${wh.to}${wh.type ? ` (${wh.type})` : ''}: ${wh.text}`);
                     }
@@ -1268,8 +1281,7 @@ define([
             // system dot with icons inside, scaled down to fit the legend row
             let iconDot = (cls, icons) => {
                 let groupEl = svgEl('g', {class: `pf-region-map-node pf-region-map-sec-0 ${cls}`, transform: 'scale(0.55)'});
-                groupEl.innerHTML = (icons === 'scan' ? `<circle class="pf-region-map-scanring" r="${RegionMap.dotRadius + 3}"/>` : '') +
-                    `<circle class="pf-region-map-dot" r="${RegionMap.dotRadius}"/>` + (icons === 'wh' ? RegionMap.getIconsSvg() : '');
+                groupEl.innerHTML = `<circle class="pf-region-map-dot" r="${RegionMap.dotRadius}"/>` + (icons === 'wh' ? RegionMap.getIconsSvg() : '');
                 return groupEl.outerHTML;
             };
             let line = (cls, tag = 'line') => tag === 'line' ?
@@ -1280,13 +1292,16 @@ define([
                 // systems
                 ['Security', svgIcon([10, 5, 4, 1, 0].map((level, i) =>
                     `<circle cx="${-14 + i * 7}" cy="0" r="3" class="pf-region-map-sec-${level}" fill="currentColor"/>`).join('')),
-                    'system color: 1.0 … 0.5 highsec, 0.4 … 0.1 lowsec, nullsec'],
+                    'system color if not scanned recently: 1.0 … 0.5 highsec, 0.4 … 0.1 lowsec, nullsec'],
                 ['Selected', svgIcon(dot('pf-region-map-sec-0 pf-region-map-node-active')), 'white ring: selected system (its details are below the map)'],
                 ['Pilots', svgIcon(dot('pf-region-map-sec-0', badge(2))), 'pilots with access to this map in that system'],
+                ['Jove', svgIcon(dot('pf-region-map-sec-0 pf-region-map-node-jove',
+                    `<g class="pf-region-map-jove" transform="translate(-7,-3) scale(0.85)">${RegionMap.getJoveSvg()}</g>`)),
+                    'Jove Observatory (from the structures of the system)'],
                 ['You', svgIcon(dot('pf-region-map-sec-0 pf-region-map-node-current', badge(3))), 'green circle around the pilots count: you are there (name in green)'],
                 // scans
-                ['Scanned', svgIcon(iconDot('pf-region-map-scan-fresh', 'scan')), `green glow: signatures pasted in the last ${RegionMap.scanFreshAge / 3600}h`],
-                ['', svgIcon(iconDot('pf-region-map-scan-aging', 'scan')), `amber glow: scanned in the last ${RegionMap.scanAgingAge / 3600}h (no glow: older or never)`],
+                ['Scanned', svgIcon(iconDot('pf-region-map-scan-fresh', 'scan')), `green: signatures pasted in the last ${RegionMap.scanFreshAge / 3600}h`],
+                ['', svgIcon(iconDot('pf-region-map-scan-aging', 'scan')), `amber: scanned in the last ${RegionMap.scanAgingAge / 3600}h (older or never: security color)`],
                 // wormholes: icon in the dot and line/stub share the color
                 ...[['new', 'Wormholes', `new: found in the last ${RegionMap.whNewAge / 3600}h`],
                     ['normal', '', 'wormhole'],

@@ -58,6 +58,13 @@
   }
 }
 
+// Jove Observatory beacon
+$jove: #7fd4ff;
+
+// scan age (region map dot color)
+$scan-fresh: #5fd35f;
+$scan-aging: #e8a21c;
+
 // wormhole states (region map wormhole marks)
 $wh-new:    #3fe0ff;
 $wh-normal: #f0f0f0;
@@ -297,23 +304,40 @@ $wh-gone:   #7a7a7a;
     }
 
 
-    // scan age: soft glowing ring around the dot (RIFT style), hidden unless fresh/aging
-    .pf-region-map-scanring {
+    // scan age: dot color (green <2h, amber <24h), else the security color
+    &.pf-region-map-scan-fresh .pf-region-map-dot {
+      fill: $scan-fresh;
+    }
+
+    &.pf-region-map-scan-aging .pf-region-map-dot {
+      fill: $scan-aging;
+    }
+
+    // Jove Observatory beacon (top left of the dot)
+    .pf-region-map-jove {
       display: none;
-      fill: none;
-      stroke-width: 5;
-      opacity: 0.9;
       pointer-events: none;
     }
 
-    &.pf-region-map-scan-fresh .pf-region-map-scanring {
+    &.pf-region-map-node-jove .pf-region-map-jove {
       display: inline;
-      stroke: #5fd35f;
     }
 
-    &.pf-region-map-scan-aging .pf-region-map-scanring {
-      display: inline;
-      stroke: #e8a21c;
+    .pf-region-map-jove-bg {
+      fill: #0b0f14;
+      stroke: $jove;
+      stroke-width: 1;
+    }
+
+    .pf-region-map-jove-tower {
+      fill: $jove;
+    }
+
+    .pf-region-map-jove-arcs {
+      fill: none;
+      stroke: $jove;
+      stroke-width: 1.1;
+      stroke-linecap: round;
     }
 
     .pf-region-map-badge {
