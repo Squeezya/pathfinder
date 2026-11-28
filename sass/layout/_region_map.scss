@@ -279,7 +279,7 @@ $wh-gone:   #7a7a7a;
       pointer-events: none;
     }
 
-    .pf-region-map-whmark-bg {
+    .pf-region-map-icon-bg {
       fill: rgba(colors.$gray-darkest, 0.9);
     }
 
@@ -298,7 +298,7 @@ $wh-gone:   #7a7a7a;
     &.pf-region-map-wh-gone .pf-region-map-whmark-glyph { stroke: $wh-gone; }
     &.pf-region-map-wh-eol {
       .pf-region-map-whmark-glyph { stroke: $wh-eol; }
-      .pf-region-map-whmark-bg { animation: pf-region-map-wh-eol 1.6s ease-in-out infinite; }
+      .pf-region-map-whmark .pf-region-map-icon-bg { animation: pf-region-map-wh-eol 1.6s ease-in-out infinite; }
     }
 
     // destination tags under the name (e.g. "C5 H"), each colored by its wormhole state
@@ -310,22 +310,27 @@ $wh-gone:   #7a7a7a;
     .pf-region-map-whtag-eol { fill: $wh-eol; }
     .pf-region-map-whtag-gone { fill: $wh-gone; text-decoration: line-through; }
 
-    // scan age mark (top left of the dot): hidden unless fresh/aging
-    .pf-region-map-scan {
+    // scan age clock (inside the dot): hidden unless fresh/aging
+    .pf-region-map-scanmark {
       display: none;
-      stroke: colors.$gray-darkest;
-      stroke-width: 1px;
-      vector-effect: non-scaling-stroke;
+      pointer-events: none;
     }
 
-    &.pf-region-map-scan-fresh .pf-region-map-scan {
-      display: inline;
-      fill: #5fd35f;
+    .pf-region-map-scanmark-glyph {
+      fill: none;
+      stroke-width: 1.3;
+      stroke-linecap: round;
+      stroke-linejoin: round;
     }
 
-    &.pf-region-map-scan-aging .pf-region-map-scan {
+    &.pf-region-map-scan-fresh .pf-region-map-scanmark {
       display: inline;
-      fill: #e8a21c;
+      .pf-region-map-scanmark-glyph { stroke: #5fd35f; }
+    }
+
+    &.pf-region-map-scan-aging .pf-region-map-scanmark {
+      display: inline;
+      .pf-region-map-scanmark-glyph { stroke: #e8a21c; }
     }
 
     .pf-region-map-badge {
@@ -342,6 +347,25 @@ $wh-gone:   #7a7a7a;
   }
 
   // wormholes --------------------------------------------------------------------------------------------------------
+  // wide invisible line under each wormhole line/stub: easy to click (opens the connection menu)
+  .pf-region-map-wh-hit {
+    fill: none;
+    stroke: transparent !important;
+    stroke-width: 12px;
+    stroke-dasharray: none !important;
+    vector-effect: non-scaling-stroke;
+    pointer-events: stroke;
+  }
+
+  [data-connection-id] {
+    cursor: pointer;
+
+    &:hover .pf-region-map-wh:not(.pf-region-map-wh-hit),
+    &.pf-region-map-wh:hover line:not(.pf-region-map-wh-hit) {
+      stroke-width: 3;
+    }
+  }
+
   .pf-region-map-wh {
     fill: none;
     stroke: colors.$indigo-light;
