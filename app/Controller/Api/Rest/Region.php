@@ -251,6 +251,38 @@ class Region extends AbstractRestController {
     }
 
     /**
+     * free map position for a system that is not part of the region (e.g. a wormhole destination)
+     * -> region maps: nobody positions systems by hand. Scan a grid from the right edge (the region layout keeps
+     *    its aspect ratio, so there is usually room on the right) for a spot away from all systems
+     * @param \Exodus4D\Pathfinder\Model\Pathfinder\MapModel $map
+     * @return array{x: int, y: int}
+     */
+    public static function getFreePosition(\Exodus4D\Pathfinder\Model\Pathfinder\MapModel $map) : array {
+        $taken = [];
+        foreach($map->getSystemsData() as $systemData){
+            $taken[] = [(int)$systemData->position->x, (int)$systemData->position->y];
+        }
+
+        $maxX = \Exodus4D\Pathfinder\Model\Pathfinder\SystemModel::MAX_POS_X - 130;
+        $maxY = \Exodus4D\Pathfinder\Model\Pathfinder\SystemModel::MAX_POS_Y - 40;
+        for($x = $maxX; $x >= 20; $x -= 130){
+            for($y = 20; $y <= $maxY; $y += 45){
+                $free = true;
+                foreach($taken as [$takenX, $takenY]){
+                    if(abs($takenX - $x) < 125 && abs($takenY - $y) < 42){
+                        $free = false;
+                        break;
+                    }
+                }
+                if($free){
+                    return ['x' => $x, 'y' => $y];
+                }
+            }
+        }
+        return ['x' => $maxX, 'y' => 20];
+    }
+
+    /**
      * schematic 2D positions by systemId (export/csv/system_position2d.csv, see export/tools/build_system_position2d.php)
      * @return array
      */

@@ -454,9 +454,61 @@ class ConnectionModel extends AbstractMapTrackingModel {
      * @param self $self
      * @param array<string, mixed> $pkeys
      */
+    public function beforeEraseEvent($self, $pkeys): bool {
+        // field values are cleared before "aftererase" -> keep what the region map cleanup needs
+        $map = $self->get('mapId');
+        $self->erasedEndpoints = [
+            'regionId'  => is_object($map) ? (int)$map->regionId : 0,
+            'systemIds' => [(int)$self->get('source', true), (int)$self->get('target', true)]
+        ];
+        return parent::beforeEraseEvent($self, $pkeys);
+    }
+
+    /**
+     * @see beforeEraseEvent()
+     * @var array{regionId: int, systemIds: int[]}|null
+     */
+    protected ?array $erasedEndpoints = null;
+
     public function afterEraseEvent($self, $pkeys): void {
         $self->clearCacheData();
         $self->logActivity('connectionDelete');
+        $self->deleteOrphanRegionMapSystems();
+    }
+
+    /**
+     * region maps: remove systems from outside the region (wormhole destinations) that have no connection left
+     * -> they were only added for this connection (signature "Leads to") and would pile up otherwise
+     * -> region systems always stay
+     */
+    protected function deleteOrphanRegionMapSystems() : void {
+        $erased = $this->erasedEndpoints;
+        $this->erasedEndpoints = null;
+        if(!$erased || !$erased['regionId']){
+            return;
+        }
+
+        foreach($erased['systemIds'] as $systemId){
+            if(!$systemId){
+                continue;
+            }
+            /**
+             * @var SystemModel $system
+             */
+            $system = self::getNew('SystemModel');
+            $system->getById($systemId, 0);
+            if($system->dry() || (int)$system->regionId === $erased['regionId']){
+                continue;
+            }
+
+            $rows = $this->db->exec(
+                'SELECT COUNT(*) AS `count` FROM `connection` WHERE `active` = 1 AND (`source` = :id OR `target` = :id)',
+                [':id' => $systemId]
+            );
+            if(!(int)($rows[0]['count'] ?? 0)){
+                $system->erase();
+            }
+        }
     }
 
     /**

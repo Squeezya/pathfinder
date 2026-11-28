@@ -125,7 +125,12 @@ define([
                     }
                 },
                 dblclick: stop,
-                contextmenu: stop,
+                contextmenu: e => {
+                    // connections keep their menu (mass, EOL, ...), systems and the map are read-only
+                    if(!(e.target.closest && e.target.closest('.jtk-connector, .jtk-overlay'))){
+                        stop(e);
+                    }
+                },
                 click: e => {
                     // double click (alias edit) or ctrl+click (multi select for delete)
                     if(e.detail > 1 || e.ctrlKey){
@@ -144,6 +149,18 @@ define([
             };
             for(let [type, listener] of Object.entries(this._guardListeners)){
                 this._areaEl.addEventListener(type, listener, {capture: true});
+            }
+        }
+
+        /**
+         * context menu of a wormhole connection (same as on the standard map: mass, EOL, jump mass, delete, ...)
+         * @param connectionId
+         * @param e     mouse event (menu position)
+         */
+        openConnectionMenu(connectionId, e){
+            let connection = connectionId ? $().getConnectionById(this._mapId, connectionId) : null;
+            if(connection && this._map){
+                this._map.fire('contextmenu', connection, e);
             }
         }
 
@@ -475,6 +492,7 @@ define([
                 let target = systemsById.get(connectionData.target);
                 if(source && target){
                     connections.push({
+                        id: connectionData.id,
                         scope: connectionData.scope,
                         types: connectionData.type || [],
                         source: source,
@@ -503,7 +521,7 @@ define([
             let drawnSystemIds = new Set(mapEl ?
                 [...mapEl.querySelectorAll(`.${MapUtil.config.systemClass}`)].map(el => $(el).data('systemId')) : []);
 
-            return {systems, connections, connectionsById, users, activeSystemId, drawnSystemIds};
+            return {systems, systemsById, connections, connectionsById, users, activeSystemId, drawnSystemIds};
         }
 
         /**
@@ -511,10 +529,12 @@ define([
          * -> state by age (signature created) and the wormhole type's max lifetime, or by a linked connection
          *    (EOL, mass critical) if there is one
          * @param systemData        map system data
-         * @param connectionsById   map connections by id
+         * @param mapData           getMapData(): connections and systems by id (linked connection)
          * @returns {Array<{name: string, to: string, type: string, state: string, text: string}>}
          */
-        static getWormholes(systemData, connectionsById = new Map()){
+        static getWormholes(systemData, mapData = {}){
+            let connectionsById = mapData.connectionsById || new Map();
+            let systemsById = mapData.systemsById || new Map();
             let now = Date.now() / 1000;
             return ((systemData || {}).wormholes || []).map(sig => {
                 let whType = sig.typeId ? Object.values(Init.wormholes || {}).find(wh => wh.typeId === sig.typeId) : null;
@@ -545,6 +565,23 @@ define([
                 let critical = connectionTypes.includes('wh_critical');
                 let reduced = connectionTypes.includes('wh_reduced');
 
+                // linked connection -> real destination system
+                let typeTo = to;
+                if(connection && systemData){
+                    let otherId = connection.source === systemData.id ? connection.target : connection.source;
+                    let other = systemsById.get(otherId);
+                    if(other){
+                        to = (other.alias && other.alias !== other.name ? other.alias : other.name) || to;
+                        if(other.security && other.security !== to){
+                            typeTo = other.security;
+                        }
+                    }
+                }
+                // EOL set on the connection: in-game EOL lasts up to 4h from then
+                if(eol && connection.eolUpdated){
+                    left = Math.min(left, RegionMap.whEolTime - (now - connection.eolUpdated));
+                }
+
                 let state = 'normal';
                 if(left <= 0 && !eol && !critical){
                     state = 'gone';
@@ -569,7 +606,7 @@ define([
                     parts.push('mass reduced');
                 }
 
-                return {name: sig.name, to, type, state, text: parts.join(', ')};
+                return {name: sig.name, to, type: [type, typeTo !== to ? typeTo : ''].filter(Boolean).join(' '), state, text: parts.join(', ')};
             });
         }
 
@@ -632,7 +669,7 @@ define([
                 el.classList.toggle('pf-region-map-scan-fresh', scanAge < RegionMap.scanFreshAge);
                 el.classList.toggle('pf-region-map-scan-aging', scanAge >= RegionMap.scanFreshAge && scanAge < RegionMap.scanAgingAge);
                 // wormholes (from signatures) ---------------------------------------------------------------------
-                let wormholes = RegionMap.getWormholes(mapData.systems.get(systemId), mapData.connectionsById);
+                let wormholes = RegionMap.getWormholes(mapData.systems.get(systemId), mapData);
                 let whState = wormholes.length ? RegionMap.whStateOrder.find(state => wormholes.some(wh => wh.state === state)) : '';
                 for(let state of RegionMap.whStateOrder){
                     el.classList.toggle(`pf-region-map-wh-${state}`, whState === state);
@@ -694,7 +731,12 @@ define([
                     let dx = b.x - a.x, dy = b.y - a.y;
                     let bend = 0.2;
                     let cx = mx - dy * bend, cy = my + dx * bend;
-                    this._whLayerEl.append(svgEl('path', {d: `M${a.x},${a.y} Q${cx},${cy} ${b.x},${b.y}`, class: cls}));
+                    let groupEl = svgEl('g', {class: 'pf-region-map-wh-link', 'data-connection-id': connection.id});
+                    let titleEl = svgEl('title');
+                    titleEl.textContent = `${a.system.name} ⇄ ${b.system.name}\nclick: wormhole menu (mass, EOL, ...)`;
+                    let d = `M${a.x},${a.y} Q${cx},${cy} ${b.x},${b.y}`;
+                    groupEl.append(titleEl, svgEl('path', {d, class: 'pf-region-map-wh-hit'}), svgEl('path', {d, class: cls}));
+                    this._whLayerEl.append(groupEl);
                 }else{
                     // one end outside -> short "stub" with the other system name
                     let node = a || b;
@@ -713,14 +755,16 @@ define([
                         label = `${other.security} ${label}`;
                     }
 
-                    let groupEl = svgEl('g', {class: cls + ' pf-region-map-wh-stub', transform: this.getNodeTransform(node)});
+                    let groupEl = svgEl('g', {class: cls + ' pf-region-map-wh-stub', transform: this.getNodeTransform(node), 'data-connection-id': connection.id});
                     groupEl.pfNode = node;
                     let titleEl = svgEl('title');
-                    titleEl.textContent = `${node.system.name} ⇄ ${other.name}${other.alias && other.alias !== other.name ? ` (${other.alias})` : ''}`;
+                    titleEl.textContent = `${node.system.name} ⇄ ${other.name}${other.alias && other.alias !== other.name ? ` (${other.alias})` : ''}` +
+                        '\nclick: wormhole menu (mass, EOL, ...)';
                     let textEl = svgEl('text', {x: x2, y: y2 - 4, 'text-anchor': 'middle'});
                     textEl.textContent = label;
                     groupEl.append(
                         titleEl,
+                        svgEl('line', {x1: 0, y1: 0, x2: x2, y2: y2, class: 'pf-region-map-wh-hit'}),
                         svgEl('line', {x1: 0, y1: 0, x2: x2, y2: y2}),
                         svgEl('circle', {cx: x2, cy: y2, r: 3}),
                         textEl
@@ -890,15 +934,35 @@ define([
                 drag = null;
                 this._svgEl.classList.remove('dragging');
 
-                if(!moved && e.type === 'pointerup'){
-                    let nodeEl = document.elementFromPoint(e.clientX, e.clientY);
-                    nodeEl = nodeEl ? nodeEl.closest('.pf-region-map-node') : null;
+                if(!moved && e.type === 'pointerup' && e.button === 0){
+                    let targetEl = document.elementFromPoint(e.clientX, e.clientY);
+                    let nodeEl = targetEl ? targetEl.closest('.pf-region-map-node') : null;
                     if(nodeEl){
                         this.onSystemClick(parseInt(nodeEl.dataset.id));
                     }
                 }
+                this._lastDragMoved = moved;
             };
             this._svgEl.addEventListener('pointerup', endDrag);
+            // wormhole line/stub -> connection menu
+            // -> on "click" (not pointerup): the menu closes on document clicks, stop this one from getting there
+            this._svgEl.addEventListener('click', e => {
+                // pointer capture (pan) -> the click target is the svg, look up what is under the mouse
+                let targetEl = document.elementFromPoint(e.clientX, e.clientY);
+                let whEl = targetEl ? targetEl.closest('[data-connection-id]') : null;
+                if(whEl && !this._lastDragMoved && !targetEl.closest('.pf-region-map-node')){
+                    e.stopPropagation();
+                    this.openConnectionMenu(parseInt(whEl.dataset.connectionId), e);
+                }
+            });
+            this._svgEl.addEventListener('contextmenu', e => {
+                let whEl = e.target.closest('[data-connection-id]');
+                if(whEl){
+                    e.preventDefault();
+                    e.stopPropagation();
+                    this.openConnectionMenu(parseInt(whEl.dataset.connectionId), e);
+                }
+            });
             this._svgEl.addEventListener('pointercancel', endDrag);
 
             // keep the scale on resize, adapt the visible area to the new aspect ratio
@@ -1022,6 +1086,7 @@ define([
             legendEl.innerHTML = '<table>' + rows.map(([title, icon, text]) =>
                 `<tr><th>${title}</th><td>${icon}</td><td>${text}</td></tr>`).join('') + '</table>' +
                 '<div class="pf-region-map-legend-hint">Hover a system for its name, scroll to zoom, drag to pan. ' +
+                'Click a wormhole line for its menu (mass, EOL, ...). Add where a wormhole leads with the + in the signature "Leads to" field. ' +
                 'Drag the bottom right corner to change the map height.</div>';
             return legendEl;
         }
