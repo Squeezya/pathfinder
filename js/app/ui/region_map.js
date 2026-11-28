@@ -850,6 +850,7 @@ define([
                 // scan age: when signatures were last pasted/added -----------------------------------------------------
                 let lastScanned = Util.getObjVal(mapData.systems.get(systemId) || {}, 'lastScanned') || 0;
                 let scanAge = lastScanned ? Math.max(0, Date.now() / 1000 - lastScanned) : Infinity;
+                el.classList.toggle('pf-region-map-scan-aging', scanAge >= RegionMap.scanFreshAge && scanAge < RegionMap.scanRecentAge);
                 el.classList.toggle('pf-region-map-scan-old', scanAge >= RegionMap.scanRecentAge);
                 // wormholes (from signatures) ---------------------------------------------------------------------
                 let wormholes = RegionMap.getWormholes(mapData.systems.get(systemId), mapData);
@@ -1300,7 +1301,8 @@ define([
                     'Jove Observatory (from the structures of the system)'],
                 ['You', svgIcon(dot('pf-region-map-sec-0 pf-region-map-node-current', badge(3))), 'you are there: green rings go out from the dot, green circle around the pilots count, name in green'],
                 // scans
-                ['Scanned', svgIcon(iconDot('', 'scan')), `full color: signatures pasted in the last ${RegionMap.scanRecentAge / 3600}h`],
+                ['Scanned', svgIcon(iconDot('', 'scan')), `full color: signatures pasted in the last ${RegionMap.scanFreshAge / 3600}h`],
+                ['', svgIcon(iconDot('pf-region-map-scan-aging', 'scan')), `slightly dimmed: scanned in the last ${RegionMap.scanRecentAge / 3600}h`],
                 ['', svgIcon(iconDot('pf-region-map-scan-old', 'scan')), 'dimmed: scanned longer ago or never (hover for the age)'],
                 // wormholes: icon in the dot and line/stub share the color
                 ...[['new', 'Wormholes', `new: found in the last ${RegionMap.whNewAge / 3600}h`],
@@ -1389,6 +1391,7 @@ define([
     RegionMap.systemSpacing = 70;                                   // px between neighbouring systems
     RegionMap.dotRadius = 14;                                       // base dot radius (drawing units), scaled by getNodeScale()
     RegionMap.labelMinSpacing = 60;                                 // screen px between systems to show labels
+    RegionMap.scanFreshAge = 2 * 3600;                              // s since the last scan: older -> slightly dimmed dot
     RegionMap.scanRecentAge = 24 * 3600;                            // s since the last scan: older (or never) -> dimmed dot
     RegionMap.whNewAge = 2 * 3600;                                  // s since the wormhole sig was found: "new"
     RegionMap.whEolTime = 4 * 3600;                                 // s left: "end of life" (in-game EOL is the last 4h)
