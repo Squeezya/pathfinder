@@ -985,20 +985,16 @@ define([
         }
 
         /**
-         * scale of dots, icons and labels (svg units per "base" px)
-         * -> base size when the whole region fits, grows when zooming in, shrinks when zooming out (within limits)
+         * scale of dots, icons, rings and labels (svg units per "base" px, base: RegionMap.dotRadius)
+         * -> dot size follows the distance between systems on screen (zoom), so dots never collide when zoomed out
+         *    and grow a bit when zoomed in, within limits
          * @param unitsPerPx    current zoom
          * @returns {number}
          */
         getNodeScale(unitsPerPx){
-            let rect = this._svgEl.getBoundingClientRect();
-            if(!this._layout || !rect.width || !rect.height){
-                return unitsPerPx;
-            }
-            // units per px of the "fit whole region" view
-            let fitUnitsPerPx = Math.max(this._layout.width / rect.width, this._layout.height / rect.height);
-            let zoom = Math.min(RegionMap.nodeZoomMax, Math.max(RegionMap.nodeZoomMin, fitUnitsPerPx / unitsPerPx));
-            return unitsPerPx * zoom;
+            let spacingPx = RegionMap.systemSpacing / unitsPerPx;
+            let radius = Math.min(RegionMap.dotRadiusMax, Math.max(RegionMap.dotRadiusMin, spacingPx * RegionMap.dotSpacingRatio));
+            return unitsPerPx * radius / RegionMap.dotRadius;
         }
 
         /**
@@ -1352,7 +1348,7 @@ define([
     };
 
     RegionMap.systemSpacing = 70;                                   // px between neighbouring systems
-    RegionMap.dotRadius = 14;                                       // px at the "fit whole region" zoom (room for 2 icons)
+    RegionMap.dotRadius = 14;                                       // base dot radius (drawing units), scaled by getNodeScale()
     RegionMap.labelMinSpacing = 60;                                 // screen px between systems to show labels
     RegionMap.scanFreshAge = 2 * 3600;                              // s since the last scan: "fresh" mark
     RegionMap.scanAgingAge = 24 * 3600;                             // s since the last scan: "aging" mark, older: none
@@ -1361,8 +1357,9 @@ define([
     RegionMap.whDefaultLifetime = 16;                               // h, lifetime if the wormhole type is unknown (K162)
     RegionMap.whStateOrder = ['eol', 'reduced', 'new', 'normal', 'gone']; // mark color of a system: first state found
     RegionMap.whGlyphPath = 'M-0.8,0 A0.8,0.8 0 0,1 0.8,0 A1.6,1.6 0 0,1 -2.4,0 A2.4,2.4 0 0,1 2.4,0 A3.2,3.2 0 0,1 -4,0';
-    RegionMap.nodeZoomMin = 0.6;                                    // dot size factor when zoomed out (vs. "fit")
-    RegionMap.nodeZoomMax = 2.5;                                    // dot size factor when zoomed in
+    RegionMap.dotSpacingRatio = 0.2;                                // dot radius / px between neighbouring systems
+    RegionMap.dotRadiusMin = 4;                                     // px, zoomed out
+    RegionMap.dotRadiusMax = 22;                                    // px, zoomed in
     RegionMap.updateInterval = 3000;                                // ms between redraws of dynamic data
     RegionMap.standardViewClass = 'pf-map-area-region-standard';    // map area class: standard map shown
     RegionMap._regionCache = new Map();
