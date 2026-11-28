@@ -101,9 +101,21 @@
     pointer-events: none;
   }
 
+  // security level colors (in-game map / RIFT) -> nodes and stargate links use currentColor
+  $sec-colors: (
+    10: #2c75e1, 9: #399aeb, 8: #4ecef8, 7: #60dba3, 6: #71e654, 5: #f4fe83,
+    4: #dc6d07, 3: #ce440f, 2: #bb1116, 1: #731f1f, 0: #8d3164
+  );
+  @each $level, $color in $sec-colors {
+    .pf-region-map-sec-#{$level} {
+      color: $color;
+    }
+  }
+
   // stargates --------------------------------------------------------------------------------------------------------
   .pf-region-map-link {
-    stroke: colors.$gray-light;
+    stroke: currentColor;
+    stroke-opacity: 0.85;
     stroke-width: 1.4;
 
     // between constellations / regions
@@ -124,10 +136,6 @@
   }
 
   .pf-region-map-node {
-    &.pf-region-map-sec-high { color: #e2ce48; }
-    &.pf-region-map-sec-low  { color: #e28a0d; }
-    &.pf-region-map-sec-null { color: #a04a8c; }
-
     .pf-region-map-dot {
       fill: currentColor;
       stroke: colors.$gray-darkest;
@@ -159,7 +167,7 @@
     }
 
     &.pf-region-map-node-border {
-      opacity: 0.5;
+      opacity: 0.85;
     }
 
     cursor: pointer;

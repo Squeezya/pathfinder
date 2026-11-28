@@ -239,13 +239,14 @@ define([
         }
 
         /**
-         * security band class (region map colors: highsec yellow, lowsec orange, nullsec purple)
-         * -> in-game rounding: 0.45 shows as 0.5 (highsec), 0.05 shows as 0.1 (lowsec)
+         * security level class (in-game colors, like RIFT and the in-game map)
+         * -> in-game rounding: one decimal, but any positive trueSec below 0.05 shows as 0.1
          * @param trueSec
          * @returns {string}
          */
         static getSecClass(trueSec){
-            return trueSec >= 0.45 ? 'pf-region-map-sec-high' : (trueSec >= 0.05 ? 'pf-region-map-sec-low' : 'pf-region-map-sec-null');
+            let level = (trueSec > 0 && trueSec < 0.05) ? 1 : Math.round(trueSec * 10);
+            return `pf-region-map-sec-${Math.min(10, Math.max(0, level))}`;
         }
 
         // drawing ----------------------------------------------------------------------------------------------------
@@ -265,7 +266,9 @@ define([
             for(let [sourceId, targetId] of regionData.links){
                 let a = nodes.get(sourceId);
                 let b = nodes.get(targetId);
-                let cls = ['pf-region-map-link'];
+                // colored like the system inside the region (or the lower security end)
+                let colorNode = a.border ? b : (b.border ? a : (a.system.trueSec <= b.system.trueSec ? a : b));
+                let cls = ['pf-region-map-link', RegionMap.getSecClass(colorNode.system.trueSec)];
                 if(a.border || b.border){
                     cls.push('pf-region-map-link-border');
                 }else if(a.system.constellation.id !== b.system.constellation.id){
