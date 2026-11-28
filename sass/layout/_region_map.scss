@@ -33,8 +33,14 @@
   }
 
   .pf-region-map-button {
-    padding: 5px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+    width: 28px;
+    height: 28px;
     font-size: 14px;
+    line-height: 1;
     color: colors.$gray-lighter;
     background: colors.$gray-darker;
     border: 1px solid colors.$gray;
