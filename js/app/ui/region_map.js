@@ -448,12 +448,17 @@ define([
                 let iconsEl = svgEl('g', {class: 'pf-region-map-icons'});
                 iconsEl.innerHTML = RegionMap.getIconsSvg();
 
+                // Jove Observatory beacon (top left of the dot, shown by drawOverlays())
+                let joveEl = svgEl('g', {class: 'pf-region-map-jove', transform: `translate(${-RegionMap.dotRadius - 1},${-RegionMap.dotRadius - 1})`});
+                joveEl.innerHTML = RegionMap.getJoveSvg();
+
                 groupEl.append(
                     titleEl,
                     svgEl('circle', {class: 'pf-region-map-ring', r: RegionMap.dotRadius + 4}),
                     svgEl('circle', {class: 'pf-region-map-locator', r: RegionMap.dotRadius + 2}),     // your location: ripple
                     svgEl('circle', {class: 'pf-region-map-dot', r: RegionMap.dotRadius}),
                     iconsEl,
+                    joveEl,
                     labelBlockEl
                 );
 
@@ -614,6 +619,16 @@ define([
                 return {name: sig.name, connectionId: connection ? connection.id : null, to,
                     type: [type, typeTo !== to ? typeTo : ''].filter(Boolean).join(' '), state, text: parts.join(', ')};
             });
+        }
+
+        /**
+         * svg of the Jove Observatory beacon: tower with signal arcs on a dark disc
+         * @returns {string}
+         */
+        static getJoveSvg(){
+            return '<circle class="pf-region-map-jove-bg" r="7"/>' +
+                '<path class="pf-region-map-jove-tower" d="M0,-3 L2.4,3.6 H-2.4 Z"/>' +
+                '<path class="pf-region-map-jove-arcs" d="M-2.6,-5 Q-4.6,-2.4 -2.6,0.2 M2.6,-5 Q4.6,-2.4 2.6,0.2"/>';
         }
 
         /**
@@ -849,8 +864,13 @@ define([
                     el.classList.toggle(`pf-region-map-wh-${state}`, whState === state);
                 }
                 el.classList.toggle('pf-region-map-node-wh', wormholes.length > 0);
+                let jove = !!Util.getObjVal(mapData.systems.get(systemId) || {}, 'jove');
+                el.classList.toggle('pf-region-map-node-jove', jove);
                 if(node.titleEl){
                     let lines = [node.title, lastScanned ? `scanned ${RegionMap.formatAge(scanAge)} ago` : 'not scanned'];
+                    if(jove){
+                        lines.push('Jove Observatory');
+                    }
                     for(let wh of wormholes){
                         lines.push(`${wh.name.toUpperCase()} → ${wh.to}${wh.type ? ` (${wh.type})` : ''}: ${wh.text}`);
                     }
@@ -1276,6 +1296,9 @@ define([
                     'system color if not scanned recently: 1.0 … 0.5 highsec, 0.4 … 0.1 lowsec, nullsec'],
                 ['Selected', svgIcon(dot('pf-region-map-sec-0 pf-region-map-node-active')), 'white pulsing ring: selected system (its details are below the map)'],
                 ['Pilots', svgIcon(dot('pf-region-map-sec-0', badge(2))), 'pilots with access to this map in that system'],
+                ['Jove', svgIcon(dot('pf-region-map-sec-0 pf-region-map-node-jove',
+                    `<g class="pf-region-map-jove" transform="translate(-7,-3) scale(0.85)">${RegionMap.getJoveSvg()}</g>`)),
+                    'Jove Observatory (from the structures of the system)'],
                 ['You', svgIcon(dot('pf-region-map-sec-0 pf-region-map-node-current', badge(3))), 'you are there: green rings go out from the dot, green circle around the pilots count, name in green'],
                 // scans
                 ['Scanned', svgIcon(iconDot('pf-region-map-scan-fresh', 'scan')), `green: signatures pasted in the last ${RegionMap.scanFreshAge / 3600}h`],

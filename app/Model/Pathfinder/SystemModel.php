@@ -37,6 +37,11 @@ class SystemModel extends AbstractMapTrackingModel {
     const SIGNATURE_GROUP_WORMHOLE          = 5;
 
     /**
+     * NPC corporation of the Jove Empire faction (owner of Jove Observatories)
+     */
+    const JOVE_CORPORATION_ID               = 1000149;
+
+    /**
      * TTL for history signature data
      */
     const TTL_SIGNATURES_HISTORY            = 7200;
@@ -242,6 +247,7 @@ class SystemModel extends AbstractMapTrackingModel {
             $data->rallyPoke                = $this->rallyPoke;
             $data->lastScanned              = $this->lastScanned ? strtotime($this->lastScanned) : null;
             $data->wormholes                = $this->getWormholeSignaturesData();
+            $data->jove                     = $this->hasJoveObservatory();
             $data->description              = $this->description ? : '';
 
             $data->groupId                  = $this->groupId ? $this->get('groupId', true) : null;
@@ -962,6 +968,24 @@ class SystemModel extends AbstractMapTrackingModel {
             //    because a "bulk" change to signatures would clear the system cache multiple times
             $this->clearCacheData();
         }
+    }
+
+    /**
+     * system has a Jove Observatory (structure intel: owned by Jove Navy, or named "Jove Observatory")
+     * -> static in EVE, so any corporation's entry counts
+     * @return bool
+     */
+    public function hasJoveObservatory() : bool {
+        if(!$this->systemId){
+            return false;
+        }
+        $rows = $this->db->exec(
+            'SELECT 1 FROM `structure`
+            WHERE `systemId` = :systemId AND `active` = 1 AND (`corporationId` = :jove OR `name` LIKE :name)
+            LIMIT 1',
+            [':systemId' => (int)$this->systemId, ':jove' => self::JOVE_CORPORATION_ID, ':name' => 'Jove Observatory%']
+        );
+        return !empty($rows);
     }
 
     /**
