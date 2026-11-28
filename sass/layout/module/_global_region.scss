@@ -1,0 +1,164 @@
+@use "../../colors";
+
+.pf-global-region-module {
+
+  .pf-region-map-select {
+    max-width: 140px;
+    height: 20px;
+    margin-right: 6px;
+    padding: 0 4px;
+    font-size: 11px;
+    color: colors.$gray-lighter;
+    background: colors.$gray-darker;
+    border: 1px solid colors.$gray;
+    border-radius: 2px;
+    vertical-align: middle;
+  }
+
+  .pf-region-map-follow.active {
+    color: colors.$teal-lightest;
+  }
+
+  .pf-region-map-body {
+    position: relative;
+    height: 420px;
+    min-height: 200px;
+    max-height: 1200px;
+    resize: vertical;
+    overflow: hidden;
+    background: colors.$gray-darkest;
+    border: 1px solid colors.$gray-dark;
+  }
+
+  .pf-region-map-svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+    cursor: grab;
+    user-select: none;
+    touch-action: none;
+
+    &.dragging {
+      cursor: grabbing;
+    }
+
+    text {
+      font-family: "Oxygen Bold", sans-serif;
+      font-size: 10px;
+      fill: currentColor;
+      pointer-events: none;
+    }
+  }
+
+  .pf-region-map-info {
+    position: absolute;
+    left: 6px;
+    bottom: 4px;
+    font-size: 10px;
+    color: colors.$gray-light;
+    pointer-events: none;
+  }
+
+  // stargates --------------------------------------------------------------------------------------------------------
+  .pf-region-map-link {
+    stroke: colors.$gray-light;
+    stroke-width: 1.2;
+
+    &.pf-region-map-link-constellation {
+      stroke: colors.$gray;
+    }
+
+    &.pf-region-map-link-border {
+      stroke: colors.$gray;
+      stroke-dasharray: 3 3;
+    }
+  }
+
+  // systems ----------------------------------------------------------------------------------------------------------
+  .pf-region-map-node {
+    cursor: default;
+    color: colors.$gray-lighter;
+
+    rect {
+      fill: colors.$gray-darker;
+      stroke: colors.$gray;
+      stroke-width: 1;
+    }
+
+    &.pf-region-map-node-border {
+      opacity: 0.45;
+    }
+
+    &.pf-region-map-node-mapped rect {
+      stroke: colors.$teal-lighter;
+    }
+
+    &.pf-region-map-node-active-map {
+      cursor: pointer;
+
+      rect {
+        stroke: colors.$teal-lightest;
+        stroke-width: 1.5;
+      }
+    }
+
+    &.pf-region-map-node-current rect {
+      fill: colors.$teal-darker;
+      stroke: colors.$orange-light;
+      stroke-width: 2;
+    }
+
+    .pf-region-map-badge {
+      circle {
+        fill: colors.$blue-dark;
+        stroke: colors.$gray-darkest;
+      }
+
+      text {
+        font-size: 9px;
+        fill: colors.$white;
+      }
+    }
+  }
+
+  // wormholes --------------------------------------------------------------------------------------------------------
+  .pf-region-map-wh {
+    fill: none;
+    stroke: colors.$indigo-light;
+    stroke-width: 2;
+    color: colors.$indigo-light;
+
+    &.pf-region-map-wh-jumpbridge {
+      stroke: colors.$green;
+      color: colors.$green;
+      stroke-dasharray: 6 3;
+    }
+
+    &.pf-region-map-wh-reduced {
+      stroke: colors.$orange;
+      color: colors.$orange;
+    }
+
+    &.pf-region-map-wh-critical {
+      stroke: colors.$red;
+      color: colors.$red;
+    }
+
+    &.pf-region-map-wh-eol {
+      stroke-dasharray: 4 3;
+    }
+
+    &.pf-region-map-wh-stub {
+      circle {
+        fill: currentColor;
+        stroke: none;
+      }
+
+      text {
+        font-size: 9px;
+        stroke: none;
+        paint-order: stroke;
+      }
+    }
+  }
+}

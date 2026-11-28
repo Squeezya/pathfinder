@@ -16,6 +16,7 @@ define([
     'module/system_killboard',
     'module/global_thera',
     'module/global_turnur',
+    'module/global_region',
     'module/connection_info',
     'app/counter'
 ], (
@@ -36,6 +37,7 @@ define([
     SystemKillboardModule,
     TheraModule,
     TurnurModule,
+    RegionModule,
     ConnectionInfoModule
 ) => {
     'use strict';
@@ -168,6 +170,7 @@ define([
                 SystemKillboardModule,
                 TheraModule,
                 TurnurModule,
+                RegionModule,
                 ConnectionInfoModule
             ];
 

@@ -1,0 +1,151 @@
+<?php
+
+
+namespace Exodus4D\Pathfinder\Controller\Api\Rest;
+
+class Region extends AbstractRestController {
+
+    /**
+     * universe data is static (changes only with new SDE imports) -> cache SQL results for a long time
+     */
+    const CACHE_TTL = 60 * 60 * 12;
+
+    /**
+     * get region data for the "region map" module
+     * -> GET /api/rest/Region            list of all k-space regions
+     * -> GET /api/rest/Region/{id}       systems + stargate links of a region
+     * -> GET /api/rest/Region?systemId=  same, for the region of a system
+     * @param \Base $f3
+     * @param array $params
+     * @throws \Exception
+     */
+    public function get(\Base $f3, array $params) : void {
+        $requestData = $this->getRequestData($f3);
+        $regionId = (int)($params['id'] ?? 0);
+        $systemId = (int)($requestData['systemId'] ?? 0);
+        $data = (object)[];
+
+        if($universeDB = $this->getDB('UNIVERSE')){
+            if(!$regionId && $systemId){
+                $rows = $universeDB->exec(
+                    'SELECT `regionId` FROM `system_neighbour` WHERE `systemId` = :systemId',
+                    [':systemId' => $systemId],
+                    self::CACHE_TTL
+                );
+                $regionId = (int)($rows[0]['regionId'] ?? 0);
+            }
+
+            if($regionId){
+                $data = $this->getRegionData($universeDB, $regionId);
+            }elseif(!$systemId){
+                $data->regions = array_map(fn(array $row) : array => [
+                    'id' => (int)$row['id'],
+                    'name' => $row['name']
+                ], $universeDB->exec(
+                    'SELECT DISTINCT `region`.`id`, `region`.`name` FROM `region`
+                        INNER JOIN `system_neighbour` ON `system_neighbour`.`regionId` = `region`.`id`
+                        ORDER BY `region`.`name`',
+                    null,
+                    self::CACHE_TTL
+                ));
+            }
+        }
+
+        $this->out($data);
+    }
+
+    /**
+     * @param \DB\SQL $universeDB
+     * @param int $regionId
+     * @return \stdClass
+     */
+    protected function getRegionData(\DB\SQL $universeDB, int $regionId) : \stdClass {
+        $data = (object)[];
+
+        $regionRows = $universeDB->exec(
+            'SELECT `id`, `name` FROM `region` WHERE `id` = :regionId',
+            [':regionId' => $regionId],
+            self::CACHE_TTL
+        );
+        if(empty($regionRows)){
+            return $data;
+        }
+
+        $data->id = (int)$regionRows[0]['id'];
+        $data->name = $regionRows[0]['name'];
+
+        $columns = '`sn`.`systemId`, `sn`.`systemName`, `sn`.`regionId`, `sn`.`constellationId`, `sn`.`jumpNodes`,
+            `sn`.`trueSec`, `s`.`security`, `s`.`x`, `s`.`z`, `c`.`name` AS `constellationName`, `r`.`name` AS `regionName`';
+        $joins = 'INNER JOIN `system` `s` ON `s`.`id` = `sn`.`systemId`
+            INNER JOIN `constellation` `c` ON `c`.`id` = `sn`.`constellationId`
+            INNER JOIN `region` `r` ON `r`.`id` = `sn`.`regionId`';
+
+        $rows = $universeDB->exec(
+            "SELECT $columns FROM `system_neighbour` `sn` $joins WHERE `sn`.`regionId` = :regionId",
+            [':regionId' => $regionId],
+            self::CACHE_TTL
+        );
+
+        $systems = [];
+        $links = [];
+        $borderIds = [];
+        foreach($rows as $row){
+            $systems[(int)$row['systemId']] = $this->formatSystemRow($row);
+        }
+
+        foreach($rows as $row){
+            $sourceId = (int)$row['systemId'];
+            foreach(array_filter(array_map(intval(...), explode(':', (string)$row['jumpNodes']))) as $targetId){
+                if(!isset($systems[$targetId])){
+                    $borderIds[$targetId] = $targetId;
+                }
+                // each stargate link once
+                $key = min($sourceId, $targetId) . '_' . max($sourceId, $targetId);
+                $links[$key] = [min($sourceId, $targetId), max($sourceId, $targetId)];
+            }
+        }
+
+        // systems in other regions that are one jump away (region "border")
+        if(!empty($borderIds)){
+            $placeholders = [];
+            $args = [];
+            foreach(array_values($borderIds) as $i => $borderId){
+                $placeholders[] = ':id' . $i;
+                $args[':id' . $i] = $borderId;
+            }
+            $borderRows = $universeDB->exec(
+                "SELECT $columns FROM `system_neighbour` `sn` $joins WHERE `sn`.`systemId` IN (" . implode(',', $placeholders) . ")",
+                $args,
+                self::CACHE_TTL
+            );
+            foreach($borderRows as $row){
+                $system = $this->formatSystemRow($row);
+                $system['border'] = true;
+                $systems[$system['id']] = $system;
+            }
+        }
+
+        $data->systems = array_values($systems);
+        $data->links = array_values(array_filter($links, fn(array $link) : bool => isset($systems[$link[0]], $systems[$link[1]])));
+
+        return $data;
+    }
+
+    /**
+     * @param array $row
+     * @return array
+     */
+    protected function formatSystemRow(array $row) : array {
+        return [
+            'id' => (int)$row['systemId'],
+            'name' => $row['systemName'],
+            'security' => $row['security'],
+            'trueSec' => round((float)$row['trueSec'], 2),
+            'constellation' => ['id' => (int)$row['constellationId'], 'name' => $row['constellationName']],
+            'region' => ['id' => (int)$row['regionId'], 'name' => $row['regionName']],
+            // EVE coordinates: x = east/west, z = north/south (y is height)
+            'x' => (float)$row['x'],
+            'z' => (float)$row['z']
+        ];
+    }
+}
