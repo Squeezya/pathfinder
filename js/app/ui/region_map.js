@@ -604,7 +604,7 @@ define([
          * @param systemData        map system data
          * @param mapData           getMapData(): connections and systems by id (linked connection)
          * @returns {Array<{name: string, connectionId: number|null, to: string, type: string, label: string, size: string,
-         *     mass: string, used: number, timeEol: boolean, state: string, text: string}>}
+         *     mass: string, used: number|null, timeEol: boolean, state: string, text: string}>}
          */
         static getWormholes(systemData, mapData = {}){
             let connectionsById = mapData.connectionsById || new Map();
@@ -715,7 +715,7 @@ define([
                 return {name: sig.name, connectionId: connection ? connection.id : null, to, destSystemId, eolMarked: eol, destClass, destEffect,
                     type: [type, typeTo !== to ? typeTo : ''].filter(Boolean).join(' '), label, size,
                     mass: critical ? 'critical' : (reduced ? 'reduced' : 'stable'),
-                    used: RegionMap.getTimeUsed(age, left, lifetimeSec), timeEol: eol || (left > 0 && left < RegionMap.whEolTime),
+                    used: RegionMap.getTimeUsed(left, lifetimeSec), timeEol: eol || (left > 0 && left < RegionMap.whEolTime),
                     critical, reduced, massKnown: !!connection, born: Math.floor(sig.created) || 0, closes: left > 0 ? Math.floor(now + left) : 0,
                     estimated: !knownLifetime && stage.left === null, stageType: stage.type,
                     state, text: parts.join(', ')};
@@ -742,7 +742,7 @@ define([
          * @returns {string}    '' if the age is unknown (no fill) or it is probably closed
          */
         static getTimeLevel(row){
-            if(row.state === 'gone' || (!row.used && !row.timeEol)){
+            if(row.state === 'gone' || (row.used === null && !row.timeEol)){
                 return '';
             }
             if(row.timeEol){
@@ -752,18 +752,17 @@ define([
         }
 
         /**
-         * share of the lifetime used: age / (age + time left) -> stays right when a stage (<1d, <4h) changes the time
-         * left. Without an age: by the lifetime
-         * @param age           s since found
+         * share of the lifetime used: the full bar is always the whole lifetime of the wormhole type
+         * -> a stage (<1d, <4h) only changes the time left: "<4h" on a 16h wormhole leaves at most a quarter
          * @param left          s left
          * @param lifetimeSec   s lifetime (type or assumed)
          * @returns {number}    0..1
          */
-        static getTimeUsed(age, left, lifetimeSec){
+        static getTimeUsed(left, lifetimeSec){
             if(left <= 0){
                 return 1;
             }
-            return Math.min(1, Math.max(0, age > 0 ? age / (age + left) : 1 - left / lifetimeSec));
+            return Math.min(1, Math.max(0, 1 - left / lifetimeSec));
         }
 
         /**
@@ -835,7 +834,7 @@ define([
                 label: (connection.scope === 'wh' ? '' : 'JB ') + RegionMap.getSystemLabel(other),
                 size: sizeType && Init.wormholeSizes[sizeType] ? Init.wormholeSizes[sizeType].label : '',
                 mass: critical ? 'critical' : (reduced ? 'reduced' : 'stable'),
-                used: age || stage.left !== null ? RegionMap.getTimeUsed(age, left, lifetimeSec) : 0,
+                used: age || stage.left !== null ? RegionMap.getTimeUsed(left, lifetimeSec) : null,
                 timeEol: eol || ((age > 0 || stage.left !== null) && left < RegionMap.whEolTime),
                 critical, reduced, massKnown: connection.scope === 'wh' ? true : null, born: age ? Math.floor(connection.created) : 0,
                 closes: (age || stage.left !== null) && left > 0 ? Math.floor(now + left) : 0,
@@ -2352,7 +2351,7 @@ define([
                     let angle = used * 2 * Math.PI;
                     return `<g class="${cls.trim()}" transform="translate(${i * 13},0)"><g class="pf-region-map-whrow-time"><circle r="4.5"/>` +
                         `<path class="pf-region-map-whrow-used" d="M0,0 L${(4.5 * Math.sin(angle)).toFixed(2)},${(-4.5 * Math.cos(angle)).toFixed(2)} A4.5,4.5 0 ${used < 0.5 ? 1 : 0},1 0,-4.5 Z"/></g></g>`;
-                }).join('')}</svg>`, `time left of its lifetime, also the colored fill of tags and card rows (red: under ${RegionMap.whEolTime / 3600}h left or marked 4h/1h)`],
+                }).join('')}</svg>`, `time left of its lifetime (full: the whole lifetime of the wormhole type), also the colored fill of tags and card rows (red: under ${RegionMap.whEolTime / 3600}h left or marked 4h/1h)`],
                 ['', `<svg width="44" height="12" viewBox="0 -6 44 12">${['stable', 'reduced', 'critical'].map((mass, i) =>
                     `<g class="pf-region-map-whrow pf-region-map-mass-${mass}" transform="translate(${i * 16},-4)"><g class="pf-region-map-whrow-mass">` +
                     [0, 1, 2].map(bar => `<rect x="${bar * 4.5}" width="3" height="8" class="${bar < 3 - i ? 'pf-region-map-whrow-full' : ''}"/>`).join('') +
