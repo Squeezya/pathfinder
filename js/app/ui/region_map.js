@@ -1470,6 +1470,7 @@ define([
 
             // wormholes ----------------------------------------------------------------------------------------------
             this._whLayerEl.replaceChildren();
+            let whCard = null;              // card of a clicked wormhole line or tag: {connection, row, anchor}
             let stubCount = new Map();
             let stubLabelRects = [];        // placed stub labels (svg units), see getStubAngle()
             let whCount = 0;
@@ -1514,7 +1515,15 @@ define([
                     let cx = mx - dy * bend, cy = my + dx * bend;
                     let groupEl = svgEl('g', {class: 'pf-region-map-wh-link', 'data-connection-id': connection.id});
                     let titleEl = svgEl('title');
-                    titleEl.textContent = `${a.system.name} ⇄ ${b.system.name}\nclick: wormhole menu (mass, EOL, ...)`;
+                    titleEl.textContent = `${a.system.name} ⇄ ${b.system.name}\nclick: wormhole card, right click: menu`;
+                    if(connection.id === this._whCardConnectionId){
+                        // middle of the curve
+                        let rows = [...(whRowsByNode.get(a) || []), ...(whRowsByNode.get(b) || [])]
+                            .filter(row => row.connectionId === connection.id);
+                        whCard = {connection, row: rows.find(row => row.name) || rows[0],
+                            title: `${a.system.name} ⇄ ${b.system.name}`,
+                            anchor: {x: (a.x + 2 * cx + b.x) / 4, y: (a.y + 2 * cy + b.y) / 4}};
+                    }
                     let d = `M${a.x},${a.y} Q${cx},${cy} ${b.x},${b.y}`;
                     groupEl.append(titleEl, svgEl('path', {d, class: 'pf-region-map-wh-hit'}), svgEl('path', {d, class: cls}));
                     this._whLayerEl.append(groupEl);
@@ -1549,7 +1558,7 @@ define([
                     groupEl.pfNode = node;
                     let titleEl = svgEl('title');
                     titleEl.textContent = `${node.system.name} ⇄ ${other.name}${other.alias && other.alias !== other.name ? ` (${other.alias})` : ''}` +
-                        '\nclick: wormhole menu (mass, EOL, ...)';
+                        '\nclick: wormhole card, right click: menu';
                     // label outside the stub end, anchored away from the system
                     let textEl = svgEl('text', {
                         x: x2 + cos * (RegionMap.stubTagGap + RegionMap.stubTagPadX * Math.abs(cos)),
@@ -1566,6 +1575,15 @@ define([
                     let fillEl = timeLevel ? svgEl('rect', {class: `pf-region-map-wh-tagfill pf-region-map-timefill-${timeLevel}`, rx: 3, ry: 3}) : null;
                     groupEl.pfFillEl = fillEl;
                     groupEl.pfTimeLeft = row && row.used !== null ? 1 - row.used : 0;
+                    if(connection.id === this._whCardConnectionId && row){
+                        // end of the stub, scaled like the node (zoom)
+                        let rm = this;
+                        whCard = {connection, row, title: `${node.system.name} ⇄ ${row.label}`,
+                            anchor: {
+                                get x(){ return node.x + x2 * (rm._nodeScale || rm._unitsPerPx || 1); },
+                                get y(){ return node.y + y2 * (rm._nodeScale || rm._unitsPerPx || 1); }
+                            }};
+                    }
                     textEl.textContent = `⇄ ${label}`;
                     groupEl.append(
                         titleEl,
@@ -1616,6 +1634,16 @@ define([
                 cardEl.pfSystemName = system.name;
                 cardEl.pfNode = activeNode;
                 this._cardLayerEl.append(cardEl);
+            }
+
+            // card of the clicked wormhole: that wormhole only (same row and buttons as the system card)
+            if(whCard && whCard.row){
+                let cardEl = RegionMap.newWormholeCard([whCard.row], whCard.title);
+                cardEl.classList.add('pf-region-map-whcard-single');
+                cardEl.pfNode = whCard.anchor;
+                this._cardLayerEl.append(cardEl);
+            }else{
+                this._whCardConnectionId = 0;       // not drawn (closed, hidden next to the system card)
             }
 
             this.placeWormholeCards();
@@ -1908,11 +1936,13 @@ define([
                     this.setWormholeType(parseInt(rowEl.dataset.connectionId), actionEl.dataset.whAction);
                     return;
                 }
-                // wormhole line or stub -> menu. Card rows: buttons only (the card has everything the menu has)
+                // wormhole line or stub -> its card (click again: close). Right click: menu. Card rows: buttons only
                 let whEl = targetEl ? targetEl.closest('[data-connection-id]') : null;
                 if(whEl && !this._lastDragMoved && !targetEl.closest('.pf-region-map-node, .pf-region-map-whcard')){
                     e.stopPropagation();
-                    this.openConnectionMenu(parseInt(whEl.dataset.connectionId), e);
+                    let connectionId = parseInt(whEl.dataset.connectionId);
+                    this._whCardConnectionId = this._whCardConnectionId === connectionId ? 0 : connectionId;
+                    this.drawOverlays();
                 }
             });
             this._svgEl.addEventListener('contextmenu', e => {
@@ -2142,8 +2172,13 @@ define([
          */
         hideCard(){
             let activeSystemId = this.getActiveSystemId();
+            let changed = !!this._whCardConnectionId;
+            this._whCardConnectionId = 0;           // card of a clicked wormhole
             if(activeSystemId && this._cardHiddenSystemId !== activeSystemId){
                 this._cardHiddenSystemId = activeSystemId;
+                changed = true;
+            }
+            if(changed){
                 this.drawOverlays();
             }
         }
@@ -2172,6 +2207,7 @@ define([
                 return;
             }
             this._cardHiddenSystemId = 0;
+            this._whCardConnectionId = 0;
             let systemEl = this.getSystemElement(systemId);
             if(systemEl){
                 this._virtualSystemId = 0;
@@ -2239,7 +2275,7 @@ define([
                 ['Wormholes', svgIcon(iconDot('pf-region-map-node-wh pf-region-map-wh-normal', 'wh')),
                     'wormholes here (icon and glow: most urgent wormhole)'],
                 ['', svgIcon('<g class="pf-region-map-wh pf-region-map-wh-wh pf-region-map-whstate-normal pf-region-map-wh-stub"><line x1="-12" y1="6" x2="4" y2="-4"/><circle cx="4" cy="-4" r="3"/></g>'),
-                    'leaving the region: the tag (⇄ where it leads · size) is a wormhole, plain names are systems. Click it for its menu'],
+                    'leaving the region: the tag (⇄ where it leads · size) is a wormhole, plain names are systems. Click it (or a line) for its card, right click for its menu'],
                 ['', `<svg width="230" height="48" viewBox="0 0 230 48">${RegionMap.newWormholeCard([
                     {label: 'C5 J115522', size: 'L', used: 0.1, mass: 'stable', state: 'new', text: '', to: '', name: 'abc-123', type: '', connectionId: 1},
                     {label: 'C2 J130709', size: 'M', used: 0.8, mass: 'critical', timeEol: true, eolMarked: true, stageType: 'wh_eol1', state: 'eol', text: '', to: '', name: 'xyz-789', type: '', connectionId: 1}
