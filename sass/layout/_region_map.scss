@@ -501,7 +501,7 @@ $wh-gone:   #7a7a7a;
         stroke: none;
       }
 
-      // time used of the lifetime (tag fill from the left), colored by the time left
+      // time left of the lifetime (tag fill from the left, shrinking), colored by the time left
       .pf-region-map-wh-tagfill {
         stroke: none;
         opacity: 0.35;
@@ -528,6 +528,10 @@ $wh-gone:   #7a7a7a;
   @each $level, $color in (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, eol: $wh-eol) {
     .pf-region-map-timefill-#{$level} {
       fill: $color;
+
+      &.pf-region-map-whrow-track {
+        stroke: $color;
+      }
     }
   }
 
@@ -698,6 +702,14 @@ $wh-gone:   #7a7a7a;
     // time used of the lifetime (row background), colored by the time left
     .pf-region-map-whrow-fill {
       opacity: 0.2;
+      pointer-events: none;
+    }
+
+    // full lifetime behind the fill: faint box with an outline in the same color
+    .pf-region-map-whrow-track {
+      fill-opacity: 0.05;
+      stroke-width: 0.6;
+      stroke-opacity: 0.35;
       pointer-events: none;
     }
 
