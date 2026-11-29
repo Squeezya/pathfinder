@@ -1169,6 +1169,7 @@ define([
                 // scan age: when signatures were last pasted/added -----------------------------------------------------
                 let lastScanned = Util.getObjVal(mapData.systems.get(systemId) || {}, 'lastScanned') || 0;
                 let scanAge = lastScanned ? Math.max(0, Date.now() / 1000 - lastScanned) : Infinity;
+                el.classList.toggle('pf-region-map-scan-fresh', scanAge < RegionMap.scanFreshAge);
                 el.classList.toggle('pf-region-map-scan-aging', scanAge >= RegionMap.scanFreshAge && scanAge < RegionMap.scanRecentAge);
                 el.classList.toggle('pf-region-map-scan-old', scanAge >= RegionMap.scanRecentAge);
                 // wormholes (from signatures) ---------------------------------------------------------------------
@@ -1669,7 +1670,7 @@ define([
                     'Jove Observatory (from the structures of the system, blue when zoomed in)'],
                 ['You', svgIcon(dot('pf-region-map-sec-0 pf-region-map-node-current', badge(3))), 'you are there: green rings go out from the dot, green circle around the pilots count, name in green'],
                 // scans
-                ['Scanned', svgIcon(iconDot('', 'scan')), `full color: signatures pasted in the last ${RegionMap.scanFreshAge / 3600}h`],
+                ['Scanned', svgIcon(iconDot('pf-region-map-scan-fresh', 'scan')), `lighter: signatures pasted in the last ${RegionMap.scanFreshAge / 3600}h`],
                 ['', svgIcon(iconDot('pf-region-map-scan-aging', 'scan')), `slightly dimmed: scanned in the last ${RegionMap.scanRecentAge / 3600}h`],
                 ['', svgIcon(iconDot('pf-region-map-scan-old', 'scan')), 'dimmed: scanned longer ago or never (hover for the age)'],
                 // wormholes: icon in the dot, glow, card rows and lines share the color
