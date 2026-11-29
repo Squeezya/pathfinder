@@ -3072,6 +3072,24 @@ define([
                         // current user system is on this map
                         currentSystemData = currentSystemData[0];
 
+                        // region map: the region's stargates are not map connections -> add them, or "nearby" only
+                        // follows wormholes and misses pilots one gate away
+                        // -> the RegionMap instance is on an ancestor of the map element, see syncRegionMap() (module_map.js)
+                        let regionMap = null;
+                        for(let el = mapElement[0]; el && !regionMap; el = el.parentElement){
+                            regionMap = el.pfRegionMap || null;
+                        }
+                        let stargateLinks = regionMap ? regionMap.getStargateLinks() : [];
+                        if(stargateLinks.length){
+                            let mapSystemIds = new Map(currentMapData.data.systems.map(system => [system.systemId, system.id]));
+                            let gates = stargateLinks
+                                .filter(([a, b]) => mapSystemIds.has(a) && mapSystemIds.has(b))
+                                .map(([a, b]) => ({source: mapSystemIds.get(a), target: mapSystemIds.get(b)}));
+                            currentMapData = Object.assign({}, currentMapData, {
+                                data: Object.assign({}, currentMapData.data, {connections: [...currentMapData.data.connections, ...gates]})
+                            });
+                        }
+
                         // check for active users "nearby" (x jumps radius)
                         let nearBySystemData = Util.getNearBySystemData(currentSystemData, currentMapData, MapUtil.config.defaultLocalJumpRadius);
                         let nearByCharacterData = Util.getNearByCharacterData(nearBySystemData, userData.data.systems);
