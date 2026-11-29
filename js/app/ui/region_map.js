@@ -215,6 +215,15 @@ define([
             return this._regionData ? this._regionData.links : [];
         }
 
+        /**
+         * EVE systemIds of the systems in the region view (region and border systems)
+         * -> "nearby" pilots (map.js): everyone in the region, also in systems that are not on the map
+         * @returns {number[]}  [] while the region is loading
+         */
+        getRegionSystemIds(){
+            return this._regionData ? this._regionData.systems.map(system => system.id) : [];
+        }
+
         get regionId(){
             return this._regionId;
         }
