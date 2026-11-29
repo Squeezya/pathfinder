@@ -2842,17 +2842,15 @@ define([
             systems.get(systemId).user.push(user);
         };
 
-        let wsCharacterIds = new Set();
-        for(let systemData of (getObjVal(wsData, 'data.systems') || [])){
-            for(let user of (systemData.user || [])){
-                wsCharacterIds.add(user.id);
-                addUser(systemData.id, user);
-            }
-        }
-        for(let systemData of (getObjVal(ajaxData, 'data.systems') || [])){
-            for(let user of (systemData.user || [])){
-                if(!wsCharacterIds.has(user.id)){
-                    addUser(systemData.id, user);
+        // WebSocket first: a character listed there is skipped in the ajax data
+        let seenCharacterIds = new Set();
+        for(let data of [wsData, ajaxData]){
+            for(let systemData of (getObjVal(data, 'data.systems') || [])){
+                for(let user of (systemData.user || [])){
+                    if(!seenCharacterIds.has(user.id)){
+                        seenCharacterIds.add(user.id);
+                        addUser(systemData.id, user);
+                    }
                 }
             }
         }
@@ -3100,6 +3098,9 @@ define([
      */
     let deleteCurrentMapData = mapId => {
         Init.currentMapData = Init.currentMapData.filter(mapData => mapData.config.id !== mapId);
+        // pilots of that map (WebSocket data is kept per map until then)
+        mapUserDataSources.webSocket.delete(mapId);
+        mergeCurrentMapUserData();
         recentlyDeletedMapIds.set(mapId, Date.now() + RECENTLY_DELETED_TTL_MS);
         pendingCreatedMaps.delete(mapId);
     };
