@@ -7,7 +7,7 @@ define([
     /**
      * SystemWormholesModule class
      * -> wormholes of the selected system on a region map: destination, size, time left, lifetime stage, mass
-     *    (editable), pilots in the system. Data and actions come from the RegionMap of the map (RegionMap.getInstance())
+     *    (editable), pilots in the system. Data and actions come from the RegionMap of the map (RegionMap.getInstance(), onSystemWormholes())
      * -> not rendered on maps without a region view
      * @type {SystemWormholesModule}
      */
@@ -38,17 +38,17 @@ define([
          * @returns {HTMLElement|undefined}     undefined: no region view on this map (module not shown)
          */
         render(mapId, systemData){
-            this._regionMap = RegionMap.getInstance(mapId);
-            if(!this._regionMap){
+            if(!RegionMap.getInstance(mapId)){
                 return;
             }
+            this._mapId = mapId;
             this._systemData = systemData;
             this._bodyEl = Object.assign(document.createElement('div'), {className: this._config.bodyClassName});
             this.moduleElement.append(this._bodyEl);
 
             this._bodyEl.addEventListener('click', e => this.onClick(e));
             this._copyEl.addEventListener('click', () => this.copy());
-            this._stopListening = this._regionMap.onSystemWormholes(data => this.renderWormholes(data));
+            this._stopListening = RegionMap.onSystemWormholes(mapId, data => this.renderWormholes(data));
             return this.moduleElement;
         }
 
@@ -59,13 +59,29 @@ define([
             if(!this._bodyEl){
                 return;
             }
-            // another system than this module's one (selection changing): wait for the module of the new one
-            if(systemWormholes && this._systemData && systemWormholes.systemId !== this._systemData.systemId){
+            // not drawn yet, or still the previous system (selected elsewhere, e.g. the standard map): ask the region
+            // map for one redraw, it then sends the selected one
+            let otherSystem = systemWormholes && this._systemData && systemWormholes.systemId !== parseInt(this._systemData.systemId);
+            if(systemWormholes === undefined || otherSystem){
+                if(this._wormholes === undefined){
+                    this._copyEl.classList.add('hidden');
+                    this._bodyEl.replaceChildren(this.newLabelElement('Loading…', ['label-default']));
+                }
+                if(otherSystem && !this._redrawRequested){
+                    this._redrawRequested = true;
+                    setTimeout(() => {
+                        let regionMap = this._stopListening ? RegionMap.getInstance(this._mapId) : null;
+                        if(regionMap){
+                            regionMap.drawOverlays();
+                        }
+                    }, 0);
+                }
                 return;
             }
             // the region map redraws every few seconds: only rebuild when something shown changed (keeps hover)
-            let key = systemWormholes ? JSON.stringify([systemWormholes.rows.map(row => [row.name, row.label, row.type,
-                row.state, row.timeEol, row.size, row.stageType, row.mass, row.connectionId, row.destSystemId,
+            let key = systemWormholes ? JSON.stringify([systemWormholes.rows.map(row => [row.name, row.label, row.type, row.to,
+                row.text, row.state, row.timeEol, row.estimated, row.size, row.stageType, row.mass, row.connectionId,
+                row.destSystemId, row.destClass, row.destEffect,
                 row.used === null ? null : Math.round(row.used * 100), row.closes ? RegionMap.formatAge(Math.max(0, row.closes - Date.now() / 1000)) : '']),
                 systemWormholes.pilots, systemWormholes.jove,
                 systemWormholes.lastScanned ? RegionMap.formatAge(Math.max(0, Date.now() / 1000 - systemWormholes.lastScanned)) : '']) : '';
@@ -200,18 +216,22 @@ define([
          * @param e
          */
         onClick(e){
-            if(!this._regionMap || String(window.getSelection() || '')){
+            let regionMap = RegionMap.getInstance(this._mapId);
+            if(!regionMap){
                 return;
             }
+            // destination: select it, not after selecting its text
             let destEl = e.target.closest('[data-dest-system-id]');
             if(destEl){
-                this._regionMap.onSystemClick(parseInt(destEl.dataset.destSystemId));
+                if(!String(window.getSelection() || '')){
+                    regionMap.onSystemClick(parseInt(destEl.dataset.destSystemId));
+                }
                 return;
             }
             let actionEl = e.target.closest('[data-wh-action]');
             let rowEl = actionEl ? actionEl.closest('[data-connection-id]') : null;
             if(actionEl && rowEl){
-                this._regionMap.setWormholeType(parseInt(rowEl.dataset.connectionId), actionEl.dataset.whAction);
+                regionMap.setWormholeType(parseInt(rowEl.dataset.connectionId), actionEl.dataset.whAction);
             }
         }
 
@@ -233,7 +253,6 @@ define([
                 this._stopListening();
                 this._stopListening = null;
             }
-            this._regionMap = null;
         }
 
         beforeHide(){
