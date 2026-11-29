@@ -571,6 +571,34 @@ $wh-gone:   #7a7a7a;
       fill: colors.$gray-light;
     }
 
+    // probably closed (older than its lifetime): name crossed out, "closed?" tag, buttons dimmed
+    .pf-region-map-whrow-strike {
+      stroke: $wh-gone;
+      stroke-width: 1.2;
+      pointer-events: none;
+    }
+
+    .pf-region-map-whrow-closed {
+      pointer-events: none;
+
+      rect {
+        fill: rgba($wh-gone, 0.25);
+        stroke: $wh-gone;
+        stroke-width: 1;
+      }
+
+      text {
+        font-size: 7px;
+        fill: colors.$gray-lightest;
+      }
+    }
+
+    .pf-region-map-whstate-gone {
+      .pf-region-map-whseg, .pf-region-map-whrow-time, .pf-region-map-whrow-mass {
+        opacity: 0.4;
+      }
+    }
+
     // size and lifetime stage buttons
     .pf-region-map-whseg {
       rect {

@@ -861,10 +861,15 @@ define([
          */
         static newWormholeCard(rows, title = '', copy = false, pilots = []){
             let pad = 5, rowH = 15, headH = title ? 13 : 0;
+            // probably closed wormholes last (stable sort: the order of the others is kept)
+            rows = [...rows].sort((a, b) => (a.state === 'gone') - (b.state === 'gone'));
             // signature ID column (this side of the wormhole), if any row has one
             let textWidth = (texts, size = 9) => texts.length ? Math.max(...texts.map(text => RegionMap.getTextWidth(text, size))) : 0;
             let sigW = rows.some(row => row.name) ? textWidth(rows.map(row => (row.name || '?').toUpperCase())) + 6 : 0;
-            let textW = textWidth(rows.map(row => row.label));
+            // probably closed: name crossed out and a "closed?" tag after it
+            let closedW = textWidth([RegionMap.whClosedTag], 7) + 6;
+            let labelW = row => textWidth([row.label]);
+            let textW = rows.length ? Math.max(...rows.map(row => labelW(row) + (row.state === 'gone' ? closedW + 4 : 0))) : 0;
             let x0 = pad + sigW + textW + 8;
             let sizes = [['S', 'wh_jump_mass_s', 10], ['M', 'wh_jump_mass_m', 10], ['L', 'wh_jump_mass_l', 10], ['XL', 'wh_jump_mass_xl', 14]];
             let stages = Object.entries(RegionMap.whStages).filter(([, stage]) => stage.button);
@@ -926,6 +931,14 @@ define([
                 let labelEl = svgEl('text', {class: 'pf-region-map-whrow-label', x: pad + sigW, y: 3.2});
                 labelEl.textContent = row.label;
                 rowEl.append(titleEl, svgEl('rect', {class: 'pf-region-map-whrow-hit', x: 0, y: -rowH / 2, width: w, height: rowH}), labelEl);
+                if(row.state === 'gone'){
+                    let lw = labelW(row);
+                    let tagEl = svgEl('g', {class: 'pf-region-map-whrow-closed', transform: `translate(${pad + sigW + lw + 4},0)`});
+                    let tagTextEl = svgEl('text', {x: closedW / 2, y: 2.4, 'text-anchor': 'middle'});
+                    tagTextEl.textContent = RegionMap.whClosedTag;
+                    tagEl.append(svgEl('rect', {y: -5, width: closedW, height: 10, rx: 2}), tagTextEl);
+                    rowEl.append(svgEl('line', {class: 'pf-region-map-whrow-strike', x1: pad + sigW - 1, x2: pad + sigW + lw, y1: 0, y2: 0}), tagEl);
+                }
                 if(sigW){
                     let sigEl = svgEl('text', {class: 'pf-region-map-whrow-sig' + (row.name ? '' : ' pf-region-map-whrow-sig-none'), x: pad, y: 3.2});
                     sigEl.textContent = row.name ? row.name.toUpperCase() : '?';
@@ -2292,6 +2305,7 @@ define([
     };
     RegionMap.whEolTime = 4 * 3600;                                 // s left: "end of life" (in-game EOL is the last 4h)
     RegionMap.whDefaultLifetime = 16;                               // h, lifetime if the wormhole type is unknown (K162)
+    RegionMap.whClosedTag = 'closed?';                              // card tag of a probably closed wormhole
     RegionMap.whStateOrder = ['eol', 'reduced', 'new', 'normal', 'gone']; // mark color of a system: first state found
     RegionMap.whGlyphPath = 'M-0.8,0 A0.8,0.8 0 0,1 0.8,0 A1.6,1.6 0 0,1 -2.4,0 A2.4,2.4 0 0,1 2.4,0 A3.2,3.2 0 0,1 -4,0';
     RegionMap.cardScreenScale = 1.6;                                // wormhole card: screen px per base px (same size at any zoom)
