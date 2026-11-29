@@ -233,7 +233,8 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
     background: rgba(#0b0f14, 0.85);
     border: 1px solid rgba(colors.$gray-lightest, 0.35);
 
-    .pf-region-map-selected-icon {
+    &:before {
+      content: '◉ ';
       color: colors.$gray-lightest;
     }
 
