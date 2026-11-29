@@ -796,7 +796,7 @@ define([
                 let titleEl = svgEl('title');
                 titleEl.textContent = `${row.name ? row.name.toUpperCase() + ' → ' : ''}${row.to}${row.type ? ` (${row.type})` : ''}` +
                     `${row.size ? `, size ${row.size}` : ''}: ${row.text}` +
-                    (editable ? '\nclick the name: wormhole menu. Size, EOL and mass bars: click to set' :
+                    (editable ? '\nSize, EOL and mass bars: click to set. Right click: wormhole menu' :
                         '\nno connection yet: set "Leads to" in the signature first');
                 let labelEl = svgEl('text', {class: 'pf-region-map-whrow-label', x: pad + sigW, y: 3.2});
                 labelEl.textContent = row.label;
@@ -1604,8 +1604,9 @@ define([
                     this.setWormholeType(parseInt(rowEl.dataset.connectionId), actionEl.dataset.whAction);
                     return;
                 }
+                // wormhole line or stub -> menu. Card rows: buttons only (the card has everything the menu has)
                 let whEl = targetEl ? targetEl.closest('[data-connection-id]') : null;
-                if(whEl && !this._lastDragMoved && !targetEl.closest('.pf-region-map-node')){
+                if(whEl && !this._lastDragMoved && !targetEl.closest('.pf-region-map-node, .pf-region-map-whcard')){
                     e.stopPropagation();
                     this.openConnectionMenu(parseInt(whEl.dataset.connectionId), e);
                 }
@@ -1806,7 +1807,7 @@ define([
                     {label: 'C5 J115522', size: 'L', used: 0.1, mass: 'stable', state: 'new', text: '', to: '', name: 'abc-123', type: '', connectionId: 1},
                     {label: 'C2 J130709', size: 'M', used: 0.8, mass: 'critical', timeEol: true, eolMarked: true, state: 'eol', text: '', to: '', name: 'xyz-789', type: '', connectionId: 1}
                 ], 'G-5EN2 wormholes').outerHTML}</svg>`, 'selected system: its wormholes with the signature ID on this side, size, time used, EOL and mass. ' +
-                    'Click S/M/L/XL, EOL or a mass bar to set it, click the name for the wormhole menu', true],
+                    'Click S/M/L/XL, EOL or a mass bar to set it, copy: the wormholes as text for Discord', true],
                 ['', '<span class="pf-region-map-legend-size">S M L XL</span>', 'size: largest ships that fit (small, medium, large, capitals)'],
                 ['', `<svg class="pf-region-map-whcard" width="40" height="12" viewBox="-6 -6 40 12">${[[0.25, ''], [0.7, ''], [0.9, ' pf-region-map-time-eol']].map(([used, cls], i) => {
                     let angle = used * 2 * Math.PI;
@@ -1836,7 +1837,7 @@ define([
                 `<tr><th>${title}</th><td>${icon}</td><td>${text}</td></tr>`).join('') + '</table>' +
                 '<div class="pf-region-map-legend-hint">' +
                 'Hover a system: name, last scan and its wormholes (where they lead, age, time left). ' +
-                'Click a system for its details (click it again to hide or show its wormhole card), click a wormhole card row or line for its menu (mass, EOL, ...). ' +
+                'Click a system for its details (click it again to hide or show its wormhole card), click a wormhole line for its menu (mass, EOL, ...). ' +
                 'Add where a wormhole leads with the + in the signature "Leads to" field. ' +
                 'Scroll to zoom, drag to pan, drag the bottom right corner to change the map height.</div>';
             return legendEl;
