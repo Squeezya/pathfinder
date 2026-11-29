@@ -468,12 +468,18 @@ $wh-gone:   #7a7a7a;
         stroke: none;
       }
 
+      // label in a tag: dark box with a border in the wormhole color (system names are plain text)
+      .pf-region-map-wh-tag {
+        fill: rgba(#0b0f14, 0.88);
+        stroke: currentColor;
+        stroke-width: 1;
+        stroke-opacity: 0.8;
+      }
+
       text {
         font-size: 9px;
         fill: currentColor;
-        stroke: #0b0f14;
-        stroke-width: 3px;
-        paint-order: stroke;
+        stroke: none;
       }
     }
   }
