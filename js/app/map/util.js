@@ -15,6 +15,7 @@ define([
     let config = {
         mapSnapToGridDimension: 20,                                     // px for grid snapping (grid YxY)
         defaultLocalJumpRadius: 3,                                      // default search radius (in jumps) for "nearby" pilots
+        localJumpsUnknown: 999,                                         // "nearby" jumps of a pilot without a path (region map), shown as "?"
         zoomMax: 1.5,
         zoomMin: 0.5,
 
