@@ -2670,6 +2670,59 @@ define([
     };
 
     /**
+     * characters in the systems of a region map (map systems and region systems), grouped by jump distance from the
+     * current system: shortest path over map connections (wormholes, jump bridges) and stargate links, by EVE systemId.
+     * Same format as Util.getNearByCharacterData()
+     * -> no path to the current system: MapUtil.config.localJumpsUnknown
+     * @param currentSystemId   EVE systemId
+     * @param mapData
+     * @param stargateLinks     [[systemId, systemId], ...] EVE systemIds (RegionMap.getStargateLinks())
+     * @param regionSystemIds   EVE systemIds of the region view
+     * @param userSystems       map user data systems [{id: EVE systemId, user: [...]}]
+     * @returns {{}}            {jumps: [characterData, ...]}
+     */
+    let getCharacterDataByDistance = (currentSystemId, mapData, stargateLinks, regionSystemIds, userSystems) => {
+        let systemIdById = new Map(mapData.data.systems.map(system => [system.id, system.systemId]));
+        let neighbours = new Map();
+        let link = (a, b) => {
+            if(a && b){
+                neighbours.set(a, [...(neighbours.get(a) || []), b]);
+                neighbours.set(b, [...(neighbours.get(b) || []), a]);
+            }
+        };
+        for(let connection of mapData.data.connections){
+            link(systemIdById.get(connection.source), systemIdById.get(connection.target));
+        }
+        for(let [a, b] of stargateLinks){
+            link(a, b);
+        }
+
+        // breadth first: the first visit is the shortest path
+        let distance = new Map([[currentSystemId, 0]]);
+        let queue = [currentSystemId];
+        for(let i = 0; i < queue.length; i++){
+            for(let next of (neighbours.get(queue[i]) || [])){
+                if(!distance.has(next)){
+                    distance.set(next, distance.get(queue[i]) + 1);
+                    queue.push(next);
+                }
+            }
+        }
+
+        let shownSystemIds = new Set([...systemIdById.values(), ...regionSystemIds]);
+        let data = {};
+        for(let systemUserData of (userSystems || [])){
+            if(!shownSystemIds.has(systemUserData.id)){
+                continue;
+            }
+            let jumps = distance.has(systemUserData.id) ? distance.get(systemUserData.id) : MapUtil.config.localJumpsUnknown;
+            data[jumps] = [...(data[jumps] || []), ...(systemUserData.user || [])];
+        }
+        return data;
+    };
+
+
+    /**
      * set observer for a map container
      * @param map
      */
@@ -3077,27 +3130,26 @@ define([
                         // current user system is on this map
                         currentSystemData = currentSystemData[0];
 
-                        // region map: the region's stargates are not map connections -> add them, or "nearby" only
-                        // follows wormholes and misses pilots one gate away
+                        // region map: "nearby" lists everyone in a system of the map or of the region view, with the
+                        // jump distance over wormholes, jump bridges and the region's stargates (not map connections)
                         // -> the RegionMap instance is on an ancestor of the map element, see syncRegionMap() (module_map.js)
                         let regionMap = null;
                         for(let el = mapElement[0]; el && !regionMap; el = el.parentElement){
                             regionMap = el.pfRegionMap || null;
                         }
-                        let stargateLinks = regionMap ? regionMap.getStargateLinks() : [];
-                        if(stargateLinks.length){
-                            let mapSystemIds = new Map(currentMapData.data.systems.map(system => [system.systemId, system.id]));
-                            let gates = stargateLinks
-                                .filter(([a, b]) => mapSystemIds.has(a) && mapSystemIds.has(b))
-                                .map(([a, b]) => ({source: mapSystemIds.get(a), target: mapSystemIds.get(b)}));
-                            currentMapData = Object.assign({}, currentMapData, {
-                                data: Object.assign({}, currentMapData.data, {connections: [...currentMapData.data.connections, ...gates]})
-                            });
-                        }
 
-                        // check for active users "nearby" (x jumps radius)
-                        let nearBySystemData = Util.getNearBySystemData(currentSystemData, currentMapData, MapUtil.config.defaultLocalJumpRadius);
-                        let nearByCharacterData = Util.getNearByCharacterData(nearBySystemData, userData.data.systems);
+                        let nearByCharacterData;
+                        if(regionMap){
+                            nearByCharacterData = getCharacterDataByDistance(currentSystemData.systemId, currentMapData,
+                                regionMap.getStargateLinks(), regionMap.getRegionSystemIds(), userData.data.systems);
+                        }else{
+                            // check for active users "nearby" (x jumps radius)
+                            let nearBySystemData = Util.getNearBySystemData(currentSystemData, currentMapData, MapUtil.config.defaultLocalJumpRadius);
+                            nearByCharacterData = Util.getNearByCharacterData(nearBySystemData, userData.data.systems);
+                        }
+                        mapOverlay.find('.pf-map-overlay-local-jumps .badge')
+                            .text(regionMap ? 'all' : MapUtil.config.defaultLocalJumpRadius)
+                            .attr('title', regionMap ? 'everyone in the region and on this map' : 'jumps');
 
                         // update "local" table in overlay
                         mapOverlay.updateLocalTable(currentSystemData, nearByCharacterData);

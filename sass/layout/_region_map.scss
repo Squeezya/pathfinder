@@ -469,6 +469,25 @@ $wh-gone:   #7a7a7a;
         stroke: none;
       }
 
+      // time used of the lifetime (tag fill from the left), colored by the time left
+      .pf-region-map-wh-tagfill {
+        stroke: none;
+        opacity: 0.35;
+        pointer-events: none;
+      }
+
+      // interesting ("wanted") wormhole (drifter, frigate, Wolf-Rayet): icons in the tag, bold, thicker border
+      &.pf-region-map-wh-wanted {
+        text {
+          font-weight: bold;
+        }
+
+        .pf-region-map-wh-tag {
+          stroke-width: 2;
+          stroke-opacity: 1;
+        }
+      }
+
       // label in a tag: dark box with a border in the wormhole color (system names are plain text)
       .pf-region-map-wh-tag {
         fill: rgba(#0b0f14, 0.88);
@@ -483,6 +502,21 @@ $wh-gone:   #7a7a7a;
         stroke: none;
       }
     }
+  }
+
+  // time fill colors (wormhole tags, card rows): fresh, a third used, two thirds used, under 4h left (EOL red)
+  @each $level, $color in (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, eol: $wh-eol) {
+    .pf-region-map-timefill-#{$level} {
+      fill: $color;
+    }
+  }
+
+  // icons of an interesting ("wanted") wormhole at the middle of a line (in .pf-region-map-wh-link, next to the path)
+  .pf-region-map-wh-icons {
+    font-size: 10px;
+    stroke: none;
+    fill: colors.$gray-lightest;
+    pointer-events: none;
   }
 
   // wormhole card of the selected system: a row per wormhole (destination, size, time used, EOL, mass) ------------------
@@ -546,6 +580,35 @@ $wh-gone:   #7a7a7a;
       font-size: 8px;
       font-style: italic;
       fill: colors.$gray-light;
+    }
+
+    // probably closed (older than its lifetime): name crossed out, "closed?" tag, buttons dimmed
+    .pf-region-map-whrow-strike {
+      stroke: $wh-gone;
+      stroke-width: 1.2;
+      pointer-events: none;
+    }
+
+    .pf-region-map-whrow-closed {
+      pointer-events: none;
+
+      rect {
+        fill: rgba($wh-gone, 0.25);
+        stroke: $wh-gone;
+        stroke-width: 1;
+      }
+
+      text {
+        font-size: 7px;
+        fill: colors.$gray-lightest;
+        pointer-events: none;       // card texts are selectable (pointer-events: auto), this tag is not
+      }
+    }
+
+    .pf-region-map-whstate-gone {
+      .pf-region-map-whseg, .pf-region-map-whrow-time, .pf-region-map-whrow-mass {
+        opacity: 0.4;
+      }
     }
 
     // size and lifetime stage buttons
@@ -618,6 +681,12 @@ $wh-gone:   #7a7a7a;
       &:hover .pf-region-map-whrow-hit {
         fill: rgba(colors.$gray-lightest, 0.08);
       }
+    }
+
+    // time used of the lifetime (row background), colored by the time left
+    .pf-region-map-whrow-fill {
+      opacity: 0.2;
+      pointer-events: none;
     }
 
     .pf-region-map-whrow-hit {
