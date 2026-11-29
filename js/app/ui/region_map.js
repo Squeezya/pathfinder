@@ -1672,9 +1672,9 @@ define([
         /**
          * Discord markdown of a system's wormholes, e.g.
          *   **G-5EN2** wormholes
-         *   - `JRW-923` → **C3 J130709** (T458 C3) · L · found <t:1795915927:R> · closes <t:1795973527:R> · EOL
-         * -> <t:unix:R>: Discord shows a live relative time ("2 hours ago", "in 14 hours") in every reader's time zone,
-         *    so the report stays right without anyone doing the math
+         *   - `JRW-923` → **C3 J130709** (T458 C3) · L · found <t:1795915927:R> · closes <t:1795973527:R> at the latest · EOL
+         * -> <t:unix:R>: Discord shows a live relative time ("2 hours ago", "in 14 hours"), no clock time, so the report
+         *    stays right later without anyone doing the math
          * @param systemName
          * @param rows      getWormholes() rows
          * @returns {string}
@@ -1687,7 +1687,8 @@ define([
                     parts.push(`found <t:${row.born}:R>`);
                 }
                 if(row.closes){
-                    parts.push(`closes <t:${row.closes}:R>${row.estimated ? ' (est.)' : ''}`);
+                    // lifetime is a maximum: mass can collapse it earlier, and it may have spawned before it was found
+                    parts.push(`closes <t:${row.closes}:R> at the latest${row.estimated ? ' (est.)' : ''}`);
                 }else if(row.born){
                     parts.push('probably closed');
                 }
