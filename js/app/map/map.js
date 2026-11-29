@@ -2665,6 +2665,54 @@ define([
     };
 
     /**
+     * characters in the systems of a map, grouped by jump distance from the current system (shortest path over all
+     * map connections: wormholes, jump bridges, stargates). Same format as Util.getNearByCharacterData()
+     * -> region map "nearby": everyone on the map, not only a few jumps
+     * -> no path to the current system: MapUtil.config.localJumpsUnknown
+     * @param currentSystemData
+     * @param mapData
+     * @param userSystems   map user data systems [{id: CCP systemId, user: [...]}]
+     * @returns {{}}        {jumps: [characterData, ...]}
+     */
+    let getCharacterDataByDistance = (currentSystemData, mapData, userSystems) => {
+        let neighbours = new Map();
+        let link = (a, b) => {
+            if(!neighbours.has(a)){
+                neighbours.set(a, []);
+            }
+            neighbours.get(a).push(b);
+        };
+        for(let connection of mapData.data.connections){
+            link(connection.source, connection.target);
+            link(connection.target, connection.source);
+        }
+
+        // breadth first: the first visit is the shortest path
+        let distance = new Map([[currentSystemData.id, 0]]);
+        let queue = [currentSystemData.id];
+        for(let i = 0; i < queue.length; i++){
+            for(let next of (neighbours.get(queue[i]) || [])){
+                if(!distance.has(next)){
+                    distance.set(next, distance.get(queue[i]) + 1);
+                    queue.push(next);
+                }
+            }
+        }
+
+        let mapSystemIds = new Map(mapData.data.systems.map(system => [system.systemId, system.id]));
+        let data = {};
+        for(let systemUserData of (userSystems || [])){
+            let id = mapSystemIds.get(systemUserData.id);
+            if(!id){
+                continue;
+            }
+            let jumps = distance.has(id) ? distance.get(id) : MapUtil.config.localJumpsUnknown;
+            data[jumps] = [...(data[jumps] || []), ...(systemUserData.user || [])];
+        }
+        return data;
+    };
+
+    /**
      * set observer for a map container
      * @param map
      */
@@ -3091,8 +3139,17 @@ define([
                         }
 
                         // check for active users "nearby" (x jumps radius)
-                        let nearBySystemData = Util.getNearBySystemData(currentSystemData, currentMapData, MapUtil.config.defaultLocalJumpRadius);
-                        let nearByCharacterData = Util.getNearByCharacterData(nearBySystemData, userData.data.systems);
+                        // -> region map: everyone in a system of the map, with the jump distance
+                        let nearByCharacterData;
+                        if(regionMap){
+                            nearByCharacterData = getCharacterDataByDistance(currentSystemData, currentMapData, userData.data.systems);
+                        }else{
+                            let nearBySystemData = Util.getNearBySystemData(currentSystemData, currentMapData, MapUtil.config.defaultLocalJumpRadius);
+                            nearByCharacterData = Util.getNearByCharacterData(nearBySystemData, userData.data.systems);
+                        }
+                        mapOverlay.find('.pf-map-overlay-local-jumps .badge')
+                            .text(regionMap ? 'all' : MapUtil.config.defaultLocalJumpRadius)
+                            .attr('title', regionMap ? 'everyone on this region map' : 'jumps');
 
                         // update "local" table in overlay
                         mapOverlay.updateLocalTable(currentSystemData, nearByCharacterData);
