@@ -1729,7 +1729,7 @@ define([
         /**
          * Discord markdown of a system's wormholes, e.g.
          *   **G-5EN2** wormholes
-         *   - `JRW-923` → **C3 J130709** T458 · L · 🟡 reduced · ⌛ EOL · 🔍 <t:1795915927:R> · 💀 max <t:1795973527:R>
+         *   - `JRW-923` → **C3 J130709** T458 · L · 🟡 reduced · ⌛ EOL · found <t:1795915927:R> · closes max <t:1795973527:R>
          * -> <t:unix:R>: Discord shows a live relative time ("2 hours ago", "in 14 hours"), no clock time, so the report
          *    stays right later without anyone doing the math
          * @param systemName
@@ -1759,8 +1759,7 @@ define([
         }
 
         /**
-         * one wormhole of a report, short: "- `JRW-923` → **C3 J130709** K162 · L · 🟢 stable · ⌛ EOL · 🔍 <t:..:R> · 💀 max <t:..:R>"
-         * -> 🔍 found, 💀 closes
+         * one wormhole of a report, short: "- `JRW-923` → **C3 J130709** K162 · L · 🟢 stable · ⌛ EOL · found <t:..:R> · closes max <t:..:R>"
          * -> "max": the lifetime is a maximum (mass can collapse it earlier, it may have spawned before it was found),
          *    "~": lifetime of the type unknown, assumed
          * @param row       getWormholes() row
@@ -1771,12 +1770,12 @@ define([
             let mass = row.massKnown === null ? '' : (row.massKnown ? RegionMap.reportMassIcons[row.mass] : '⚪ mass ?');
             let parts = [row.size, mass, row.eolMarked ? '⌛ EOL' : ''];
             if(row.born){
-                parts.push(`🔍 <t:${row.born}:R>`);
+                parts.push(`found <t:${row.born}:R>`);
             }
             if(row.closes){
-                parts.push(`💀 max ${row.estimated ? '~' : ''}<t:${row.closes}:R>`);
+                parts.push(`closes max ${row.estimated ? '~' : ''}<t:${row.closes}:R>`);
             }else if(row.born){
-                parts.push('💀 closed?');
+                parts.push('closed?');
             }
             parts = parts.filter(Boolean);
             // type without what the label already says ("K162 C3" next to "C3 J130709" -> "K162")
