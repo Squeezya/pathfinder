@@ -219,13 +219,50 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
 
   .pf-region-map-info {
     position: absolute;
-    left: 50%;
+    right: 24px;  // clear of the resize corner
     bottom: 6px;
-    transform: translateX(-50%);
     white-space: nowrap;
     font-size: 11px;
     color: colors.$gray-light;
     pointer-events: none;
+  }
+
+  // selected system (the one of the modules below the map), outside the region: the region systems it connects to
+  .pf-region-map-selected {
+    position: absolute;
+    left: 10px;
+    bottom: 5px;
+    max-width: calc(100% - 220px);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    padding: 2px 8px;
+    border-radius: 3px;
+    font-size: 12px;
+    color: colors.$gray-lighter;
+    background: rgba(#0b0f14, 0.85);
+    border: 1px solid rgba(colors.$gray-lightest, 0.35);
+
+    .pf-region-map-selected-icon {
+      color: colors.$gray-lightest;
+    }
+
+    .pf-region-map-selected-name {
+      font-weight: bold;
+      color: colors.$gray-lightest;
+    }
+
+    .pf-region-map-selected-entry {
+      color: $wh-new;
+    }
+
+    [data-center-system-id] {
+      cursor: pointer;
+
+      &:hover {
+        text-decoration: underline;
+      }
+    }
   }
 
   // security level colors (in-game map / RIFT) -> nodes and stargate links use currentColor
