@@ -1209,23 +1209,52 @@ define([
         // -> CSS "resize: vertical" has no handle on touch screens. Sets the same inline height, saved below
         let handleEl = Object.assign(document.createElement('div'), {className: 'pf-map-area-resize-handle'});
         let handleDrag = null;
-        handleEl.addEventListener('pointerdown', e => {
-            e.preventDefault();
-            e.stopPropagation();
-            handleDrag = {y: e.clientY, height: areaMap[0].getBoundingClientRect().height};
-            handleEl.setPointerCapture(e.pointerId);
-        });
-        handleEl.addEventListener('pointermove', e => {
+        let startHandleDrag = y => handleDrag = {y: y, height: areaMap[0].getBoundingClientRect().height};
+        let moveHandleDrag = y => {
             if(handleDrag){
                 let style = getComputedStyle(areaMap[0]);
                 let min = parseFloat(style.minHeight) || 0;
                 let max = parseFloat(style.maxHeight) || Infinity;
-                areaMap[0].style.height = `${Math.round(Math.min(max, Math.max(min, handleDrag.height + e.clientY - handleDrag.y)))}px`;
+                areaMap[0].style.height = `${Math.round(Math.min(max, Math.max(min, handleDrag.height + y - handleDrag.y)))}px`;
+            }
+        };
+        let endHandleDrag = () => handleDrag = null;
+
+        // touch: touch events with preventDefault(). iOS Safari does not hand the drag to pointer events here
+        // (it keeps the touch for page scrolling), so the handle did not move
+        handleEl.addEventListener('touchstart', e => {
+            e.preventDefault();
+            e.stopPropagation();
+            startHandleDrag(e.touches[0].clientY);
+        }, {passive: false});
+        handleEl.addEventListener('touchmove', e => {
+            e.preventDefault();
+            moveHandleDrag(e.touches[0].clientY);
+        }, {passive: false});
+        handleEl.addEventListener('touchend', endHandleDrag);
+        handleEl.addEventListener('touchcancel', endHandleDrag);
+
+        // mouse and pen (touch: above)
+        handleEl.addEventListener('pointerdown', e => {
+            if(e.pointerType === 'touch'){
+                return;
+            }
+            e.preventDefault();
+            e.stopPropagation();
+            startHandleDrag(e.clientY);
+            handleEl.setPointerCapture(e.pointerId);
+        });
+        handleEl.addEventListener('pointermove', e => {
+            if(e.pointerType !== 'touch'){
+                moveHandleDrag(e.clientY);
             }
         });
-        let endHandleDrag = () => handleDrag = null;
         handleEl.addEventListener('pointerup', endHandleDrag);
-        handleEl.addEventListener('pointercancel', endHandleDrag);
+        handleEl.addEventListener('pointercancel', e => {
+            if(e.pointerType !== 'touch'){
+                endHandleDrag();
+            }
+        });
         // appended after the scrollbar init (see newMapElement()): mCustomScrollbar moves the existing children into
         // its scrolled container, where the handle would sit at the bottom right of the whole map canvas, off screen
 
