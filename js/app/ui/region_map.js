@@ -604,7 +604,7 @@ define([
          * @param systemData        map system data
          * @param mapData           getMapData(): connections and systems by id (linked connection)
          * @returns {Array<{name: string, connectionId: number|null, to: string, type: string, label: string, size: string,
-         *     mass: string, used: number, timeEol: boolean, state: string, text: string}>}
+         *     mass: string, used: number|null, timeEol: boolean, state: string, text: string}>}
          */
         static getWormholes(systemData, mapData = {}){
             let connectionsById = mapData.connectionsById || new Map();
@@ -742,7 +742,7 @@ define([
          * @returns {string}    '' if the age is unknown (no fill) or it is probably closed
          */
         static getTimeLevel(row){
-            if(row.state === 'gone' || (!row.used && !row.timeEol)){
+            if(row.state === 'gone' || (row.used === null && !row.timeEol)){
                 return '';
             }
             if(row.timeEol){
@@ -851,7 +851,7 @@ define([
                 label: (connection.scope === 'wh' ? '' : 'JB ') + RegionMap.getSystemLabel(other),
                 size: sizeType && Init.wormholeSizes[sizeType] ? Init.wormholeSizes[sizeType].label : '',
                 mass: critical ? 'critical' : (reduced ? 'reduced' : 'stable'),
-                used: timeKnown ? RegionMap.getTimeUsed(left, fullSec) : 0,
+                used: timeKnown ? RegionMap.getTimeUsed(left, fullSec) : null,
                 timeEol: eol || (timeKnown && left < RegionMap.whEolTime),
                 critical, reduced, massKnown: connection.scope === 'wh' ? true : null, born: age ? Math.floor(connection.created) : 0,
                 closes: timeKnown && left > 0 ? Math.floor(now + left) : 0,
@@ -995,7 +995,7 @@ define([
 
                 // time left of the lifetime: pie emptying clockwise from the top (like the fills)
                 let r = 4.5;
-                let timeLeft = 1 - row.used;
+                let timeLeft = row.used === null ? 0 : 1 - row.used;     // unknown: empty
                 let pieEl = svgEl('g', {class: 'pf-region-map-whrow-time', transform: `translate(${pieX},0)`});
                 pieEl.append(svgEl('circle', {r}));
                 if(timeLeft >= 0.999){
@@ -1564,7 +1564,7 @@ define([
                     let timeLevel = row ? RegionMap.getTimeLevel(row) : '';
                     let fillEl = timeLevel ? svgEl('rect', {class: `pf-region-map-wh-tagfill pf-region-map-timefill-${timeLevel}`, rx: 3, ry: 3}) : null;
                     groupEl.pfFillEl = fillEl;
-                    groupEl.pfTimeLeft = row ? 1 - row.used : 0;
+                    groupEl.pfTimeLeft = row && row.used !== null ? 1 - row.used : 0;
                     textEl.textContent = `⇄ ${label}`;
                     groupEl.append(
                         titleEl,
@@ -2251,7 +2251,7 @@ define([
                     let angle = used * 2 * Math.PI;
                     return `<g class="${cls.trim()}" transform="translate(${i * 13},0)"><g class="pf-region-map-whrow-time"><circle r="4.5"/>` +
                         `<path class="pf-region-map-whrow-used" d="M0,0 L${(4.5 * Math.sin(angle)).toFixed(2)},${(-4.5 * Math.cos(angle)).toFixed(2)} A4.5,4.5 0 ${used < 0.5 ? 1 : 0},1 0,-4.5 Z"/></g></g>`;
-                }).join('')}</svg>`, `time left of its lifetime, also the colored fill of tags and card rows (red: under ${RegionMap.whEolTime / 3600}h left or marked 4h/1h)`],
+                }).join('')}</svg>`, `time left of its lifetime (full: the whole lifetime of the wormhole type), also the colored fill of tags and card rows (red: under ${RegionMap.whEolTime / 3600}h left or marked 4h/1h)`],
                 ['', `<svg width="44" height="12" viewBox="0 -6 44 12">${['stable', 'reduced', 'critical'].map((mass, i) =>
                     `<g class="pf-region-map-whrow pf-region-map-mass-${mass}" transform="translate(${i * 16},-4)"><g class="pf-region-map-whrow-mass">` +
                     [0, 1, 2].map(bar => `<rect x="${bar * 4.5}" width="3" height="8" class="${bar < 3 - i ? 'pf-region-map-whrow-full' : ''}"/>`).join('') +
