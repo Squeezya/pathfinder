@@ -1468,8 +1468,8 @@ define([
                 whCount++;
 
                 // the card of the selected system lists its wormholes: no line or stub next to it (shown again when the
-                // card is closed)
-                if(cardNode && (a === cardNode || b === cardNode)){
+                // card is closed). Jump bridges are not on the card: their lines stay
+                if(cardNode && connection.scope === 'wh' && (a === cardNode || b === cardNode)){
                     continue;
                 }
 
