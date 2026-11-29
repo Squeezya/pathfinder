@@ -546,7 +546,7 @@ $wh-gone:   #7a7a7a;
       }
     }
 
-    [data-wh-action] {
+    [data-wh-action], [data-wh-copy] {
       cursor: pointer;
 
       &:hover rect {
@@ -570,8 +570,6 @@ $wh-gone:   #7a7a7a;
     }
 
     .pf-region-map-whrow {
-      cursor: pointer;
-
       &:hover .pf-region-map-whrow-hit {
         fill: rgba(colors.$gray-lightest, 0.08);
       }
