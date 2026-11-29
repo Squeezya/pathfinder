@@ -269,7 +269,7 @@ define([
     SystemWormholesModule.isPlugin = false;                                     // module is not defined as 'plugin'
     SystemWormholesModule.scope = 'system';                                     // module scope controls how module gets updated and what type of data is injected
     SystemWormholesModule.sortArea = 'a';                                       // default sortable area
-    SystemWormholesModule.position = 3;                                         // default sort/order position within sortable area
+    SystemWormholesModule.position = 3.5;                                       // default sort/order position: between graphs (3) and signatures (4), not equal to another module (their order would flip)
     SystemWormholesModule.label = 'Wormholes';                                  // static module label (e.g. description)
 
     SystemWormholesModule.defaultConfig = {
