@@ -280,6 +280,28 @@ $mapModuleGridRowMinHeight: 38px;
         }
       }
 
+      // touch resize handle (js/app/map/map.js): only on touch screens, over the native resize corner
+      .pf-map-area-resize-handle {
+        display: none;
+        position: absolute;
+        right: 0;
+        bottom: 0;
+        width: 32px;
+        height: 32px;
+        z-index: 10002; // over map overlays and the region map toolbar
+        touch-action: none;
+        background: linear-gradient(135deg, transparent 50%, rgba(colors.$gray-light, 0.7) 50%);
+        border-bottom-right-radius: 5px;
+
+        @media (pointer: coarse) {
+          display: block;
+        }
+      }
+
+      &.pf-map-tab-content-area-maximized .pf-map-area-resize-handle {
+        display: none;
+      }
+
       &:focus, &:hover {
         border: 1px solid colors.$gray;
 
