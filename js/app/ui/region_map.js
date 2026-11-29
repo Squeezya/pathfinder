@@ -43,6 +43,7 @@ define([
             this._map = options.map;
             this._regionData = null;
             this._layout = null;
+            this._pendingTypes = new Map();     // connectionId => {types, time}: set from the card, not yet in the map data
 
             this._wrapperEl = Object.assign(document.createElement('div'), {className: 'pf-region-map'});
 
@@ -170,6 +171,35 @@ define([
          * standard map element (DOM)
          * @returns {HTMLElement|null}
          */
+        /**
+         * set size, EOL or mass of a wormhole connection (card buttons), saved with the next map update
+         * @param connectionId
+         * @param action    "size:wh_jump_mass_l", "eol", "mass:wh_reduced"
+         */
+        setWormholeType(connectionId, action){
+            let connection = connectionId ? $().getConnectionById(this._mapId, connectionId) : null;
+            if(!connection){
+                Util.showNotify({title: 'Connection not found', type: 'error'});
+                return;
+            }
+            let [kind, type] = action.split(':');
+            if(kind === 'size'){
+                // click the active size again: unknown
+                MapUtil.setConnectionJumpMassType(connection, connection.hasType(type) ? undefined : type);
+            }else if(kind === 'eol'){
+                let eol = MapUtil.allConnectionEolStatusTypes().some(eolType => connection.hasType(eolType));
+                MapUtil.setConnectionEolStatusType(connection, eol ? undefined : 'wh_eol1');
+            }else if(kind === 'mass'){
+                MapUtil.setConnectionMassStatusType(connection, type);
+            }else{
+                return;
+            }
+            MapUtil.markAsChanged(connection);
+            // show it right away: the map data has it after the next map update
+            this._pendingTypes.set(connectionId, {types: connection.getType().filter(type => type.startsWith('wh_')), time: Date.now()});
+            this.drawOverlays();
+        }
+
         getMapElement(){
             let container = this._map ? this._map.getContainer() : null;
             return container ? $(container)[0] || null : null;
@@ -497,6 +527,15 @@ define([
 
             let connectionsById = new Map();
             for(let connectionData of (Util.getObjVal(mapData, 'data.connections') || [])){
+                let pending = this._pendingTypes.get(connectionData.id);
+                if(pending){
+                    if(Date.now() - pending.time < RegionMap.pendingTypesTime){
+                        let other = (connectionData.type || []).filter(type => !type.startsWith('wh_'));
+                        connectionData = Object.assign({}, connectionData, {type: [...other, ...pending.types]});
+                    }else{
+                        this._pendingTypes.delete(connectionData.id);
+                    }
+                }
                 connectionsById.set(connectionData.id, connectionData);
                 if(connectionData.scope === 'stargate'){
                     continue;
@@ -633,7 +672,7 @@ define([
                 let size = sizeType && Init.wormholeSizes[sizeType] ? Init.wormholeSizes[sizeType].label :
                     (whType && whType.size ? whType.size.label : '');
 
-                return {name: sig.name, connectionId: connection ? connection.id : null, to,
+                return {name: sig.name, connectionId: connection ? connection.id : null, to, eolMarked: eol,
                     type: [type, typeTo !== to ? typeTo : ''].filter(Boolean).join(' '), label, size,
                     mass: critical ? 'critical' : (reduced ? 'reduced' : 'stable'),
                     used: Math.min(1, Math.max(0, 1 - left / lifetimeSec)), timeEol: eol || (left > 0 && left < RegionMap.whEolTime),
@@ -689,7 +728,7 @@ define([
             }else if(reduced){
                 parts.push('mass reduced');
             }
-            return {name: '', connectionId: connection.id, to: other.name, type: '',
+            return {name: '', connectionId: connection.id, to: other.name, type: '', eolMarked: eol,
                 label: (connection.scope === 'wh' ? '' : 'JB ') + RegionMap.getSystemLabel(other),
                 size: sizeType && Init.wormholeSizes[sizeType] ? Init.wormholeSizes[sizeType].label : '',
                 mass: critical ? 'critical' : (reduced ? 'reduced' : 'stable'),
@@ -698,71 +737,99 @@ define([
         }
 
         /**
-         * wormhole card of a system: one row per wormhole -> destination, size, time used (pie), mass (bar)
+         * wormhole card of the selected system: a row per wormhole -> destination, size, time used, EOL, mass
+         * -> size (S/M/L/XL), EOL and mass bars are buttons (data-wh-action) if the row has a connection
          * -> drawn at 0,0 in base px, placed by placeWormholeCards()
          * @param rows      getWormholes() rows
+         * @param title     header (system name)
          * @returns {SVGGElement}   with pfW, pfH (base px)
          */
-        static newWormholeCard(rows){
-            let pad = 4, rowH = 13;
+        static newWormholeCard(rows, title = ''){
+            let pad = 5, rowH = 15, headH = title ? 13 : 0;
             let textW = Math.max(...rows.map(row => row.label.length)) * RegionMap.cardCharWidth;
-            let x0 = pad + textW + 6;
-            let w = x0 + 31 + 13 + pad;
-            let h = rows.length * rowH + pad * 2 - 2;
-            let worst = RegionMap.whStateOrder.find(state => rows.some(row => row.state === state)) || 'normal';
-            let cardEl = svgEl('g', {class: `pf-region-map-whcard pf-region-map-whstate-${worst}`});
+            let x0 = pad + textW + 8;
+            let sizes = [['S', 'wh_jump_mass_s', 10], ['M', 'wh_jump_mass_m', 10], ['L', 'wh_jump_mass_l', 10], ['XL', 'wh_jump_mass_xl', 14]];
+            let pieX = x0 + 54, eolX = pieX + 8, massX = eolX + 25;
+            let w = Math.max(massX + 17 + pad, pad * 2 + title.length * RegionMap.cardCharWidth);
+            let h = headH + rows.length * rowH + pad * 2 - 2;
+            let cardEl = svgEl('g', {class: 'pf-region-map-whcard'});
             cardEl.append(svgEl('rect', {class: 'pf-region-map-whcard-bg', width: w, height: h, rx: 3}));
+            if(title){
+                let titleEl = svgEl('text', {class: 'pf-region-map-whcard-title', x: pad, y: pad + 7});
+                titleEl.textContent = title;
+                cardEl.append(titleEl);
+            }
+            let action = (el, value) => {
+                el.dataset.whAction = value;
+                return el;
+            };
 
             rows.forEach((row, i) => {
+                let editable = !!row.connectionId;
                 let rowEl = svgEl('g', {
                     class: `pf-region-map-whrow pf-region-map-whstate-${row.state} pf-region-map-mass-${row.mass}` +
-                        (row.timeEol ? ' pf-region-map-time-eol' : ''),
-                    transform: `translate(0,${pad - 1 + i * rowH + rowH / 2})`
+                        (row.timeEol ? ' pf-region-map-time-eol' : '') + (editable ? '' : ' pf-region-map-whrow-static'),
+                    transform: `translate(0,${headH + pad - 1 + i * rowH + rowH / 2})`
                 });
-                if(row.connectionId){
+                if(editable){
                     rowEl.dataset.connectionId = row.connectionId;
                 }
                 let titleEl = svgEl('title');
                 titleEl.textContent = `${row.name ? row.name.toUpperCase() + ' → ' : ''}${row.to}${row.type ? ` (${row.type})` : ''}` +
-                    `${row.size ? `, size ${row.size}` : ''}: ${row.text}${row.connectionId ? '\nclick: wormhole menu (mass, EOL, ...)' : ''}`;
+                    `${row.size ? `, size ${row.size}` : ''}: ${row.text}` +
+                    (editable ? '\nclick the name: wormhole menu. Size, EOL and mass bars: click to set' :
+                        '\nno connection yet: set "Leads to" in the signature first');
                 let labelEl = svgEl('text', {class: 'pf-region-map-whrow-label', x: pad, y: 3.2});
                 labelEl.textContent = row.label;
-                let sizeEl = svgEl('text', {class: 'pf-region-map-whrow-size', x: x0 + 6.5, y: 2.6, 'text-anchor': 'middle'});
-                sizeEl.textContent = row.size || '?';
+                rowEl.append(titleEl, svgEl('rect', {class: 'pf-region-map-whrow-hit', x: 0, y: -rowH / 2, width: w, height: rowH}), labelEl);
+
+                // size: S M L XL (active one highlighted)
+                let x = x0;
+                for(let [label, type, width] of sizes){
+                    let segEl = svgEl('g', {class: 'pf-region-map-whseg' + (row.size === label ? ' pf-region-map-whseg-on' : ''),
+                        transform: `translate(${x},0)`});
+                    let textEl = svgEl('text', {x: width / 2, y: 2.6, 'text-anchor': 'middle'});
+                    textEl.textContent = label;
+                    segEl.append(svgEl('rect', {y: -5.5, width, height: 11, rx: 2}), textEl);
+                    rowEl.append(editable ? action(segEl, `size:${type}`) : segEl);
+                    x += width + 1;
+                }
 
                 // time used of the lifetime: pie filling up clockwise from the top
-                let r = 4.5, cx = x0 + 22;
-                let pieEl = svgEl('g', {class: 'pf-region-map-whrow-time', transform: `translate(${cx},0)`});
+                let r = 4.5;
+                let pieEl = svgEl('g', {class: 'pf-region-map-whrow-time', transform: `translate(${pieX},0)`});
                 pieEl.append(svgEl('circle', {r}));
                 if(row.used >= 0.999){
                     pieEl.append(svgEl('circle', {r, class: 'pf-region-map-whrow-used'}));
                 }else if(row.used > 0.001){
                     let angle = row.used * 2 * Math.PI;
-                    let x = (r * Math.sin(angle)).toFixed(2), y = (-r * Math.cos(angle)).toFixed(2);
-                    pieEl.append(svgEl('path', {class: 'pf-region-map-whrow-used', d: `M0,0 L0,${-r} A${r},${r} 0 ${row.used > 0.5 ? 1 : 0},1 ${x},${y} Z`}));
+                    let px = (r * Math.sin(angle)).toFixed(2), py = (-r * Math.cos(angle)).toFixed(2);
+                    pieEl.append(svgEl('path', {class: 'pf-region-map-whrow-used', d: `M0,0 L0,${-r} A${r},${r} 0 ${row.used > 0.5 ? 1 : 0},1 ${px},${py} Z`}));
                 }
+                rowEl.append(pieEl);
 
-                // mass: 3 bars stable, 2 reduced, 1 critical
-                let massEl = svgEl('g', {class: 'pf-region-map-whrow-mass', transform: `translate(${x0 + 31},-4)`});
+                // EOL toggle
+                let eolEl = svgEl('g', {class: 'pf-region-map-whseg pf-region-map-wheol' + (row.eolMarked ? ' pf-region-map-whseg-on' : ''),
+                    transform: `translate(${eolX},0)`});
+                let eolTextEl = svgEl('text', {x: 10, y: 2.6, 'text-anchor': 'middle'});
+                eolTextEl.textContent = 'EOL';
+                eolEl.append(svgEl('rect', {y: -5.5, width: 20, height: 11, rx: 2}), eolTextEl);
+                rowEl.append(editable ? action(eolEl, 'eol') : eolEl);
+
+                // mass: 3 bars stable, 2 reduced, 1 critical -> click bar 1/2/3 to set critical/reduced/stable
+                let massEl = svgEl('g', {class: 'pf-region-map-whrow-mass', transform: `translate(${massX},0)`});
                 let filled = row.mass === 'critical' ? 1 : (row.mass === 'reduced' ? 2 : 3);
-                for(let bar = 0; bar < 3; bar++){
-                    massEl.append(svgEl('rect', {x: bar * 4.5, width: 3, height: 8, class: bar < filled ? 'pf-region-map-whrow-full' : ''}));
-                }
-
-                rowEl.append(
-                    titleEl,
-                    svgEl('rect', {class: 'pf-region-map-whrow-hit', x: 0, y: -rowH / 2, width: w, height: rowH}),
-                    labelEl,
-                    svgEl('rect', {class: 'pf-region-map-whrow-sizebox', x: x0, y: -5, width: 13, height: 10, rx: 2}),
-                    sizeEl,
-                    pieEl,
-                    massEl
-                );
+                ['wh_critical', 'wh_reduced', 'wh_fresh'].forEach((type, bar) => {
+                    let barEl = svgEl('g', {class: 'pf-region-map-whbar', transform: `translate(${bar * 5.5},0)`});
+                    barEl.append(svgEl('rect', {class: 'pf-region-map-whbar-hit', x: -1, y: -6.5, width: 5.5, height: 13}),
+                        svgEl('rect', {y: -4.5, width: 3.5, height: 9, class: bar < filled ? 'pf-region-map-whrow-full' : ''}));
+                    massEl.append(editable ? action(barEl, `mass:${type}`) : barEl);
+                });
+                rowEl.append(massEl);
                 cardEl.append(rowEl);
             });
             cardEl.pfW = w;
             cardEl.pfH = h;
-            cardEl.pfWorst = worst;
             return cardEl;
         }
 
@@ -786,8 +853,86 @@ define([
         }
 
         /**
-         * place wormhole cards next to their system: free space away from dots, other cards and the system's gate
-         * lines, with a leader line from the dot. Cards keep a minimum size on screen (readable when zoomed out)
+         * direction for a wormhole stub: free space for the stub and its label
+         * -> far from the system's gate lines and its other stubs, label not on other systems or other stub labels
+         * @param node
+         * @param usedAngles    angles of other stubs of this node
+         * @param length        stub length in base px
+         * @param label         label text
+         * @param placedRects   stub label rects placed so far (svg units), the chosen one is added
+         * @returns {number}    radians
+         */
+        getStubAngle(node, usedAngles, length, label, placedRects){
+            let scale = this._nodeScale || 1;
+            let labelW = (label.length * 5.4 + 4) * scale;     // estimate (9px font), svg units
+            let labelH = 11 * scale;
+            let reach = (length + 10) * scale + labelW;
+            let near = [...this._layout.nodes.values()].filter(other => other !== node &&
+                Math.abs(other.x - node.x) < reach && Math.abs(other.y - node.y) < reach);
+            let taken = [...(node.angles || []), ...usedAngles];
+            let angleDiff = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
+            let dotHalf = (RegionMap.dotRadius + 3) * scale;
+            let overlap = (a, b) => Math.max(0, Math.min(a.x2, b.x2) - Math.max(a.x1, b.x1)) *
+                Math.max(0, Math.min(a.y2, b.y2) - Math.max(a.y1, b.y1));
+
+            let best = -Math.PI / 2, bestScore = -Infinity, bestRect = null;
+            for(let step = 0; step < 24; step++){
+                let angle = -Math.PI / 2 + step * Math.PI / 12;
+                let cos = Math.cos(angle), sin = Math.sin(angle);
+                let score = taken.length ? Math.min(...taken.map(t => angleDiff(angle, t))) : Math.PI;
+
+                // label box, same anchoring as the drawn label
+                let lx = node.x + cos * (length + 6) * scale;
+                let ly = node.y + sin * (length + 6) * scale + (sin > 0.5 ? 4 : (sin < -0.5 ? -2 : 0)) * scale;
+                let x1 = cos > 0.35 ? lx : (cos < -0.35 ? lx - labelW : lx - labelW / 2);
+                let rect = {x1, y1: ly - labelH / 2, x2: x1 + labelW, y2: ly + labelH / 2};
+
+                let covered = 0;
+                for(let other of near){
+                    covered += overlap(rect, {x1: other.x - dotHalf, y1: other.y - dotHalf, x2: other.x + dotHalf, y2: other.y + dotHalf});
+                    // stub end on another system
+                    if(Math.hypot(other.x - (node.x + cos * length * scale), other.y - (node.y + sin * length * scale)) < dotHalf + 4 * scale){
+                        covered += labelH * labelW;
+                    }
+                }
+                for(let placed of placedRects){
+                    covered += overlap(rect, placed);
+                }
+                score -= 3 * covered / (labelW * labelH);
+                // small preference for up, then sideways
+                score -= (1 + sin) * 0.02;
+                if(score > bestScore){
+                    bestScore = score;
+                    best = angle;
+                    bestRect = rect;
+                }
+            }
+            if(bestRect){
+                placedRects.push(bestRect);
+            }
+            return best;
+        }
+
+        /**
+         * stub label boxes in svg units (obstacles for cards and system labels)
+         * @returns {Array<{x1: number, y1: number, x2: number, y2: number}>}
+         */
+        getStubLabelRects(){
+            let scale = this._nodeScale || 1;
+            let rects = [];
+            for(let stubEl of this._whLayerEl.querySelectorAll('.pf-region-map-wh-stub')){
+                let box = stubEl.pfLabelEl ? stubEl.pfLabelEl.getBBox() : null;
+                if(box && box.width && stubEl.pfNode){
+                    let n = stubEl.pfNode;
+                    rects.push({x1: n.x + box.x * scale, y1: n.y + box.y * scale, x2: n.x + (box.x + box.width) * scale, y2: n.y + (box.y + box.height) * scale});
+                }
+            }
+            return rects;
+        }
+
+        /**
+         * place the wormhole card of the selected system next to it: free space away from dots, wormhole labels and
+         * the system's gate lines, with a leader line from the dot. Keeps a readable size when zoomed out
          */
         placeWormholeCards(){
             if(!this._layout || !this.isVisible()){
@@ -799,18 +944,16 @@ define([
             let dotHalf = (RegionMap.dotRadius + 3) * nodeScale;
             let r = RegionMap.dotRadius * nodeScale;
             let gap = 10 * cardScale;
-            let dots = nodes.map(node => ({x1: node.x - dotHalf, y1: node.y - dotHalf, x2: node.x + dotHalf, y2: node.y + dotHalf}));
+            let dots = nodes.map(node => ({x1: node.x - dotHalf, y1: node.y - dotHalf, x2: node.x + dotHalf, y2: node.y + dotHalf, weight: 1}));
+            for(let rect of this.getStubLabelRects()){
+                dots.push(Object.assign({weight: 0.5}, rect));
+            }
+            let view = this._viewBox;
             let overlap = (a, b) => Math.max(0, Math.min(a.x2, b.x2) - Math.max(a.x1, b.x1)) *
                 Math.max(0, Math.min(a.y2, b.y2) - Math.max(a.y1, b.y1));
             let angleDiff = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
 
-            // current location and selected system first, then by the most urgent wormhole
-            let rank = cardEl => {
-                let el = cardEl.pfNode.el;
-                return el.classList.contains('pf-region-map-node-current') || el.classList.contains('pf-region-map-node-active') ?
-                    -1 : RegionMap.whStateOrder.indexOf(cardEl.pfWorst);
-            };
-            let cards = [...this._cardLayerEl.children].sort((a, b) => rank(a) - rank(b));
+            let cards = [...this._cardLayerEl.children];
 
             let placed = [];
             this._leaderLayerEl.replaceChildren();
@@ -826,14 +969,22 @@ define([
                     let cos = Math.cos(angle), sin = Math.sin(angle);
                     let cx = node.x + cos * (r + gap + w / 2), cy = node.y + sin * (r + gap + h / 2);
                     let rect = {x1: cx - w / 2, y1: cy - h / 2, x2: cx + w / 2, y2: cy + h / 2};
+                    // every covered dot or wormhole label counts, whatever the zoom
                     let cost = 0;
                     for(let dot of near){
-                        cost += overlap(rect, dot);
+                        if(overlap(rect, dot) > 0){
+                            cost += dot.weight;
+                        }
                     }
                     for(let other of placed){
-                        cost += 2 * overlap(rect, other);
+                        cost += 2 * overlap(rect, other) / (w * h);
                     }
-                    cost /= w * h;
+                    // outside the visible area
+                    if(view){
+                        let outside = Math.max(0, view.x - rect.x1) + Math.max(0, rect.x2 - view.x - view.w) +
+                            Math.max(0, view.y - rect.y1) + Math.max(0, rect.y2 - view.y - view.h);
+                        cost += outside > 0 ? 3 + outside / w : 0;
+                    }
                     // leader line along a gate line of this system
                     if((node.angles || []).some(gateAngle => angleDiff(angle, gateAngle) < 0.35)){
                         cost += 0.15;
@@ -854,7 +1005,7 @@ define([
                 let y2 = Math.min(Math.max(node.y, rect.y1), rect.y2);
                 let a = Math.atan2(y2 - node.y, x2 - node.x);
                 this._leaderLayerEl.append(svgEl('line', {
-                    class: `pf-region-map-whleader pf-region-map-whstate-${cardEl.pfWorst}`,
+                    class: 'pf-region-map-whleader',
                     x1: node.x + Math.cos(a) * r, y1: node.y + Math.sin(a) * r, x2, y2
                 }));
             }
@@ -879,6 +1030,7 @@ define([
             for(let node of nodes){
                 rects.push({x1: node.x - dotHalf, y1: node.y - dotHalf, x2: node.x + dotHalf, y2: node.y + dotHalf, node});
             }
+            rects.push(...this.getStubLabelRects());
             for(let rect of this._cardRects || []){
                 rects.push(Object.assign({weight: 3}, rect));
             }
@@ -1004,6 +1156,7 @@ define([
             // wormhole state of linked signatures -> lines and cards use the same color as the icon
             let whStateByConnection = new Map();
             let whRowsByNode = new Map();       // node => card rows (wormhole signatures)
+            let whSizeByConnection = new Map(); // connectionId => size of the linked signature's wormhole type
 
             // nodes --------------------------------------------------------------------------------------------------
             for(let [systemId, node] of nodes){
@@ -1025,6 +1178,9 @@ define([
                 for(let wh of wormholes){
                     if(wh.connectionId){
                         whStateByConnection.set(wh.connectionId, wh.state);
+                        if(wh.size){
+                            whSizeByConnection.set(wh.connectionId, wh.size);
+                        }
                     }
                 }
                 let whState = wormholes.length ? RegionMap.whStateOrder.find(state => wormholes.some(wh => wh.state === state)) : '';
@@ -1068,6 +1224,8 @@ define([
 
             // wormholes ----------------------------------------------------------------------------------------------
             this._whLayerEl.replaceChildren();
+            let stubCount = new Map();
+            let stubLabelRects = [];        // placed stub labels (svg units), see getStubAngle()
             let whCount = 0;
 
             for(let connection of mapData.connections){
@@ -1077,22 +1235,21 @@ define([
                     continue;
                 }
                 whCount++;
+                let cls = RegionMap.getConnectionClass(connection, whStateByConnection.get(connection.id));
 
-                // card rows: connections without a linked signature on that side
+                // card rows (selected system): connections without a linked signature on that side
                 for(let [node, systemId] of [[a, connection.source.systemId], [b, connection.target.systemId]]){
-                    if(!node){
-                        continue;
-                    }
-                    let rows = whRowsByNode.get(node) || [];
-                    if(!rows.some(row => row.connectionId === connection.id)){
-                        rows.push(RegionMap.getConnectionWormhole(connection, systemId, mapData));
-                        whRowsByNode.set(node, rows);
+                    if(node && node.system.id === mapData.activeSystemId){
+                        let rows = whRowsByNode.get(node) || [];
+                        if(!rows.some(row => row.connectionId === connection.id)){
+                            rows.push(RegionMap.getConnectionWormhole(connection, systemId, mapData));
+                            whRowsByNode.set(node, rows);
+                        }
                     }
                 }
 
                 if(a && b){
                     // both ends on this region map -> curved line
-                    let cls = RegionMap.getConnectionClass(connection, whStateByConnection.get(connection.id));
                     let mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
                     let dx = b.x - a.x, dy = b.y - a.y;
                     let bend = 0.2;
@@ -1103,15 +1260,66 @@ define([
                     let d = `M${a.x},${a.y} Q${cx},${cy} ${b.x},${b.y}`;
                     groupEl.append(titleEl, svgEl('path', {d, class: 'pf-region-map-wh-hit'}), svgEl('path', {d, class: cls}));
                     this._whLayerEl.append(groupEl);
+                }else{
+                    // one end outside -> short "stub" with the other system name
+                    let node = a || b;
+                    let other = a ? connection.target : connection.source;
+                    let usedAngles = stubCount.get(node) || [];
+                    stubCount.set(node, usedAngles);
+
+                    let label = other.alias && other.alias !== other.name ? `${other.alias}` : other.name;
+                    if(other.security && other.security !== label && !/^(H|L|0\.0)$/.test(other.security)){
+                        label = `${other.security} ${label}`;
+                    }
+                    // size: from the connection, else from the linked signature's wormhole type
+                    let sizeType = connection.types.find(type => type.startsWith('wh_jump_mass_'));
+                    let size = sizeType && Init.wormholeSizes[sizeType] ? Init.wormholeSizes[sizeType].label :
+                        (whSizeByConnection.get(connection.id) || '');
+                    if(size){
+                        label = `${label} · ${size}`;
+                    }
+
+                    // base px, relative to the node (scaled like the node)
+                    let length = RegionMap.dotRadius + 22;
+                    let angle = this.getStubAngle(node, usedAngles, length, label, stubLabelRects);
+                    usedAngles.push(angle);
+                    let cos = Math.cos(angle), sin = Math.sin(angle);
+                    let x2 = Math.round(cos * length);
+                    let y2 = Math.round(sin * length);
+
+                    let groupEl = svgEl('g', {class: cls + ' pf-region-map-wh-stub', transform: this.getNodeTransform(node), 'data-connection-id': connection.id});
+                    groupEl.pfNode = node;
+                    let titleEl = svgEl('title');
+                    titleEl.textContent = `${node.system.name} ⇄ ${other.name}${other.alias && other.alias !== other.name ? ` (${other.alias})` : ''}` +
+                        '\nclick: wormhole menu (mass, EOL, ...)';
+                    // label outside the stub end, anchored away from the system
+                    let textEl = svgEl('text', {
+                        x: x2 + cos * 6,
+                        y: y2 + sin * 6 + 3 + (sin > 0.5 ? 4 : (sin < -0.5 ? -2 : 0)),
+                        'text-anchor': cos > 0.35 ? 'start' : (cos < -0.35 ? 'end' : 'middle')
+                    });
+                    groupEl.pfLabelEl = textEl;
+                    textEl.textContent = label;
+                    groupEl.append(
+                        titleEl,
+                        svgEl('line', {x1: 0, y1: 0, x2: x2, y2: y2, class: 'pf-region-map-wh-hit'}),
+                        svgEl('line', {x1: 0, y1: 0, x2: x2, y2: y2}),
+                        svgEl('circle', {cx: x2, cy: y2, r: 3}),
+                        textEl
+                    );
+                    this._whLayerEl.append(groupEl);
                 }
             }
 
-            // one card per system with all its wormholes (most urgent first) -------------------------------------
+            // wormhole card of the selected system (all its wormholes, editable) ----------------------------------------
             this._cardLayerEl.replaceChildren();
             for(let [node, rows] of whRowsByNode){
+                if(node.system.id !== mapData.activeSystemId){
+                    continue;
+                }
                 rows.sort((x, y) => RegionMap.whStateOrder.indexOf(x.state) - RegionMap.whStateOrder.indexOf(y.state) ||
                     x.label.localeCompare(y.label));
-                let cardEl = RegionMap.newWormholeCard(rows);
+                let cardEl = RegionMap.newWormholeCard(rows, `${node.system.name} wormholes`);
                 cardEl.pfNode = node;
                 this._cardLayerEl.append(cardEl);
             }
@@ -1186,6 +1394,11 @@ define([
                 for(let node of this._layout.nodes.values()){
                     if(node.el){
                         node.el.setAttribute('transform', this.getNodeTransform(node));
+                    }
+                }
+                for(let stubEl of this._whLayerEl.querySelectorAll('.pf-region-map-wh-stub')){
+                    if(stubEl.pfNode){
+                        stubEl.setAttribute('transform', this.getNodeTransform(stubEl.pfNode));
                     }
                 }
             }
@@ -1314,11 +1527,19 @@ define([
                 this._lastDragMoved = moved;
             };
             this._svgEl.addEventListener('pointerup', endDrag);
+            // wormhole card buttons (size, EOL, mass) -> set on the connection
             // wormhole line or card row -> connection menu
             // -> on "click" (not pointerup): the menu closes on document clicks, stop this one from getting there
             this._svgEl.addEventListener('click', e => {
                 // pointer capture (pan) -> the click target is the svg, look up what is under the mouse
                 let targetEl = document.elementFromPoint(e.clientX, e.clientY);
+                let actionEl = targetEl ? targetEl.closest('[data-wh-action]') : null;
+                let rowEl = actionEl ? actionEl.closest('[data-connection-id]') : null;
+                if(actionEl && rowEl && !this._lastDragMoved){
+                    e.stopPropagation();
+                    this.setWormholeType(parseInt(rowEl.dataset.connectionId), actionEl.dataset.whAction);
+                    return;
+                }
                 let whEl = targetEl ? targetEl.closest('[data-connection-id]') : null;
                 if(whEl && !this._lastDragMoved && !targetEl.closest('.pf-region-map-node')){
                     e.stopPropagation();
@@ -1452,12 +1673,14 @@ define([
                 ['', svgIcon(iconDot('pf-region-map-scan-old', 'scan')), 'dimmed: scanned longer ago or never (hover for the age)'],
                 // wormholes: icon in the dot, glow, card rows and lines share the color
                 ['Wormholes', svgIcon(iconDot('pf-region-map-node-wh pf-region-map-wh-normal', 'wh')),
-                    'wormhole signatures here (icon and glow: most urgent wormhole)'],
-                ['', `<svg width="125" height="36" viewBox="0 0 125 36">${RegionMap.newWormholeCard([
-                    {label: 'C5 J115522', size: 'L', used: 0.1, mass: 'stable', state: 'new', text: '', to: '', name: '', type: ''},
-                    {label: 'C2 J130709', size: 'M', used: 0.8, mass: 'critical', timeEol: true, state: 'eol', text: '', to: '', name: '', type: ''}
-                ]).outerHTML}</svg>`, 'one card per system, a row per wormhole: where it leads, size, time used, mass. ' +
-                    'Click a row for its menu (mass, EOL, ...)', true],
+                    'wormholes here (icon and glow: most urgent wormhole)'],
+                ['', svgIcon('<g class="pf-region-map-wh pf-region-map-wh-wh pf-region-map-whstate-normal pf-region-map-wh-stub"><line x1="-12" y1="6" x2="4" y2="-4"/><circle cx="4" cy="-4" r="3"/></g>'),
+                    'leaving the region (label: where it leads · size). Click it for its menu'],
+                ['', `<svg width="190" height="48" viewBox="0 0 190 48">${RegionMap.newWormholeCard([
+                    {label: 'C5 J115522', size: 'L', used: 0.1, mass: 'stable', state: 'new', text: '', to: '', name: '', type: '', connectionId: 1},
+                    {label: 'C2 J130709', size: 'M', used: 0.8, mass: 'critical', timeEol: true, eolMarked: true, state: 'eol', text: '', to: '', name: '', type: '', connectionId: 1}
+                ], 'G-5EN2 wormholes').outerHTML}</svg>`, 'selected system: its wormholes with size, time used, EOL and mass. ' +
+                    'Click S/M/L/XL, EOL or a mass bar to set it, click the name for the wormhole menu', true],
                 ['', '<span class="pf-region-map-legend-size">S M L XL</span>', 'size: largest ships that fit (small, medium, large, capitals)'],
                 ['', `<svg class="pf-region-map-whcard" width="40" height="12" viewBox="-6 -6 40 12">${[[0.25, ''], [0.7, ''], [0.9, ' pf-region-map-time-eol']].map(([used, cls], i) => {
                     let angle = used * 2 * Math.PI;
@@ -1474,7 +1697,7 @@ define([
                     ['eol', `end of life: under ${RegionMap.whEolTime / 3600}h left, marked EOL, or mass critical`],
                     ['gone', 'probably closed (older than its lifetime)']
                 ].map(([state, text]) => ['',
-                    svgIcon(line(`pf-region-map-wh pf-region-map-wh-wh pf-region-map-whstate-${state}`, 'path')), `${text} (row and line color)`]),
+                    svgIcon(line(`pf-region-map-wh pf-region-map-wh-wh pf-region-map-whstate-${state}`, 'path')), `${text} (label, card row and line color)`]),
                 ['', svgIcon(line('pf-region-map-wh pf-region-map-wh-wh pf-region-map-whstate-eol pf-region-map-wh-eol', 'path')), 'dashed: marked EOL on the connection'],
                 // stargates
                 ['Stargates', svgIcon(line('pf-region-map-link pf-region-map-sec-0')), 'stargate in the constellation'],
@@ -1560,7 +1783,8 @@ define([
     RegionMap.whDefaultLifetime = 16;                               // h, lifetime if the wormhole type is unknown (K162)
     RegionMap.whStateOrder = ['eol', 'reduced', 'new', 'normal', 'gone']; // mark color of a system: first state found
     RegionMap.whGlyphPath = 'M-0.8,0 A0.8,0.8 0 0,1 0.8,0 A1.6,1.6 0 0,1 -2.4,0 A2.4,2.4 0 0,1 2.4,0 A3.2,3.2 0 0,1 -4,0';
-    RegionMap.cardMinScale = 0.8;                                   // wormhole cards: min svg units per base px / units per screen px
+    RegionMap.cardMinScale = 1;                                     // wormhole card: min svg units per base px / units per screen px
+    RegionMap.pendingTypesTime = 15000;                             // ms: card edits shown before the map data has them
     RegionMap.cardCharWidth = 5.4;                                  // wormhole cards: estimated label char width (9px font)
     RegionMap.dotSpacingRatio = 0.2;                                // dot radius / px between neighbouring systems
     RegionMap.dotRadiusMin = 4;                                     // px, zoomed out
