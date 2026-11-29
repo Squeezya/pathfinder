@@ -936,15 +936,16 @@ define([
                     labelEl.dataset.destSystemId = row.destSystemId;
                 }
                 rowEl.append(titleEl, svgEl('rect', {class: 'pf-region-map-whrow-hit', x: 0, y: -rowH / 2, width: w, height: rowH}));
-                // time left of the lifetime: row background fill shrinking to the left, colored by the time left.
-                // The track shows the full lifetime (where the fill starts)
+                // time left of the lifetime: background fill of the name, shrinking to the left, colored by the time
+                // left. The track shows the full lifetime (where the fill starts), up to the buttons
                 let timeLevel = RegionMap.getTimeLevel(row);
                 if(timeLevel){
                     let fillBox = {x: 1, y: -rowH / 2 + 1, height: rowH - 2, rx: 2};
+                    let trackW = x0 - 4 - fillBox.x;
                     rowEl.append(
-                        svgEl('rect', Object.assign({class: `pf-region-map-whrow-track pf-region-map-timefill-${timeLevel}`, width: w - 2}, fillBox)),
+                        svgEl('rect', Object.assign({class: `pf-region-map-whrow-track pf-region-map-timefill-${timeLevel}`, width: trackW}, fillBox)),
                         svgEl('rect', Object.assign({class: `pf-region-map-whrow-fill pf-region-map-timefill-${timeLevel}`,
-                            width: Math.max(0, (w - 2) * (1 - row.used))}, fillBox))
+                            width: Math.max(0, trackW * (1 - row.used))}, fillBox))
                     );
                 }
                 rowEl.append(labelEl);
