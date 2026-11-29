@@ -90,6 +90,10 @@ class ConnectionModel extends AbstractMapTrackingModel {
             'type' => Schema::DT_TIMESTAMP,
             'default' => null
         ],
+        'decayUpdated' => [
+            'type' => Schema::DT_TIMESTAMP,
+            'default' => null
+        ],
         'nominalLifespan' => [
             'type' => Schema::DT_INT,
             'default' => null
@@ -147,6 +151,7 @@ class ConnectionModel extends AbstractMapTrackingModel {
         $connectionData->updated        = strtotime($this->updated);
         $connectionData->created        = strtotime($this->created);
         $connectionData->eolUpdated     = $this->eolUpdated ? strtotime($this->eolUpdated) : false;
+        $connectionData->decayUpdated   = $this->decayUpdated ? strtotime($this->decayUpdated) : false;
 
         if( !empty($endpointsData = $this->getEndpointsData()) ){
             $connectionData->endpoints = $endpointsData;
@@ -194,6 +199,14 @@ class ConnectionModel extends AbstractMapTrackingModel {
         }elseif($newEolType !== $currentEolType){
             // phase added or changed -> reset per-phase timer
             $this->touch('eolUpdated');
+        }
+
+        // set decay timestamp ("under 1 day left") when it gets marked
+        $decay = ConnectionType::WhDecay->value;
+        if(!in_array($decay, $type)){
+            $this->decayUpdated = null;
+        }elseif(!in_array($decay, (array)$this->type)){
+            $this->touch('decayUpdated');
         }
 
         return $type;
