@@ -44,8 +44,9 @@ define([
             this._regionData = null;
             this._layout = null;
             this._pendingTypes = new Map();     // connectionId => {types, time}: set from the card, not yet in the map data
-            this._systemWormholes = null;       // wormholes of the selected system, see getSystemWormholes()
+            this._systemWormholes = null;       // wormholes of the selected system, see setSystemWormholes()
             this._systemWormholesListeners = new Set();
+            RegionMap.instances.set(parseInt(this._mapId), this);
 
             this._wrapperEl = Object.assign(document.createElement('div'), {className: 'pf-region-map'});
 
@@ -260,6 +261,9 @@ define([
             this._destroyed = true;
             this.setSystemWormholes(null);
             this._systemWormholesListeners.clear();
+            if(RegionMap.instances.get(parseInt(this._mapId)) === this){
+                RegionMap.instances.delete(parseInt(this._mapId));
+            }
             clearInterval(this._interval);
             if(this._resizeObserver){
                 this._resizeObserver.disconnect();
@@ -883,11 +887,11 @@ define([
         }
 
         /**
-         * wormhole card of a clicked wormhole: a row per wormhole -> destination, size, time used, lifetime stage, mass
+         * wormhole card of a clicked wormhole -> destination, size, time used, lifetime stage, mass
          * -> size (S/M/L/XL), stage (1d/4h/1h) and mass bars are buttons (data-wh-action) if the row has a connection
          * -> drawn at 0,0 in base px, placed by placeWormholeCards()
          * @param rows      getWormholes() rows
-         * @param title     header (system name)
+         * @param title     header ("G-5EN2 ⇄ C5 J115522")
          * @returns {SVGGElement}   with pfW, pfH (base px)
          */
         static newWormholeCard(rows, title = ''){
@@ -903,16 +907,13 @@ define([
             let labelW = row => labelWidths.get(row);
             let textW = rows.length ? Math.max(...rows.map(row => labelW(row) + (row.state === 'gone' ? closedW + 4 : 0))) : 0;
             let x0 = pad + sigW + textW + 8;
-            let sizes = [['S', 'wh_jump_mass_s', 10], ['M', 'wh_jump_mass_m', 10], ['L', 'wh_jump_mass_l', 10], ['XL', 'wh_jump_mass_xl', 14]];
+            let sizes = RegionMap.whSizes.map(([label, type]) => [label, type, label === 'XL' ? 14 : 10]);
             let stages = Object.entries(RegionMap.whStages).filter(([, stage]) => stage.button);
             let stageW = 12;
             let pieX = x0 + 54, eolX = pieX + 8, massX = eolX + stages.length * (stageW + 1) + 4;
-            // title, "no wormholes": 8px font
-            let titleW = textWidth([title, 'no wormholes'], 8);
+            // title: 8px font
+            let titleW = textWidth([title], 8);
             let w = Math.max(massX + 17 + pad, pad * 2 + titleW);
-            if(!rows.length){
-                w = pad * 2 + titleW;     // no buttons: as wide as the title
-            }
             let rowsH = Math.max(1, rows.length) * rowH;
             let h = headH + rowsH + pad * 2 - 2;
             let cardEl = svgEl('g', {class: 'pf-region-map-whcard'});
@@ -1017,7 +1018,7 @@ define([
                 // mass: 3 bars stable, 2 reduced, 1 critical -> click bar 1/2/3 to set critical/reduced/stable
                 let massEl = svgEl('g', {class: 'pf-region-map-whrow-mass', transform: `translate(${massX},0)`});
                 let filled = row.mass === 'critical' ? 1 : (row.mass === 'reduced' ? 2 : 3);
-                ['wh_critical', 'wh_reduced', 'wh_fresh'].forEach((type, bar) => {
+                RegionMap.whMasses.map(([, type]) => type).reverse().forEach((type, bar) => {
                     let barEl = svgEl('g', {class: 'pf-region-map-whbar', transform: `translate(${bar * 5.5},0)`});
                     barEl.append(svgEl('rect', {class: 'pf-region-map-whbar-hit', x: -1, y: -6.5, width: 5.5, height: 13}),
                         svgEl('rect', {y: -4.5, width: 3.5, height: 9, class: bar < filled ? 'pf-region-map-whrow-full' : ''}));
@@ -1026,11 +1027,6 @@ define([
                 rowEl.append(massEl);
                 cardEl.append(rowEl);
             });
-            if(!rows.length){
-                let emptyEl = svgEl('text', {class: 'pf-region-map-whcard-empty', x: pad, y: headH + pad - 1 + rowH / 2 + 3.2});
-                emptyEl.textContent = 'no wormholes';
-                cardEl.append(emptyEl);
-            }
             cardEl.pfW = w;
             cardEl.pfH = h;
             return cardEl;
@@ -1637,7 +1633,7 @@ define([
             this.setSystemWormholes(systemWormholes);
 
             // card of the clicked wormhole: that wormhole only (same row and buttons as the Wormholes module)
-            // -> not drawn while its lines are hidden (next to the system card) or it is probably closed
+            // -> not drawn while it is probably closed
             this._cardLayerEl.replaceChildren();
             if(whCard){
                 let cardEl = RegionMap.newWormholeCard([whCard.row], whCard.title);
@@ -2425,6 +2421,10 @@ define([
     RegionMap.whNewAge = 2 * 3600;                                  // s since the wormhole sig was found: "new"
     // lifetime stages seen in game, least to most advanced -> type: time cap from when it was set, timestamp field,
     // card button, hover and report text
+    RegionMap.instances = new Map();                                // mapId => RegionMap (Wormholes module, see getInstance())
+    RegionMap.getInstance = mapId => RegionMap.instances.get(parseInt(mapId)) || null;
+    RegionMap.whSizes = [['S', 'wh_jump_mass_s'], ['M', 'wh_jump_mass_m'], ['L', 'wh_jump_mass_l'], ['XL', 'wh_jump_mass_xl']];
+    RegionMap.whMasses = [['stable', 'wh_fresh'], ['reduced', 'wh_reduced'], ['critical', 'wh_critical']];  // mass status buttons
     RegionMap.whStages = {
         wh_decay: {time: 24 * 3600, updated: 'decayUpdated', button: '1d', text: 'marked under 1 day left', report: '⏳ <1d'},
         wh_eol1: {time: 4 * 3600, updated: 'eolUpdated', button: '4h', text: 'marked EOL (under 4h left)', report: '⌛ <4h'},
