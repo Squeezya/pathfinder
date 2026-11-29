@@ -1739,6 +1739,9 @@ define([
                     let nodeEl = targetEl ? targetEl.closest('.pf-region-map-node') : null;
                     if(nodeEl){
                         this.onSystemClick(parseInt(nodeEl.dataset.id));
+                    }else if(!targetEl || !targetEl.closest('[data-connection-id], .pf-region-map-whcard')){
+                        // empty space (not a wormhole line, stub or card): close the card, the system stays selected
+                        this.hideCard();
                     }
                 }
                 this._lastDragMoved = moved;
@@ -2028,6 +2031,18 @@ define([
             }
             return [...mapEl.querySelectorAll(`.${MapUtil.config.systemClass}`)]
                 .find(el => $(el).data('systemId') === systemId);
+        }
+
+        /**
+         * hide the card of the selected system ("soft deselect", same as a click on the selected system)
+         * -> a click on the selected system shows it again
+         */
+        hideCard(){
+            let activeSystemId = this.getMapData().activeSystemId;
+            if(activeSystemId && this._cardHiddenSystemId !== activeSystemId){
+                this._cardHiddenSystemId = activeSystemId;
+                this.drawOverlays();
+            }
         }
 
         /**
