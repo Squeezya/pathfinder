@@ -462,11 +462,6 @@ define([
                     'data-id': system.id
                 });
 
-                let titleEl = svgEl('title');
-                titleEl.textContent = `${system.name} (${system.trueSec.toFixed(1)})\n${system.constellation.name} - ${system.region.name}`;
-                node.title = titleEl.textContent;
-                node.titleEl = titleEl;
-
                 // labels (name, region of border systems) -> one block, placed by placeLabels()
                 let labelBlockEl = svgEl('g', {class: 'pf-region-map-labelblock'});
                 let labelEl = svgEl('text', {class: 'pf-region-map-label', y: RegionMap.dotRadius + 14, 'text-anchor': 'middle'});
@@ -488,7 +483,6 @@ define([
                 joveEl.innerHTML = RegionMap.getJoveSvg();
 
                 groupEl.append(
-                    titleEl,
                     // soft glow behind systems with wormholes (shown by drawOverlays())
                     svgEl('circle', {class: 'pf-region-map-halo', r: RegionMap.dotRadius + 7}),
                     svgEl('circle', {class: 'pf-region-map-ring', r: RegionMap.dotRadius + 4}),
@@ -810,7 +804,7 @@ define([
             let pad = 5, rowH = 15, headH = title ? 13 : 0;
             // signature ID column (this side of the wormhole), if any row has one
             let sigW = rows.some(row => row.name) ? Math.max(...rows.map(row => (row.name || '?').length)) * RegionMap.cardCharWidth + 6 : 0;
-            let textW = Math.max(...rows.map(row => row.label.length)) * RegionMap.cardCharWidth;
+            let textW = rows.length ? Math.max(...rows.map(row => row.label.length)) * RegionMap.cardCharWidth : 0;
             let x0 = pad + sigW + textW + 8;
             let sizes = [['S', 'wh_jump_mass_s', 10], ['M', 'wh_jump_mass_m', 10], ['L', 'wh_jump_mass_l', 10], ['XL', 'wh_jump_mass_xl', 14]];
             let stages = Object.entries(RegionMap.whStages).filter(([, stage]) => stage.button);
@@ -818,7 +812,10 @@ define([
             let pieX = x0 + 54, eolX = pieX + 8, massX = eolX + stages.length * (stageW + 1) + 4;
             let copyW = copy ? 26 : 0;
             let w = Math.max(massX + 17 + pad, pad * 2 + title.length * RegionMap.cardCharWidth + (copy ? copyW + 6 : 0));
-            let h = headH + rows.length * rowH + pad * 2 - 2;
+            if(!rows.length){
+                w = pad * 2 + Math.max(title.length, 12) * RegionMap.cardCharWidth;     // no buttons: as wide as the title
+            }
+            let h = headH + Math.max(1, rows.length) * rowH + pad * 2 - 2;
             let cardEl = svgEl('g', {class: 'pf-region-map-whcard'});
             cardEl.append(svgEl('rect', {class: 'pf-region-map-whcard-bg', width: w, height: h, rx: 3}));
             if(title){
@@ -913,6 +910,11 @@ define([
                 rowEl.append(massEl);
                 cardEl.append(rowEl);
             });
+            if(!rows.length){
+                let emptyEl = svgEl('text', {class: 'pf-region-map-whcard-empty', x: pad, y: headH + pad - 1 + rowH / 2 + 3.2});
+                emptyEl.textContent = 'no wormholes';
+                cardEl.append(emptyEl);
+            }
             cardEl.pfW = w;
             cardEl.pfH = h;
             return cardEl;
@@ -1304,19 +1306,6 @@ define([
                 el.classList.toggle('pf-region-map-node-wh', shown.length > 0);
                 let jove = !!Util.getObjVal(mapData.systems.get(systemId) || {}, 'jove');
                 el.classList.toggle('pf-region-map-node-jove', jove);
-                if(node.titleEl){
-                    let lines = [node.title, lastScanned ? `scanned ${RegionMap.formatAge(scanAge)} ago` : 'not scanned'];
-                    if(jove){
-                        lines.push('Jove Observatory');
-                    }
-                    for(let wh of wormholes){
-                        lines.push(`${wh.name.toUpperCase()} → ${wh.to}${wh.type ? ` (${wh.type})` : ''}: ${wh.text}`);
-                    }
-                    let title = lines.join('\n');
-                    if(node.titleEl.textContent !== title){
-                        node.titleEl.textContent = title;
-                    }
-                }
 
                 let badgeEl = el.querySelector('.pf-region-map-badge');
                 let userCount = mapData.users.get(systemId) || 0;
@@ -1446,24 +1435,29 @@ define([
                 .filter(system => system.rows.length)
                 .sort((x, y) => x.name.localeCompare(y.name));
 
-            // wormhole card of the selected system (all its wormholes, editable) ----------------------------------------
+            // card of the selected system (system info, all its wormholes, editable), also without wormholes ---------
             // -> hidden by a click on the selected system, until another system gets selected
             if(this._cardHiddenSystemId !== mapData.activeSystemId){
                 this._cardHiddenSystemId = 0;
             }
             this._cardLayerEl.replaceChildren();
-            for(let [node, rows] of whRowsByNode){
-                if(node.system.id !== mapData.activeSystemId || node.system.id === this._cardHiddenSystemId){
-                    continue;
-                }
+            let activeNode = nodes.get(mapData.activeSystemId);
+            if(activeNode && activeNode.system.id !== this._cardHiddenSystemId){
+                let system = activeNode.system;
+                let rows = whRowsByNode.get(activeNode) || [];
                 rows.sort((x, y) => RegionMap.whStateOrder.indexOf(x.state) - RegionMap.whStateOrder.indexOf(y.state) ||
                     x.label.localeCompare(y.label));
-                // scan age like the hover text
-                let lastScanned = Util.getObjVal(mapData.systems.get(node.system.id) || {}, 'lastScanned') || 0;
-                let scanned = lastScanned ? `scanned ${RegionMap.formatAge(Math.max(0, Date.now() / 1000 - lastScanned))} ago` : 'not scanned';
-                let cardEl = RegionMap.newWormholeCard(rows, `${node.system.name} wormholes · ${scanned}`, true);
-                cardEl.pfSystemName = node.system.name;
-                cardEl.pfNode = node;
+                let systemData = mapData.systems.get(system.id) || {};
+                let lastScanned = Util.getObjVal(systemData, 'lastScanned') || 0;
+                let title = [
+                    `${system.name} ${system.trueSec.toFixed(1)}`,
+                    system.constellation.name + (activeNode.border ? ` (${system.region.name})` : ''),
+                    Util.getObjVal(systemData, 'jove') ? 'Jove Observatory' : '',
+                    lastScanned ? `scanned ${RegionMap.formatAge(Math.max(0, Date.now() / 1000 - lastScanned))} ago` : 'not scanned'
+                ].filter(Boolean).join(' · ');
+                let cardEl = RegionMap.newWormholeCard(rows, title, rows.length > 0);
+                cardEl.pfSystemName = system.name;
+                cardEl.pfNode = activeNode;
                 this._cardLayerEl.append(cardEl);
             }
 
@@ -1471,7 +1465,7 @@ define([
             this.placeLabels();
 
             this._infoEl.textContent = `${whCount} wormhole connection${whCount === 1 ? '' : 's'} in this region` +
-                ' · hover a system for scans and wormholes, click it for details';
+                ' · click a system for its card (scan, wormholes) and details';
         }
 
         // view (pan/zoom) --------------------------------------------------------------------------------------------
@@ -1941,7 +1935,7 @@ define([
                 ['Scanned', svgIcon(iconDot('pf-region-map-scan-fresh', 'scan')), `bright: signatures pasted in the last ${RegionMap.scanFreshAge / 3600}h`],
                 ['', svgIcon(iconDot('pf-region-map-scan-aging', 'scan')), `slightly dimmed: scanned in the last ${RegionMap.scanRecentAge / 3600}h`],
                 ['', svgIcon(iconDot('pf-region-map-scan-old', 'scan')), `dark: scanned in the last ${RegionMap.scanStaleAge / 3600}h`],
-                ['', svgIcon(iconDot('pf-region-map-scan-never', 'scan')), `muted (washed out): not scanned in ${RegionMap.scanStaleAge / 3600}h or never (hover for the age)`],
+                ['', svgIcon(iconDot('pf-region-map-scan-never', 'scan')), `muted (washed out): not scanned in ${RegionMap.scanStaleAge / 3600}h or never (the card shows the age)`],
                 // wormholes: icon in the dot, glow, card rows and lines share the color
                 ['Wormholes', svgIcon(iconDot('pf-region-map-node-wh pf-region-map-wh-normal', 'wh')),
                     'wormholes here (icon and glow: most urgent wormhole)'],
