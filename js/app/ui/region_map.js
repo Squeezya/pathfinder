@@ -1728,7 +1728,7 @@ define([
         /**
          * Discord markdown of a system's wormholes, e.g.
          *   **G-5EN2** wormholes
-         *   - `JRW-923` → **C3 J130709** (T458 C3) · L · found <t:1795915927:R> · closes <t:1795973527:R> at the latest · EOL · mass reduced
+         *   - `JRW-923` → **C3 J130709** T458 · L · reduced · EOL · found <t:1795915927:R> · max <t:1795973527:R>
          * -> <t:unix:R>: Discord shows a live relative time ("2 hours ago", "in 14 hours"), no clock time, so the report
          *    stays right later without anyone doing the math
          * @param systemName
@@ -1751,33 +1751,37 @@ define([
         static getRegionReport(regionName, systems){
             let lines = [`**${regionName}** wormholes`];
             for(let system of systems){
-                lines.push('', `**${system.name}** · ${system.lastScanned ? `scanned <t:${Math.floor(system.lastScanned)}:R>` : 'not scanned'}`);
+                lines.push(`**${system.name}** · ${system.lastScanned ? `scanned <t:${Math.floor(system.lastScanned)}:R>` : 'not scanned'}`);
                 lines.push(...system.rows.map(row => RegionMap.getWormholeReportLine(row)));
             }
             return lines.join('\n');
         }
 
         /**
-         * one wormhole of a report: "- `JRW-923` → **C3 J130709** (T458 C3) · L · found ... · mass stable"
+         * one wormhole of a report, short: "- `JRW-923` → **C3 J130709** K162 · L · stable · EOL · found <t:..:R> · max <t:..:R>"
+         * -> "max": the lifetime is a maximum (mass can collapse it earlier, it may have spawned before it was found),
+         *    "~": lifetime of the type unknown, assumed
          * @param row       getWormholes() row
          * @returns {string}
          */
         static getWormholeReportLine(row){
-            let parts = [row.size];
+            // mass: only known from a linked wormhole connection (signature alone: unknown, jump bridge: none)
+            let mass = row.massKnown === null ? '' : (row.massKnown ? ({critical: 'crit'})[row.mass] || row.mass : 'mass ?');
+            let parts = [row.size, mass, row.eolMarked ? 'EOL' : ''];
             if(row.born){
                 parts.push(`found <t:${row.born}:R>`);
             }
             if(row.closes){
-                // lifetime is a maximum: mass can collapse it earlier, and it may have spawned before it was found
-                parts.push(`closes <t:${row.closes}:R> at the latest${row.estimated ? ' (est.)' : ''}`);
+                parts.push(`max ${row.estimated ? '~' : ''}<t:${row.closes}:R>`);
             }else if(row.born){
-                parts.push('probably closed');
+                parts.push('closed?');
             }
-            // mass: only known from a linked wormhole connection (signature alone: unknown, jump bridge: none)
-            parts.push(row.eolMarked ? 'EOL' : '', row.massKnown === null ? '' : (row.massKnown ? `mass ${row.mass}` : 'mass unknown'));
             parts = parts.filter(Boolean);
+            // type without what the label already says ("K162 C3" next to "C3 J130709" -> "K162")
+            let labelWords = row.label.split(' ');
+            let type = (row.type || '').split(' ').filter(word => word && !labelWords.includes(word)).join(' ');
             return `- ${row.name ? `\`${row.name.toUpperCase()}\` → ` : ''}**${row.label}**` +
-                `${row.type ? ` (${row.type})` : ''}${parts.length ? ' · ' + parts.join(' · ') : ''}`;
+                `${type ? ` ${type}` : ''}${parts.length ? ' · ' + parts.join(' · ') : ''}`;
         }
 
         /**
