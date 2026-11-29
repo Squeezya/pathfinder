@@ -863,8 +863,9 @@ define([
             // probably closed: name crossed out and a "closed?" tag after it
             let closedW = textWidth([RegionMap.whClosedTag], 7) + 6;
             // interesting ("wanted") wormholes: icons before the destination
-            let labelText = row => [RegionMap.getInterestIcons(row), row.label].filter(Boolean).join(' ');
-            let labelW = row => textWidth([labelText(row)]);
+            let labelTexts = new Map(rows.map(row => [row, [RegionMap.getInterestIcons(row), row.label].filter(Boolean).join(' ')]));
+            let labelWidths = new Map(rows.map(row => [row, textWidth([labelTexts.get(row)])]));
+            let labelW = row => labelWidths.get(row);
             let textW = rows.length ? Math.max(...rows.map(row => labelW(row) + (row.state === 'gone' ? closedW + 4 : 0))) : 0;
             let x0 = pad + sigW + textW + 8;
             let sizes = [['S', 'wh_jump_mass_s', 10], ['M', 'wh_jump_mass_m', 10], ['L', 'wh_jump_mass_l', 10], ['XL', 'wh_jump_mass_xl', 14]];
@@ -925,7 +926,7 @@ define([
                     (editable ? '\nSize, lifetime seen in game (1d/4h/1h left) and mass bars: click to set' :
                         '\nno connection yet: set "Leads to" in the signature first');
                 let labelEl = svgEl('text', {class: 'pf-region-map-whrow-label', x: pad + sigW, y: 3.2});
-                labelEl.textContent = labelText(row);
+                labelEl.textContent = labelTexts.get(row);
                 rowEl.append(titleEl, svgEl('rect', {class: 'pf-region-map-whrow-hit', x: 0, y: -rowH / 2, width: w, height: rowH}));
                 // time used of the lifetime: row background fill, colored by the time left
                 let timeLevel = RegionMap.getTimeLevel(row);
@@ -1502,13 +1503,11 @@ define([
                     let d = `M${a.x},${a.y} Q${cx},${cy} ${b.x},${b.y}`;
                     groupEl.append(titleEl, svgEl('path', {d, class: 'pf-region-map-wh-hit'}), svgEl('path', {d, class: cls}));
                     // interesting ("wanted") wormhole: icons at the middle of the line
-                    let lineIcons = [...new Set([...(whRowsByNode.get(a) || []), ...(whRowsByNode.get(b) || [])]
-                        .filter(row => row.connectionId === connection.id)
-                        .map(row => RegionMap.getInterestIcons(row)).join(''))].join('');
+                    let lineIcons = [...new Set(lineRows.map(row => RegionMap.getInterestIcons(row)).join(''))].join('');
                     if(lineIcons){
                         // middle of the curve, scaled like the nodes (zoom, see applyScale())
                         let iconEl = svgEl('text', {class: 'pf-region-map-wh-icons', 'text-anchor': 'middle', 'dominant-baseline': 'central'});
-                        iconEl.pfNode = {x: (a.x + 2 * cx + b.x) / 4, y: (a.y + 2 * cy + b.y) / 4};
+                        iconEl.pfNode = mid;
                         iconEl.setAttribute('transform', this.getNodeTransform(iconEl.pfNode));
                         iconEl.textContent = lineIcons;
                         groupEl.append(iconEl);
@@ -1538,7 +1537,9 @@ define([
 
                     // base px, relative to the node (scaled like the node)
                     let length = RegionMap.dotRadius + 22;
-                    let angle = this.getStubAngle(node, usedAngles, length, `${icons} ⇄ ${label}`, stubLabelRects);
+                    // interesting ("wanted") wormhole: icons in the tag, bold
+                    let tagText = `⇄ ${icons ? icons + ' ' : ''}${label}`;
+                    let angle = this.getStubAngle(node, usedAngles, length, tagText, stubLabelRects);
                     usedAngles.push(angle);
                     let cos = Math.cos(angle), sin = Math.sin(angle);
                     let x2 = Math.round(cos * length);
@@ -1576,8 +1577,7 @@ define([
                                 get y(){ return node.y + y2 * rm.getCurrentNodeScale(); }
                             }};
                     }
-                    // interesting ("wanted") wormhole: icons in the tag, bold
-                    textEl.textContent = `⇄ ${icons ? icons + ' ' : ''}${label}`;
+                    textEl.textContent = tagText;
                     groupEl.classList.toggle('pf-region-map-wh-wanted', !!icons);
                     groupEl.append(
                         titleEl,
@@ -2410,8 +2410,9 @@ define([
     RegionMap.scanFreshAge = 4 * 3600;                              // s since the last scan: older -> slightly dimmed dot
     RegionMap.scanRecentAge = 12 * 3600;                            // s since the last scan: older -> dark dot
     RegionMap.scanStaleAge = 24 * 3600;
-    RegionMap.interestTags = {drifter: '🛸 drifter', frigate: '🔹 frigates only', wolfRayet: '✨ Wolf-Rayet'};
     RegionMap.interestIcons = {drifter: '🛸', frigate: '🔹', wolfRayet: '✨'};   // map tags and card rows
+    RegionMap.interestTags = Object.fromEntries(Object.entries({drifter: 'drifter', frigate: 'frigates only', wolfRayet: 'Wolf-Rayet'})
+        .map(([key, name]) => [key, `${RegionMap.interestIcons[key]} ${name}`]));    // share report
     RegionMap.reportMassIcons = {stable: '🟢 stable', reduced: '🟡 reduced', critical: '🔴 crit'};
     RegionMap.discordMaxLength = 2000;      // characters per message (without Nitro)
     RegionMap.stubTagGap = 8;                                       // px between the stub end and its label tag
