@@ -669,8 +669,12 @@ define([
                 }
                 // lifetime stage seen in game (<1d, <4h, <1h): at most that long from when it was set
                 // -> unknown lifetime (assumed): the stage replaces the guess
+                // -> set after the type's lifetime ran out: the wormhole was seen alive, so the type's lifetime is
+                //    wrong (wrong type, or it spawned later than the signature) and the stage replaces it as well
+                let seenAfterLifetime = false;
                 if(stage.left !== null){
-                    left = knownLifetime ? Math.min(left, stage.left) : stage.left;
+                    seenAfterLifetime = knownLifetime && stage.since > 0 && stage.since - sig.created >= lifetimeSec;
+                    left = knownLifetime && !seenAfterLifetime ? Math.min(left, stage.left) : stage.left;
                 }
 
                 let state = 'normal';
@@ -693,6 +697,10 @@ define([
                 }
                 if(stage.type){
                     parts.push(RegionMap.whStages[stage.type].text);
+                }
+                if(seenAfterLifetime){
+                    // makes a wrong click visible: click the stage again to clear it
+                    parts.push(`marked after its ${lifetime}h lifetime ran out: the mark sets the time left`);
                 }
                 if(critical){
                     parts.push('mass critical');
@@ -765,23 +773,26 @@ define([
          * @param types         connection types
          * @param connection    map data connection (eolUpdated, decayUpdated: unix s)
          * @param now           unix s
-         * @returns {{type: string, left: number|null}}   type: most advanced stage set, left: s left by the stages
+         * @returns {{type: string, left: number|null, since: number}}   type: most advanced stage set, left: s left by
+         *     the stages, since: unix s of the last stage set (0: none)
          */
         static getLifetimeStage(types, connection, now){
             let type = '';
             let left = null;
+            let since = 0;
             for(let [stageType, stage] of Object.entries(RegionMap.whStages)){
                 if(!types.includes(stageType)){
                     continue;
                 }
                 type = stageType;       // whStages: least to most advanced
-                let since = connection[stage.updated];
-                if(since){
-                    let stageLeft = stage.time - (now - since);
+                let stageSince = connection[stage.updated];
+                if(stageSince){
+                    let stageLeft = stage.time - (now - stageSince);
                     left = left === null ? stageLeft : Math.min(left, stageLeft);
+                    since = Math.max(since, stageSince);
                 }
             }
-            return {type, left};
+            return {type, left, since};
         }
 
         /**
