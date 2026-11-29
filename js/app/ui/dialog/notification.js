@@ -41,6 +41,9 @@ define([
      * show "notification" dialog
      * @param dialogData
      */
+    // load the template now: the dialog also shows when the server is gone (shutdown), and can't be fetched then
+    requirejs(['text!templates/dialog/notification.html', 'mustache']);
+
     $.fn.showNotificationDialog = function(dialogData){
 
         // check if there is already a notification dialog open

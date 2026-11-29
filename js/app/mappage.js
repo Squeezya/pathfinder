@@ -325,6 +325,9 @@ define([
         });
     });
 
+    // server unreachable (e.g. restart during a deploy): first failed update ping, 0 = no outage
+    let serverDownSince = 0;
+    let serverDownMaxTime = 5 * 60 * 1000;                                       // ms of retries before shutdown
 
     /**
      * clear both main update timeouts, and reset values
@@ -393,6 +396,7 @@ define([
                     Util.triggerMenuAction(document, 'Logout');
                 }else{
                     $(document).setProgramStatus('online');
+                    serverDownSince = 0;
 
                     if(data.userData !== undefined){
                         // store current user data global (cache)
@@ -476,6 +480,7 @@ define([
                 Util.triggerMenuAction(document, 'Logout');
             }else{
                 $(document).setProgramStatus('online');
+                serverDownSince = 0;
 
                 if(data.userData !== undefined){
                     // store current user data global (cache)
@@ -536,11 +541,19 @@ define([
      * @param mapModule - when provided, transient errors restart pings instead of shutting down
      */
     let handleAjaxErrorResponse = (jqXHR, status, error, mapModule) => {
-        // 504 Gateway Timeout or network abort (status 0) are transient — restart pings
-        if(mapModule && (jqXHR.status === 504 || jqXHR.status === 0)){
+        // server not reachable -> transient, restart pings:
+        // 504 Gateway Timeout, network abort (status 0), and 502/503 or a proxy error page (Cloudflare 52x/530) while the
+        // server restarts (deploy). Gives up (shutdown) if the server stays unreachable for serverDownMaxTime
+        let serverDown = jqXHR.status === 0 || jqXHR.status === 502 || jqXHR.status === 503 || jqXHR.status === 504 ||
+            (jqXHR.status >= 520 && jqXHR.status <= 530);
+        let now = Date.now();
+        if(mapModule && serverDown && (!serverDownSince || now - serverDownSince < serverDownMaxTime)){
             clearUpdateTimeouts();
             console.warn(' ↪ Transient %s — restarting update pings in 10s', jqXHR.status || 'network error');
-            Util.showNotify({title: 'Connection timeout', text: 'Server did not respond — retrying…', type: 'warning'}, false);
+            if(!serverDownSince){
+                serverDownSince = now;
+                Util.showNotify({title: 'Server not reachable', text: 'Reconnecting…', type: 'warning'}, false);
+            }
             $(document).setProgramStatus('offline');
             // restart both pings after a short back-off
             updateTimeouts.mapUpdate = setTimeout(() => initMapUpdatePing(mapModule, false), 10000);
