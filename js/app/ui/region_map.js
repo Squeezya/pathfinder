@@ -796,7 +796,7 @@ define([
                 let titleEl = svgEl('title');
                 titleEl.textContent = `${row.name ? row.name.toUpperCase() + ' → ' : ''}${row.to}${row.type ? ` (${row.type})` : ''}` +
                     `${row.size ? `, size ${row.size}` : ''}: ${row.text}` +
-                    (editable ? '\nSize, EOL and mass bars: click to set. Right click: wormhole menu' :
+                    (editable ? '\nSize, EOL and mass bars: click to set' :
                         '\nno connection yet: set "Leads to" in the signature first');
                 let labelEl = svgEl('text', {class: 'pf-region-map-whrow-label', x: pad + sigW, y: 3.2});
                 labelEl.textContent = row.label;
@@ -1612,6 +1612,12 @@ define([
                 }
             });
             this._svgEl.addEventListener('contextmenu', e => {
+                // card: no menu (no browser menu either)
+                if(e.target.closest('.pf-region-map-whcard')){
+                    e.preventDefault();
+                    e.stopPropagation();
+                    return;
+                }
                 let whEl = e.target.closest('[data-connection-id]');
                 if(whEl){
                     e.preventDefault();
