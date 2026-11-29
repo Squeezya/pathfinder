@@ -1699,12 +1699,7 @@ define([
 
             // pan (drag), pinch zoom (two fingers on touch screens)
             let drag = null;
-            let pointers = new Map();
-            let pinch = null;
-            let pinchState = () => {
-                let [a, b] = [...pointers.values()];
-                return {dist: Math.hypot(a.x - b.x, a.y - b.y) || 1, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2};
-            };
+            let pointers = new Set();       // pointers down on the map: a second finger ends the pan (pinch: touch events below)
             this._svgEl.addEventListener('pointerdown', e => {
                 if(e.button !== 0 || !this._viewBox){
                     return;
@@ -1713,11 +1708,10 @@ define([
                 if(e.target.closest('.pf-region-map-whcard')){
                     return;
                 }
-                pointers.set(e.pointerId, {x: e.clientX, y: e.clientY});
+                pointers.add(e.pointerId);
                 this._svgEl.setPointerCapture(e.pointerId);
                 if(pointers.size === 2){
                     // second finger: pinch instead of pan, no click at the end
-                    pinch = pinchState();
                     drag = null;
                     this._lastDragMoved = true;
                     return;
@@ -1727,20 +1721,6 @@ define([
                 }
             });
             this._svgEl.addEventListener('pointermove', e => {
-                if(pointers.has(e.pointerId)){
-                    pointers.set(e.pointerId, {x: e.clientX, y: e.clientY});
-                }
-                if(pinch && pointers.size === 2){
-                    let now = pinchState();
-                    let rect = this._svgEl.getBoundingClientRect();
-                    let scale = this._viewBox.w / rect.width;
-                    // follow the midpoint (pan), then zoom around it
-                    this.setViewBox(this._viewBox.x - (now.x - pinch.x) * scale, this._viewBox.y - (now.y - pinch.y) * scale,
-                        this._viewBox.w, this._viewBox.h);
-                    this.zoom(pinch.dist / now.dist, now.x, now.y);
-                    pinch = now;
-                    return;
-                }
                 if(!drag){
                     return;
                 }
@@ -1757,12 +1737,6 @@ define([
             });
             let endDrag = e => {
                 pointers.delete(e.pointerId);
-                if(pinch){
-                    if(pointers.size < 2){
-                        pinch = null;
-                    }
-                    return;
-                }
                 if(!drag){
                     return;
                 }
@@ -1780,6 +1754,55 @@ define([
                 this._lastDragMoved = moved;
             };
             this._svgEl.addEventListener('pointerup', endDrag);
+
+            // pinch zoom (two fingers): touch events, not pointer events. iOS Safari starts its own page zoom on a
+            // two finger gesture and cancels the pointers (pointercancel). preventDefault() on the touch events
+            // (and Safari's gesture events) keeps the gesture on the map
+            let pinch = null;
+            let pinchState = touches => {
+                let [a, b] = touches;
+                return {
+                    dist: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) || 1,
+                    x: (a.clientX + b.clientX) / 2,
+                    y: (a.clientY + b.clientY) / 2
+                };
+            };
+            this._svgEl.addEventListener('touchstart', e => {
+                if(e.touches.length === 2 && this._viewBox){
+                    e.preventDefault();
+                    pinch = pinchState(e.touches);
+                    drag = null;
+                    this._lastDragMoved = true;
+                }
+            }, {passive: false});
+            this._svgEl.addEventListener('touchmove', e => {
+                // one finger: pan (pointer events), never scroll the page. On the card: text selection
+                if(!pinch && e.target.closest('.pf-region-map-whcard')){
+                    return;
+                }
+                e.preventDefault();
+                if(!pinch || e.touches.length !== 2){
+                    return;
+                }
+                let now = pinchState(e.touches);
+                let rect = this._svgEl.getBoundingClientRect();
+                let scale = this._viewBox.w / rect.width;
+                // follow the midpoint (pan), then zoom around it
+                this.setViewBox(this._viewBox.x - (now.x - pinch.x) * scale, this._viewBox.y - (now.y - pinch.y) * scale,
+                    this._viewBox.w, this._viewBox.h);
+                this.zoom(pinch.dist / now.dist, now.x, now.y);
+                pinch = now;
+            }, {passive: false});
+            let endPinch = e => {
+                if(e.touches.length < 2){
+                    pinch = null;
+                }
+            };
+            this._svgEl.addEventListener('touchend', endPinch);
+            this._svgEl.addEventListener('touchcancel', endPinch);
+            for(let type of ['gesturestart', 'gesturechange', 'gestureend']){
+                this._svgEl.addEventListener(type, e => e.preventDefault(), {passive: false});
+            }
             // wormhole card buttons (size, EOL, mass) -> set on the connection
             // wormhole line or card row -> connection menu
             // -> on "click" (not pointerup): the menu closes on document clicks, stop this one from getting there
