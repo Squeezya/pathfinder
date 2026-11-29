@@ -604,7 +604,7 @@ define([
          * @param systemData        map system data
          * @param mapData           getMapData(): connections and systems by id (linked connection)
          * @returns {Array<{name: string, connectionId: number|null, to: string, type: string, label: string, size: string,
-         *     mass: string, used: number, timeEol: boolean, state: string, text: string}>}
+         *     mass: string, used: number|null, timeEol: boolean, state: string, text: string}>}
          */
         static getWormholes(systemData, mapData = {}){
             let connectionsById = mapData.connectionsById || new Map();
@@ -672,9 +672,11 @@ define([
                 // -> set after the type's lifetime ran out: the wormhole was seen alive, so the type's lifetime is
                 //    wrong (wrong type, or it spawned later than the signature) and the stage replaces it as well
                 let seenAfterLifetime = false;
+                let fullSec = lifetimeSec;      // full time fill
                 if(stage.left !== null){
-                    seenAfterLifetime = knownLifetime && stage.since > 0 && stage.since - sig.created >= lifetimeSec;
+                    seenAfterLifetime = knownLifetime && stage.since - sig.created >= lifetimeSec;
                     left = knownLifetime && !seenAfterLifetime ? Math.min(left, stage.left) : stage.left;
+                    fullSec = RegionMap.getFullTime(lifetimeSec, stage, knownLifetime && !seenAfterLifetime);
                 }
 
                 let state = 'normal';
@@ -715,7 +717,7 @@ define([
                 return {name: sig.name, connectionId: connection ? connection.id : null, to, destSystemId, eolMarked: eol, destClass, destEffect,
                     type: [type, typeTo !== to ? typeTo : ''].filter(Boolean).join(' '), label, size,
                     mass: critical ? 'critical' : (reduced ? 'reduced' : 'stable'),
-                    used: RegionMap.getTimeUsed(age, left, lifetimeSec), timeEol: eol || (left > 0 && left < RegionMap.whEolTime),
+                    used: RegionMap.getTimeUsed(left, fullSec), timeEol: eol || (left > 0 && left < RegionMap.whEolTime),
                     critical, reduced, massKnown: !!connection, born: Math.floor(sig.created) || 0, closes: left > 0 ? Math.floor(now + left) : 0,
                     estimated: !knownLifetime && stage.left === null, stageType: stage.type,
                     state, text: parts.join(', ')};
@@ -742,7 +744,7 @@ define([
          * @returns {string}    '' if the age is unknown (no fill) or it is probably closed
          */
         static getTimeLevel(row){
-            if(row.state === 'gone' || (!row.used && !row.timeEol)){
+            if(row.state === 'gone' || (row.used === null && !row.timeEol)){
                 return '';
             }
             if(row.timeEol){
@@ -752,18 +754,27 @@ define([
         }
 
         /**
-         * share of the lifetime used: age / (age + time left) -> stays right when a stage (<1d, <4h) changes the time
-         * left. Without an age: by the lifetime
-         * @param age           s since found
+         * share of the lifetime used: the full bar is always the whole lifetime of the wormhole type
+         * -> a stage (<1d, <4h) only changes the time left: "<4h" on a 16h wormhole leaves at most a quarter
          * @param left          s left
-         * @param lifetimeSec   s lifetime (type or assumed)
+         * @param lifetimeSec   s lifetime (type or assumed), see getFullTime()
          * @returns {number}    0..1
          */
-        static getTimeUsed(age, left, lifetimeSec){
-            if(left <= 0){
-                return 1;
-            }
-            return Math.min(1, Math.max(0, age > 0 ? age / (age + left) : 1 - left / lifetimeSec));
+        static getTimeUsed(left, lifetimeSec){
+            return Math.min(1, Math.max(0, 1 - left / lifetimeSec));
+        }
+
+        /**
+         * time of a full time fill: the lifetime of the wormhole type
+         * -> a stage that replaces the lifetime (unknown, or set after it ran out) can give more time than it
+         *    ("<1d" on a K162, 16h assumed): then the stage's cap, so the fill still empties
+         * @param lifetimeSec       s lifetime (type or assumed)
+         * @param stage             getLifetimeStage()
+         * @param typeKnown         the type's lifetime applies (the stage only caps it)
+         * @returns {number}        s
+         */
+        static getFullTime(lifetimeSec, stage, typeKnown){
+            return typeKnown ? lifetimeSec : Math.max(lifetimeSec, stage.cap);
         }
 
         /**
@@ -773,13 +784,15 @@ define([
          * @param types         connection types
          * @param connection    map data connection (eolUpdated, decayUpdated: unix s)
          * @param now           unix s
-         * @returns {{type: string, left: number|null, since: number}}   type: most advanced stage set, left: s left by
-         *     the stages, since: unix s of the last stage set (0: none)
+         * @returns {{type: string, left: number|null, since: number, cap: number}}   type: most advanced stage set,
+         *     left: s left by the stages, since: unix s of the last stage set (0: none), cap: s cap of the stage that
+         *     gives the time left
          */
         static getLifetimeStage(types, connection, now){
             let type = '';
             let left = null;
             let since = 0;
+            let cap = 0;
             for(let [stageType, stage] of Object.entries(RegionMap.whStages)){
                 if(!types.includes(stageType)){
                     continue;
@@ -788,11 +801,14 @@ define([
                 let stageSince = connection[stage.updated];
                 if(stageSince){
                     let stageLeft = stage.time - (now - stageSince);
-                    left = left === null ? stageLeft : Math.min(left, stageLeft);
+                    if(left === null || stageLeft < left){
+                        left = stageLeft;
+                        cap = stage.time;
+                    }
                     since = Math.max(since, stageSince);
                 }
             }
-            return {type, left, since};
+            return {type, left, since, cap};
         }
 
         /**
@@ -816,6 +832,8 @@ define([
             if(stage.left !== null){
                 left = stage.left;      // lifetime unknown here (assumed): the stage replaces the guess
             }
+            let timeKnown = age > 0 || stage.left !== null;
+            let fullSec = stage.left !== null ? RegionMap.getFullTime(lifetimeSec, stage, false) : lifetimeSec;
             let sizeType = types.find(type => type.startsWith('wh_jump_mass_'));
             let state = connection.scope === 'wh' ? RegionMap.getConnectionState(connection) : 'normal';
             let parts = [connection.scope === 'wh' ? 'no signature linked' : connection.scope];
@@ -835,10 +853,10 @@ define([
                 label: (connection.scope === 'wh' ? '' : 'JB ') + RegionMap.getSystemLabel(other),
                 size: sizeType && Init.wormholeSizes[sizeType] ? Init.wormholeSizes[sizeType].label : '',
                 mass: critical ? 'critical' : (reduced ? 'reduced' : 'stable'),
-                used: age || stage.left !== null ? RegionMap.getTimeUsed(age, left, lifetimeSec) : 0,
-                timeEol: eol || ((age > 0 || stage.left !== null) && left < RegionMap.whEolTime),
+                used: timeKnown ? RegionMap.getTimeUsed(left, fullSec) : null,
+                timeEol: eol || (timeKnown && left < RegionMap.whEolTime),
                 critical, reduced, massKnown: connection.scope === 'wh' ? true : null, born: age ? Math.floor(connection.created) : 0,
-                closes: (age || stage.left !== null) && left > 0 ? Math.floor(now + left) : 0,
+                closes: timeKnown && left > 0 ? Math.floor(now + left) : 0,
                 estimated: stage.left === null, stageType: stage.type,
                 state, text: parts.join(', ')};
         }
@@ -988,7 +1006,7 @@ define([
 
                 // time left of the lifetime: pie emptying clockwise from the top (like the fills)
                 let r = 4.5;
-                let timeLeft = 1 - row.used;
+                let timeLeft = row.used === null ? 0 : 1 - row.used;     // unknown: empty
                 let pieEl = svgEl('g', {class: 'pf-region-map-whrow-time', transform: `translate(${pieX},0)`});
                 pieEl.append(svgEl('circle', {r}));
                 if(timeLeft >= 0.999){
@@ -1595,7 +1613,7 @@ define([
                     let timeLevel = row ? RegionMap.getTimeLevel(row) : '';
                     let fillEl = timeLevel ? svgEl('rect', {class: `pf-region-map-wh-tagfill pf-region-map-timefill-${timeLevel}`, rx: 3, ry: 3}) : null;
                     groupEl.pfFillEl = fillEl;
-                    groupEl.pfTimeLeft = row ? 1 - row.used : 0;
+                    groupEl.pfTimeLeft = row && row.used !== null ? 1 - row.used : 0;
                     if(connection.id === this._whCardConnectionId && row){
                         // end of the stub, scaled like the node (zoom)
                         let rm = this;
@@ -1621,14 +1639,16 @@ define([
                 }
             }
 
-            // region report (share button): systems of this region, interesting wormholes that are not dying
+            // region report (share button): systems of this region, interesting wormholes that are not closed or mass critical
+            // -> low time (EOL, <4h) ones too: the row shows the ⌛ stage and when it closes. Not when that time ran
+            //    out (EOL never gets "gone", zombie) or is unknown
             this._reportSystems = [...whRowsByNode]
                 .filter(([node]) => !node.border)
                 .map(([node, rows]) => ({
                     name: node.system.name,
                     lastScanned: Util.getObjVal(mapData.systems.get(node.system.id) || {}, 'lastScanned') || 0,
                     rows: rows
-                        .filter(row => row.state !== 'gone' && !row.timeEol && !row.critical)
+                        .filter(row => row.state !== 'gone' && !row.critical && !(row.timeEol && !row.closes))
                         .map(row => Object.assign({}, row, {tags: RegionMap.getInterest(row)}))
                         .filter(row => row.tags.length)
                 }))
@@ -2051,7 +2071,7 @@ define([
             let systems = this._reportSystems || [];
             let regionName = (this._regionData || {}).name || 'Region';
             if(!systems.length){
-                Util.showNotify({title: 'Nothing to share', text: `No drifter, frigate or Wolf-Rayet wormholes in ${regionName} (EOL and mass critical ones are left out)`, type: 'info'});
+                Util.showNotify({title: 'Nothing to share', text: `No drifter, frigate or Wolf-Rayet wormholes in ${regionName} (closed and mass critical ones are left out)`, type: 'info'});
                 return;
             }
             let text = RegionMap.getRegionReport(regionName, systems);
@@ -2352,7 +2372,7 @@ define([
                     let angle = used * 2 * Math.PI;
                     return `<g class="${cls.trim()}" transform="translate(${i * 13},0)"><g class="pf-region-map-whrow-time"><circle r="4.5"/>` +
                         `<path class="pf-region-map-whrow-used" d="M0,0 L${(4.5 * Math.sin(angle)).toFixed(2)},${(-4.5 * Math.cos(angle)).toFixed(2)} A4.5,4.5 0 ${used < 0.5 ? 1 : 0},1 0,-4.5 Z"/></g></g>`;
-                }).join('')}</svg>`, `time left of its lifetime, also the colored fill of tags and card rows (red: under ${RegionMap.whEolTime / 3600}h left or marked 4h/1h)`],
+                }).join('')}</svg>`, `time left of its lifetime (full: the whole lifetime of the wormhole type), also the colored fill of tags and card rows (red: under ${RegionMap.whEolTime / 3600}h left or marked 4h/1h)`],
                 ['', `<svg width="44" height="12" viewBox="0 -6 44 12">${['stable', 'reduced', 'critical'].map((mass, i) =>
                     `<g class="pf-region-map-whrow pf-region-map-mass-${mass}" transform="translate(${i * 16},-4)"><g class="pf-region-map-whrow-mass">` +
                     [0, 1, 2].map(bar => `<rect x="${bar * 4.5}" width="3" height="8" class="${bar < 3 - i ? 'pf-region-map-whrow-full' : ''}"/>`).join('') +
