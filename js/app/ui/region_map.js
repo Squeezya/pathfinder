@@ -1136,15 +1136,12 @@ define([
             let box = stubEl.pfLabelEl.getBBox();
             if(box && box.width){
                 let padX = RegionMap.stubTagPadX, padY = RegionMap.stubTagPadY;
-                stubEl.pfTagEl.setAttribute('x', box.x - padX);
-                stubEl.pfTagEl.setAttribute('y', box.y - padY);
-                stubEl.pfTagEl.setAttribute('width', box.width + 2 * padX);
-                stubEl.pfTagEl.setAttribute('height', box.height + 2 * padY);
-                if(stubEl.pfFillEl){
-                    stubEl.pfFillEl.setAttribute('x', box.x - padX);
-                    stubEl.pfFillEl.setAttribute('y', box.y - padY);
-                    stubEl.pfFillEl.setAttribute('width', Math.max(0, (box.width + 2 * padX) * stubEl.pfUsed));
-                    stubEl.pfFillEl.setAttribute('height', box.height + 2 * padY);
+                let rect = {x: box.x - padX, y: box.y - padY, width: box.width + 2 * padX, height: box.height + 2 * padY};
+                // time fill: same box, as wide as the share of the lifetime used
+                for(let [el, width] of [[stubEl.pfTagEl, rect.width], [stubEl.pfFillEl, rect.width * stubEl.pfUsed]]){
+                    if(el){
+                        Object.entries(Object.assign({}, rect, {width: Math.max(0, width)})).forEach(([key, value]) => el.setAttribute(key, value));
+                    }
                 }
                 stubEl.pfTagFitted = true;
             }
