@@ -1514,14 +1514,16 @@ define([
                 }
             }
 
-            // region report (share button): systems of this region, interesting wormholes that are not dying
+            // region report (share button): systems of this region, interesting wormholes that are not closed or mass critical
+            // -> low time (EOL, <4h) ones too: the row shows the ⌛ stage and when it closes. Not when that time ran
+            //    out (EOL never gets "gone", zombie) or is unknown
             this._reportSystems = [...whRowsByNode]
                 .filter(([node]) => !node.border)
                 .map(([node, rows]) => ({
                     name: node.system.name,
                     lastScanned: Util.getObjVal(mapData.systems.get(node.system.id) || {}, 'lastScanned') || 0,
                     rows: rows
-                        .filter(row => row.state !== 'gone' && !row.timeEol && !row.critical)
+                        .filter(row => row.state !== 'gone' && !row.critical && !(row.timeEol && !row.closes))
                         .map(row => Object.assign({}, row, {tags: RegionMap.getInterest(row)}))
                         .filter(row => row.tags.length)
                 }))
@@ -1911,7 +1913,7 @@ define([
             let systems = this._reportSystems || [];
             let regionName = (this._regionData || {}).name || 'Region';
             if(!systems.length){
-                Util.showNotify({title: 'Nothing to share', text: `No drifter, frigate or Wolf-Rayet wormholes in ${regionName} (EOL and mass critical ones are left out)`, type: 'info'});
+                Util.showNotify({title: 'Nothing to share', text: `No drifter, frigate or Wolf-Rayet wormholes in ${regionName} (closed and mass critical ones are left out)`, type: 'info'});
                 return;
             }
             let text = RegionMap.getRegionReport(regionName, systems);
