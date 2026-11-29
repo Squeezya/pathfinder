@@ -328,7 +328,7 @@ $wh-gone:   #7a7a7a;
     }
 
 
-    // scan age: lighter <2h, slightly dimmed <24h, dark if older, muted if never (opaque: links stay hidden behind it)
+    // scan age: lighter <4h, slightly dimmed <12h, dark <24h, muted if older or never (opaque: links stay hidden behind it)
     &.pf-region-map-scan-fresh .pf-region-map-dot {
       filter: brightness(1.45) saturate(1.35);
     }
