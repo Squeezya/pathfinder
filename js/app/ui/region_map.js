@@ -1611,10 +1611,8 @@ define([
                 }
             });
             this._svgEl.addEventListener('contextmenu', e => {
-                // card: no menu (no browser menu either)
-                if(e.target.closest('.pf-region-map-whcard')){
-                    e.preventDefault();
-                    e.stopPropagation();
+                // wormhole name (and signature ID) on the card: no menu
+                if(e.target.closest('.pf-region-map-whrow-label, .pf-region-map-whrow-sig')){
                     return;
                 }
                 let whEl = e.target.closest('[data-connection-id]');
