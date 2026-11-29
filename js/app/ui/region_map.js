@@ -1766,8 +1766,8 @@ define([
          * @returns {string}
          */
         static getWormholeReportLine(row){
-            // mass: only known from a linked wormhole connection (signature alone: unknown, jump bridge: none)
-            let mass = row.massKnown === null ? '' : (row.massKnown ? RegionMap.reportMassIcons[row.mass] : '⚪ mass ?');
+            // mass: not marked reduced/critical -> stable (>50%), same as the card. Jump bridge: no mass
+            let mass = row.massKnown === null ? '' : RegionMap.reportMassIcons[row.mass];
             let parts = [row.size, mass, row.eolMarked ? '⌛ EOL' : ''];
             if(row.born){
                 parts.push(`found <t:${row.born}:R>`);
