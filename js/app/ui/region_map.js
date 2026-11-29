@@ -675,6 +675,8 @@ define([
                     type: [type, typeTo !== to ? typeTo : ''].filter(Boolean).join(' '), label, size,
                     mass: critical ? 'critical' : (reduced ? 'reduced' : 'stable'),
                     used: Math.min(1, Math.max(0, 1 - left / lifetimeSec)), timeEol: eol || (left > 0 && left < RegionMap.whEolTime),
+                    critical, reduced, born: Math.floor(sig.created) || 0, closes: left > 0 ? Math.floor(now + left) : 0,
+                    estimated: !knownLifetime && !(eol && connection.eolUpdated),
                     state, text: parts.join(', ')};
             });
         }
@@ -732,6 +734,8 @@ define([
                 size: sizeType && Init.wormholeSizes[sizeType] ? Init.wormholeSizes[sizeType].label : '',
                 mass: critical ? 'critical' : (reduced ? 'reduced' : 'stable'),
                 used: age ? Math.min(1, Math.max(0, 1 - left / lifetimeSec)) : 0, timeEol: eol || (age > 0 && left < RegionMap.whEolTime),
+                critical, reduced, born: age ? Math.floor(connection.created) : 0, closes: age && left > 0 ? Math.floor(now + left) : 0,
+                estimated: !(eol && eolUpdated),
                 state, text: parts.join(', ')};
         }
 
@@ -1666,18 +1670,28 @@ define([
 
         /**
          * Discord markdown of a system's wormholes, e.g.
-         *   **G-5EN2** wormholes, <t:1795923127:R>
-         *   - `JRW-923` → **C3 J130709** (T458 C3) · L · 2h old, 14h left, marked EOL
-         * -> <t:unix:R>: Discord shows it as a relative time ("5 minutes ago") in every reader's time zone
+         *   **G-5EN2** wormholes
+         *   - `JRW-923` → **C3 J130709** (T458 C3) · L · found <t:1795915927:R> · closes <t:1795973527:R> · EOL
+         * -> <t:unix:R>: Discord shows a live relative time ("2 hours ago", "in 14 hours") in every reader's time zone,
+         *    so the report stays right without anyone doing the math
          * @param systemName
          * @param rows      getWormholes() rows
          * @returns {string}
          */
         static getWormholeReport(systemName, rows){
-            let lines = [`**${systemName}** wormholes, <t:${Math.floor(Date.now() / 1000)}:R>`];
+            let lines = [`**${systemName}** wormholes`];
             for(let row of rows){
-                // "~14h left" already says it is an estimate
-                let parts = [row.size, (row.text || '').replace(/ \(lifetime unknown[^)]*\)/, '')].filter(Boolean);
+                let parts = [row.size];
+                if(row.born){
+                    parts.push(`found <t:${row.born}:R>`);
+                }
+                if(row.closes){
+                    parts.push(`closes <t:${row.closes}:R>${row.estimated ? ' (est.)' : ''}`);
+                }else if(row.born){
+                    parts.push('probably closed');
+                }
+                parts.push(row.eolMarked ? 'EOL' : '', row.critical ? 'mass critical' : (row.reduced ? 'mass reduced' : ''));
+                parts = parts.filter(Boolean);
                 lines.push(`- ${row.name ? `\`${row.name.toUpperCase()}\` → ` : ''}**${row.label}**` +
                     `${row.type ? ` (${row.type})` : ''}${parts.length ? ' · ' + parts.join(' · ') : ''}`);
             }
