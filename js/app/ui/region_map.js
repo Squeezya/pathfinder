@@ -44,8 +44,7 @@ define([
             this._regionData = null;
             this._layout = null;
             this._pendingTypes = new Map();     // connectionId => {types, time}: set from the card, not yet in the map data
-            this._systemWormholes = null;       // wormholes of the selected system, see setSystemWormholes()
-            this._systemWormholesListeners = new Set();
+            this._systemWormholes = undefined;  // wormholes of the selected system, see setSystemWormholes()
             RegionMap.instances.set(parseInt(this._mapId), this);
 
             this._wrapperEl = Object.assign(document.createElement('div'), {className: 'pf-region-map'});
@@ -260,7 +259,6 @@ define([
         destroy(){
             this._destroyed = true;
             this.setSystemWormholes(null);
-            this._systemWormholesListeners.clear();
             if(RegionMap.instances.get(parseInt(this._mapId)) === this){
                 RegionMap.instances.delete(parseInt(this._mapId));
             }
@@ -2194,26 +2192,46 @@ define([
         }
 
         /**
-         * wormholes of the selected system changed -> listeners (Wormholes module)
+         * wormholes of the selected system changed -> listeners of this map (Wormholes module)
+         * -> listeners are per map, not per instance: they keep working when the region view is rebuilt
          * @param systemWormholes   {systemId, name, rows, pilots, lastScanned, jove}, null: none selected or not in
-         *                          this region
+         *                          this region, undefined: not drawn yet (region data loading)
          */
         setSystemWormholes(systemWormholes){
             this._systemWormholes = systemWormholes;
-            for(let listener of this._systemWormholesListeners){
-                listener(systemWormholes);
+            for(let listener of RegionMap.getSystemWormholesListeners(this._mapId)){
+                try{
+                    listener(systemWormholes);
+                }catch(e){
+                    console.error(e);
+                }
             }
         }
 
         /**
-         * listen to the wormholes of the selected system (called right away with the current ones)
-         * @param listener  function(systemWormholes)
+         * listen to the wormholes of the selected system of a map (called right away with the current ones)
+         * @param mapId
+         * @param listener  function(systemWormholes), see setSystemWormholes()
          * @returns {function}  removes the listener
          */
-        onSystemWormholes(listener){
-            this._systemWormholesListeners.add(listener);
-            listener(this._systemWormholes);
-            return () => this._systemWormholesListeners.delete(listener);
+        static onSystemWormholes(mapId, listener){
+            let listeners = RegionMap.getSystemWormholesListeners(mapId);
+            listeners.add(listener);
+            let instance = RegionMap.getInstance(mapId);
+            listener(instance ? instance._systemWormholes : null);
+            return () => listeners.delete(listener);
+        }
+
+        /**
+         * @param mapId
+         * @returns {Set<function>}
+         */
+        static getSystemWormholesListeners(mapId){
+            mapId = parseInt(mapId);
+            if(!RegionMap.systemWormholesListeners.has(mapId)){
+                RegionMap.systemWormholesListeners.set(mapId, new Set());
+            }
+            return RegionMap.systemWormholesListeners.get(mapId);
         }
 
         /**
@@ -2305,7 +2323,7 @@ define([
                     'leaving the region: the tag (⇄ where it leads · size) is a wormhole, plain names are systems. Click it (or a line) for its card, right click for its menu'],
                 ['', `<span class="pf-region-map-legend-size">${Object.values(RegionMap.interestIcons).join(' ')}</span>`,
                     'wanted wormholes (tags, lines and cards): 🛸 drifter space, 🔹 frigates only (S holes and C13), ✨ Wolf-Rayet. The share button lists them'],
-                ['', `<svg width="230" height="34" viewBox="0 0 230 34">${RegionMap.newWormholeCard([
+                ['', `<svg width="230" height="36" viewBox="0 0 230 36">${RegionMap.newWormholeCard([
                     {label: 'C5 J115522', size: 'L', used: 0.1, mass: 'stable', state: 'new', text: '', to: '', name: 'abc-123', type: '', connectionId: 1}
                 ], 'G-5EN2 ⇄ C5 J115522').outerHTML}</svg>`, 'card of a clicked wormhole (the selected system\'s wormholes are in the Wormholes module below the map): ' +
                     'signature ID on this side, size, time left, lifetime and mass. Click S/M/L/XL, 1d/4h/1h or a mass bar to set it', true],
@@ -2422,6 +2440,7 @@ define([
     // card button, hover and report text
     RegionMap.instances = new Map();                                // mapId => RegionMap (Wormholes module, see getInstance())
     RegionMap.getInstance = mapId => RegionMap.instances.get(parseInt(mapId)) || null;
+    RegionMap.systemWormholesListeners = new Map();                 // mapId => Set of listeners, see onSystemWormholes()
     RegionMap.whSizes = [['S', 'wh_jump_mass_s'], ['M', 'wh_jump_mass_m'], ['L', 'wh_jump_mass_l'], ['XL', 'wh_jump_mass_xl']];
     RegionMap.whMasses = [['stable', 'wh_fresh'], ['reduced', 'wh_reduced'], ['critical', 'wh_critical']];  // mass status buttons
     RegionMap.whStages = {
