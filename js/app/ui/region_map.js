@@ -795,7 +795,7 @@ define([
                 let titleEl = svgEl('title');
                 titleEl.textContent = `${row.name ? row.name.toUpperCase() + ' → ' : ''}${row.to}${row.type ? ` (${row.type})` : ''}` +
                     `${row.size ? `, size ${row.size}` : ''}: ${row.text}` +
-                    (editable ? '\nSize, EOL and mass bars: click to set. Right click: wormhole menu' :
+                    (editable ? '\nSize, EOL and mass bars: click to set' :
                         '\nno connection yet: set "Leads to" in the signature first');
                 let labelEl = svgEl('text', {class: 'pf-region-map-whrow-label', x: pad + sigW, y: 3.2});
                 labelEl.textContent = row.label;
@@ -1200,6 +1200,7 @@ define([
             let whStateByConnection = new Map();
             let whRowsByNode = new Map();       // node => card rows (wormhole signatures)
             let whSizeByConnection = new Map(); // connectionId => size of the linked signature's wormhole type
+            let whGoneByConnection = new Map(); // connectionId => all linked signatures probably closed
 
             // nodes --------------------------------------------------------------------------------------------------
             for(let [systemId, node] of nodes){
@@ -1224,17 +1225,21 @@ define([
                 }
                 for(let wh of wormholes){
                     if(wh.connectionId){
+                        // closed only if every linked signature says so (one side may be fresher)
+                        whGoneByConnection.set(wh.connectionId, wh.state === 'gone' && whGoneByConnection.get(wh.connectionId) !== false);
                         whStateByConnection.set(wh.connectionId, wh.state);
                         if(wh.size){
                             whSizeByConnection.set(wh.connectionId, wh.size);
                         }
                     }
                 }
-                let whState = wormholes.length ? RegionMap.whStateOrder.find(state => wormholes.some(wh => wh.state === state)) : '';
+                // probably closed wormholes (older than their lifetime): not on the map (icon, glow, lines), card only
+                let shown = wormholes.filter(wh => wh.state !== 'gone');
+                let whState = shown.length ? RegionMap.whStateOrder.find(state => shown.some(wh => wh.state === state)) : '';
                 for(let state of RegionMap.whStateOrder){
                     el.classList.toggle(`pf-region-map-wh-${state}`, whState === state);
                 }
-                el.classList.toggle('pf-region-map-node-wh', wormholes.length > 0);
+                el.classList.toggle('pf-region-map-node-wh', shown.length > 0);
                 let jove = !!Util.getObjVal(mapData.systems.get(systemId) || {}, 'jove');
                 el.classList.toggle('pf-region-map-node-jove', jove);
                 if(node.titleEl){
@@ -1281,7 +1286,6 @@ define([
                 if(!a && !b){
                     continue;
                 }
-                whCount++;
                 let cls = RegionMap.getConnectionClass(connection, whStateByConnection.get(connection.id));
 
                 // card rows (selected system): connections without a linked signature on that side
@@ -1294,6 +1298,12 @@ define([
                         }
                     }
                 }
+
+                // probably closed: card row only, no line
+                if(whGoneByConnection.get(connection.id)){
+                    continue;
+                }
+                whCount++;
 
                 if(a && b){
                     // both ends on this region map -> curved line
@@ -1611,6 +1621,10 @@ define([
                 }
             });
             this._svgEl.addEventListener('contextmenu', e => {
+                // wormhole name (and signature ID) on the card: no menu
+                if(e.target.closest('.pf-region-map-whrow-label, .pf-region-map-whrow-sig')){
+                    return;
+                }
                 let whEl = e.target.closest('[data-connection-id]');
                 if(whEl){
                     e.preventDefault();
@@ -1821,7 +1835,7 @@ define([
                     ['normal', 'wormhole'],
                     ['reduced', 'mass reduced'],
                     ['eol', `end of life: under ${RegionMap.whEolTime / 3600}h left, marked EOL, or mass critical`],
-                    ['gone', 'probably closed (older than its lifetime)']
+                    ['gone', 'probably closed (older than its lifetime): only on the card, not on the map']
                 ].map(([state, text]) => ['',
                     svgIcon(line(`pf-region-map-wh pf-region-map-wh-wh pf-region-map-whstate-${state}`, 'path')), `${text} (label, card row and line color)`]),
                 ['', svgIcon(line('pf-region-map-wh pf-region-map-wh-wh pf-region-map-whstate-eol pf-region-map-wh-eol', 'path')), 'dashed: marked EOL on the connection'],
