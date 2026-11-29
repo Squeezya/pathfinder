@@ -826,6 +826,22 @@ define([
         }
 
         /**
+         * width of a card text in px, measured with the region map's font (canvas, works before the card is in the DOM)
+         * -> +1px: canvas and svg text rendering differ a little
+         * @param text
+         * @param size  font size px
+         * @returns {number}
+         */
+        static getTextWidth(text, size){
+            let ctx = RegionMap._measureCtx || (RegionMap._measureCtx = document.createElement('canvas').getContext('2d'));
+            // font of the svg texts ("Oxygen Bold"), not of the svg itself
+            let textEl = document.querySelector('.pf-region-map-svg text');
+            let family = textEl ? getComputedStyle(textEl).fontFamily : '';
+            ctx.font = `${size}px ${family || '"Oxygen Bold", sans-serif'}`;
+            return Math.ceil(ctx.measureText(text).width) + 1;
+        }
+
+        /**
          * wormhole card of the selected system: a row per wormhole -> destination, size, time used, lifetime stage, mass
          * -> size (S/M/L/XL), stage (1d/4h/1h) and mass bars are buttons (data-wh-action) if the row has a connection
          * -> drawn at 0,0 in base px, placed by placeWormholeCards()
@@ -837,24 +853,26 @@ define([
         static newWormholeCard(rows, title = '', copy = false, pilots = []){
             let pad = 5, rowH = 15, headH = title ? 13 : 0;
             // signature ID column (this side of the wormhole), if any row has one
-            let sigW = rows.some(row => row.name) ? Math.max(...rows.map(row => (row.name || '?').length)) * RegionMap.cardCharWidth + 6 : 0;
-            let textW = rows.length ? Math.max(...rows.map(row => row.label.length)) * RegionMap.cardCharWidth : 0;
+            let textWidth = (texts, size = 9) => texts.length ? Math.max(...texts.map(text => RegionMap.getTextWidth(text, size))) : 0;
+            let sigW = rows.some(row => row.name) ? textWidth(rows.map(row => (row.name || '?').toUpperCase())) + 6 : 0;
+            let textW = textWidth(rows.map(row => row.label));
             let x0 = pad + sigW + textW + 8;
             let sizes = [['S', 'wh_jump_mass_s', 10], ['M', 'wh_jump_mass_m', 10], ['L', 'wh_jump_mass_l', 10], ['XL', 'wh_jump_mass_xl', 14]];
             let stages = Object.entries(RegionMap.whStages).filter(([, stage]) => stage.button);
             let stageW = 12;
             let pieX = x0 + 54, eolX = pieX + 8, massX = eolX + stages.length * (stageW + 1) + 4;
             let copyW = copy ? 26 : 0;
-            let smallW = RegionMap.cardSmallCharWidth;     // title, pilots, "no wormholes": 8px font
-            let w = Math.max(massX + 17 + pad, pad * 2 + title.length * smallW + (copy ? copyW + 6 : 0));
+            // title, pilots, "no wormholes": 8px font
+            let titleW = textWidth([title, 'no wormholes'], 8);
+            let w = Math.max(massX + 17 + pad, pad * 2 + titleW + (copy ? copyW + 6 : 0));
             if(!rows.length){
-                w = pad * 2 + Math.max(title.length, 12) * smallW;     // no buttons: as wide as the title
+                w = pad * 2 + titleW;     // no buttons: as wide as the title
             }
             // pilots in the system: "name  ship" lines below the wormholes
             let pilotH = 11;
-            let pilotNameW = pilots.length ? Math.max(...pilots.map(pilot => pilot.name.length)) * smallW + 8 : 0;
+            let pilotNameW = pilots.length ? textWidth(pilots.map(pilot => pilot.name), 8) + 8 : 0;
             if(pilots.length){
-                w = Math.max(w, pad * 2 + pilotNameW + Math.max(...pilots.map(pilot => pilot.ship.length)) * smallW);
+                w = Math.max(w, pad * 2 + pilotNameW + textWidth(pilots.map(pilot => pilot.ship), 8));
             }
             let rowsH = Math.max(1, rows.length) * rowH;
             let h = headH + rowsH + pad * 2 - 2 + (pilots.length ? 6 + pilots.length * pilotH : 0);
@@ -2120,8 +2138,6 @@ define([
     RegionMap.whGlyphPath = 'M-0.8,0 A0.8,0.8 0 0,1 0.8,0 A1.6,1.6 0 0,1 -2.4,0 A2.4,2.4 0 0,1 2.4,0 A3.2,3.2 0 0,1 -4,0';
     RegionMap.cardScreenScale = 1.6;                                // wormhole card: screen px per base px (same size at any zoom)
     RegionMap.pendingTypesTime = 15000;                             // ms: card edits shown before the map data has them
-    RegionMap.cardSmallCharWidth = 4.1;                             // wormhole cards: estimated char width of the 8px texts
-    RegionMap.cardCharWidth = 5.4;                                  // wormhole cards: estimated label char width (9px font)
     RegionMap.dotSpacingRatio = 0.2;                                // dot radius / px between neighbouring systems
     RegionMap.dotRadiusMin = 4;                                     // px, zoomed out
     RegionMap.dotRadiusMax = 22;                                    // px, zoomed in
