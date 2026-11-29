@@ -1153,7 +1153,7 @@ define([
             let cardScale = (this._unitsPerPx || 1) * RegionMap.cardScreenScale;
             let nodes = [...this._layout.nodes.values()];
             let dotHalf = (RegionMap.dotRadius + 3) * nodeScale;
-            let r = RegionMap.dotRadius * nodeScale;
+            let dotR = RegionMap.dotRadius * nodeScale;
             let gap = 10 * cardScale;
             let dots = nodes.map(node => ({x1: node.x - dotHalf, y1: node.y - dotHalf, x2: node.x + dotHalf, y2: node.y + dotHalf, weight: 1}));
             for(let rect of this.getStubLabelRects()){
@@ -1170,6 +1170,7 @@ define([
             this._leaderLayerEl.replaceChildren();
             for(let cardEl of cards){
                 let node = cardEl.pfNode;
+                let r = cardEl.pfRadius ?? dotR;
                 let w = cardEl.pfW * cardScale, h = cardEl.pfH * cardScale;
                 let reach = Math.max(w, h) + r + gap;
                 let near = dots.filter(dot => dot.x2 > node.x - reach * 2 && dot.x1 < node.x + reach * 2 &&
@@ -1434,6 +1435,10 @@ define([
             if(this._cardHiddenSystemId !== mapData.activeSystemId){
                 this._cardHiddenSystemId = 0;
             }
+            // wormhole card: closed when another system gets selected (main map, modules, ...)
+            if(this._whCardSystemId !== mapData.activeSystemId){
+                this._whCardConnectionId = 0;
+            }
             let activeNode = nodes.get(mapData.activeSystemId);
             let cardNode = activeNode && activeNode.system.id !== this._cardHiddenSystemId ? activeNode : null;
 
@@ -1483,8 +1488,11 @@ define([
                     let bend = 0.2;
                     let cx = mx - dy * bend, cy = my + dx * bend;
                     let groupEl = svgEl('g', {class: 'pf-region-map-wh-link', 'data-connection-id': connection.id});
+                    if(connection.scope === 'wh'){
+                        groupEl.dataset.whCard = '1';       // click: card (jump bridges: menu)
+                    }
                     let titleEl = svgEl('title');
-                    titleEl.textContent = `${a.system.name} ⇄ ${b.system.name}\nclick: wormhole card, right click: menu`;
+                    titleEl.textContent = `${a.system.name} ⇄ ${b.system.name}\n${connection.scope === 'wh' ? 'click: wormhole card, right click: menu' : 'click: menu'}`;
                     let mid = {x: (a.x + 2 * cx + b.x) / 4, y: (a.y + 2 * cy + b.y) / 4};     // middle of the curve
                     let lineRows = [...(whRowsByNode.get(a) || []), ...(whRowsByNode.get(b) || [])]
                         .filter(row => row.connectionId === connection.id);
@@ -1523,9 +1531,12 @@ define([
 
                     let groupEl = svgEl('g', {class: cls + ' pf-region-map-wh-stub', transform: this.getNodeTransform(node), 'data-connection-id': connection.id});
                     groupEl.pfNode = node;
+                    if(connection.scope === 'wh'){
+                        groupEl.dataset.whCard = '1';       // click: card (jump bridges: menu)
+                    }
                     let titleEl = svgEl('title');
                     titleEl.textContent = `${node.system.name} ⇄ ${other.name}${other.alias && other.alias !== other.name ? ` (${other.alias})` : ''}` +
-                        '\nclick: wormhole card, right click: menu';
+                        `\n${connection.scope === 'wh' ? 'click: wormhole card, right click: menu' : 'click: menu'}`;
                     // label outside the stub end, anchored away from the system
                     let textEl = svgEl('text', {
                         x: x2 + cos * (RegionMap.stubTagGap + RegionMap.stubTagPadX * Math.abs(cos)),
@@ -1537,7 +1548,8 @@ define([
                     groupEl.pfLabelEl = textEl;
                     groupEl.pfTagEl = tagEl;
                     // time left of the lifetime: fill from the left, shrinking, colored by the time left (see getTimeLevel())
-                    let row = (whRowsByNode.get(node) || []).find(row => row.connectionId === connection.id);
+                    let stubRows = (whRowsByNode.get(node) || []).filter(row => row.connectionId === connection.id);
+                    let row = stubRows.find(row => row.name) || stubRows[0];
                     let timeLevel = row ? RegionMap.getTimeLevel(row) : '';
                     let fillEl = timeLevel ? svgEl('rect', {class: `pf-region-map-wh-tagfill pf-region-map-timefill-${timeLevel}`, rx: 3, ry: 3}) : null;
                     groupEl.pfFillEl = fillEl;
@@ -1547,8 +1559,8 @@ define([
                         let rm = this;
                         whCard = {row, title: `${node.system.name} ⇄ ${row.label}`,
                             anchor: {
-                                get x(){ return node.x + x2 * rm.getNodeScale(); },
-                                get y(){ return node.y + y2 * rm.getNodeScale(); }
+                                get x(){ return node.x + x2 * rm.getCurrentNodeScale(); },
+                                get y(){ return node.y + y2 * rm.getCurrentNodeScale(); }
                             }};
                     }
                     textEl.textContent = `⇄ ${label}`;
@@ -1607,6 +1619,7 @@ define([
                 let cardEl = RegionMap.newWormholeCard([whCard.row], whCard.title);
                 cardEl.classList.add('pf-region-map-whcard-single');
                 cardEl.pfNode = whCard.anchor;
+                cardEl.pfRadius = 0;            // anchor without a dot: stub end or middle of a line
                 this._cardLayerEl.append(cardEl);
             }
 
@@ -1650,14 +1663,14 @@ define([
          * @returns {string}
          */
         getNodeTransform(node){
-            return `translate(${node.x},${node.y}) scale(${this.getNodeScale()})`;
+            return `translate(${node.x},${node.y}) scale(${this.getCurrentNodeScale()})`;
         }
 
         /**
-         * svg units per base px of dots, stubs and icons (see getNodeTransform())
+         * current svg units per base px of dots, stubs and icons (see getNodeTransform(), set by applyScale())
          * @returns {number}
          */
-        getNodeScale(){
+        getCurrentNodeScale(){
             return this._nodeScale || this._unitsPerPx || 1;
         }
 
@@ -1913,7 +1926,13 @@ define([
                 if(whEl && !this._lastDragMoved && !targetEl.closest('.pf-region-map-node, .pf-region-map-whcard')){
                     e.stopPropagation();
                     let connectionId = parseInt(whEl.dataset.connectionId);
+                    if(!whEl.dataset.whCard){
+                        // jump bridge: no card rows -> menu
+                        this.openConnectionMenu(connectionId, e);
+                        return;
+                    }
                     this._whCardConnectionId = this._whCardConnectionId === connectionId ? 0 : connectionId;
+                    this._whCardSystemId = this.getActiveSystemId();
                     this.drawOverlays();
                 }
             });
@@ -2143,13 +2162,17 @@ define([
          * -> a click on the selected system shows it again
          */
         hideCard(){
-            let activeSystemId = this.getActiveSystemId();
-            if(!this._whCardConnectionId && (!activeSystemId || this._cardHiddenSystemId === activeSystemId)){
+            // card of a clicked wormhole: closed first, the system card on the next click
+            if(this._whCardConnectionId){
+                this._whCardConnectionId = 0;
+                this.drawOverlays();
                 return;
             }
-            this._whCardConnectionId = 0;           // card of a clicked wormhole
-            this._cardHiddenSystemId = activeSystemId || this._cardHiddenSystemId;
-            this.drawOverlays();
+            let activeSystemId = this.getActiveSystemId();
+            if(activeSystemId && this._cardHiddenSystemId !== activeSystemId){
+                this._cardHiddenSystemId = activeSystemId;
+                this.drawOverlays();
+            }
         }
 
         /**
