@@ -1,4 +1,28 @@
+@use "sass:color";
+@use "sass:math";
 @use "../colors";
+
+// CSS filter functions (brightness, saturate, contrast) applied to a color, same math as the browser
+@function filter-color($color, $steps){
+  $r: math.div(color.channel($color, "red", $space: rgb), 255);
+  $g: math.div(color.channel($color, "green", $space: rgb), 255);
+  $b: math.div(color.channel($color, "blue", $space: rgb), 255);
+  @each $name, $v in $steps {
+    @if $name == brightness {
+      $r: $r * $v; $g: $g * $v; $b: $b * $v;
+    } @else if $name == contrast {
+      $r: ($r - 0.5) * $v + 0.5; $g: ($g - 0.5) * $v + 0.5; $b: ($b - 0.5) * $v + 0.5;
+    } @else if $name == saturate {
+      $nr: (0.213 + 0.787 * $v) * $r + (0.715 - 0.715 * $v) * $g + (0.072 - 0.072 * $v) * $b;
+      $ng: (0.213 - 0.213 * $v) * $r + (0.715 + 0.285 * $v) * $g + (0.072 - 0.072 * $v) * $b;
+      $nb: (0.213 - 0.213 * $v) * $r + (0.715 - 0.715 * $v) * $g + (0.072 + 0.928 * $v) * $b;
+      $r: $nr; $g: $ng; $b: $nb;
+    }
+    $r: math.clamp(0, $r, 1); $g: math.clamp(0, $g, 1); $b: math.clamp(0, $b, 1);
+  }
+  @return rgb(math.round($r * 255), math.round($g * 255), math.round($b * 255));
+}
+
 
 // region map (map with a regionId) -> js/app/ui/region_map.js
 // the region view covers the standard map in the map area. Map overlays (z-index 10000) stay on top of it
@@ -195,6 +219,13 @@ $wh-gone:   #7a7a7a;
     10: #2c75e1, 9: #399aeb, 8: #4ecef8, 7: #60dba3, 6: #71e654, 5: #f4fe83,
     4: #dc6d07, 3: #ce440f, 2: #bb1116, 1: #731f1f, 0: #8d3164
   );
+  $scan-filters: (
+    fresh: (brightness: 1.45, saturate: 1.35),
+    aging: (brightness: 0.9, saturate: 0.85),
+    old: (brightness: 0.58, saturate: 0.9),
+    never: (brightness: 0.62, saturate: 0.4, contrast: 0.8)
+  );
+
   @each $level, $color in $sec-colors {
     .pf-region-map-sec-#{$level} {
       color: $color;
@@ -352,20 +383,13 @@ $wh-gone:   #7a7a7a;
 
 
     // scan age: lighter <4h, slightly dimmed <12h, dark <24h, muted if older or never (opaque: links stay hidden behind it)
-    &.pf-region-map-scan-fresh .pf-region-map-dot {
-      filter: brightness(1.45) saturate(1.35);
-    }
-
-    &.pf-region-map-scan-aging .pf-region-map-dot {
-      filter: brightness(0.9) saturate(0.85);
-    }
-
-    &.pf-region-map-scan-old .pf-region-map-dot {
-      filter: brightness(0.58) saturate(0.9);
-    }
-
-    &.pf-region-map-scan-never .pf-region-map-dot {
-      filter: brightness(0.62) saturate(0.4) contrast(0.8);
+    // -> colors precomputed per security band: mobile Safari ignores CSS filter() on SVG shapes (all dots looked alike)
+    @each $level, $color in $sec-colors {
+      @each $scan, $steps in $scan-filters {
+        &.pf-region-map-sec-#{$level}.pf-region-map-scan-#{$scan} .pf-region-map-dot {
+          fill: filter-color($color, $steps);
+        }
+      }
     }
 
     // Jove Observatory beacon (top left of the dot)
