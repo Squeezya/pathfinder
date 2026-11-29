@@ -516,7 +516,7 @@ $wh-gone:   #7a7a7a;
       fill: colors.$gray-light;
     }
 
-    // size and EOL buttons
+    // size and lifetime stage buttons
     .pf-region-map-whseg {
       rect {
         fill: transparent;
@@ -540,7 +540,14 @@ $wh-gone:   #7a7a7a;
         }
       }
 
-      &.pf-region-map-wheol.pf-region-map-whseg-on rect {
+      // lifetime stage: under 1 day (amber), 4h and 1h (EOL red)
+      &.pf-region-map-whstage-1d.pf-region-map-whseg-on rect {
+        fill: $wh-reduced;
+        stroke: $wh-reduced;
+      }
+
+      &.pf-region-map-whstage-4h.pf-region-map-whseg-on rect,
+      &.pf-region-map-whstage-1h.pf-region-map-whseg-on rect {
         fill: $wh-eol;
         stroke: $wh-eol;
       }
