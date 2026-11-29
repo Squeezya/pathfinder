@@ -1164,7 +1164,8 @@ define([
                 let box = stubEl.pfTagEl ? (this.fitStubTag(stubEl), stubEl.pfTagEl.getBBox()) : null;
                 if(box && box.width && stubEl.pfNode){
                     let n = stubEl.pfNode;
-                    rects.push({x1: n.x + box.x * scale, y1: n.y + box.y * scale, x2: n.x + (box.x + box.width) * scale, y2: n.y + (box.y + box.height) * scale});
+                    rects.push({x1: n.x + box.x * scale, y1: n.y + box.y * scale, x2: n.x + (box.x + box.width) * scale, y2: n.y + (box.y + box.height) * scale,
+                        connectionId: parseInt(stubEl.dataset.connectionId)});
                 }
             }
             return rects;
@@ -1185,7 +1186,7 @@ define([
             let dotHalf = (RegionMap.dotRadius + 3) * nodeScale;
             let dotR = RegionMap.dotRadius * nodeScale;
             let gap = 10 * cardScale;
-            let dots = nodes.map(node => ({x1: node.x - dotHalf, y1: node.y - dotHalf, x2: node.x + dotHalf, y2: node.y + dotHalf, weight: 1}));
+            let dots = nodes.map(node => ({x1: node.x - dotHalf, y1: node.y - dotHalf, x2: node.x + dotHalf, y2: node.y + dotHalf, weight: 1, node}));
             for(let rect of this.getStubLabelRects()){
                 dots.push(Object.assign({weight: 0.5}, rect));
             }
@@ -1215,7 +1216,10 @@ define([
                     let cost = 0;
                     for(let dot of near){
                         if(overlap(rect, dot) > 0){
-                            cost += dot.weight;
+                            // wormhole card: not over its own tag (a click on the tag closes the card) or its systems
+                            let own = cardEl.pfConnectionId && (dot.connectionId === cardEl.pfConnectionId ||
+                                (cardEl.pfOwnNodes || []).includes(dot.node));
+                            cost += own ? 10 : dot.weight;
                         }
                     }
                     for(let other of placed){
@@ -1527,7 +1531,7 @@ define([
                     let lineRows = [...(whRowsByNode.get(a) || []), ...(whRowsByNode.get(b) || [])]
                         .filter(row => row.connectionId === connection.id);
                     if(connection.id === this._whCardConnectionId && lineRows.length){
-                        whCard = {row: lineRows.find(row => row.name) || lineRows[0], title: `${a.system.name} ⇄ ${b.system.name}`, anchor: mid};
+                        whCard = {row: lineRows.find(row => row.name) || lineRows[0], title: `${a.system.name} ⇄ ${b.system.name}`, anchor: mid, nodes: [a, b]};
                     }
                     let d = `M${a.x},${a.y} Q${cx},${cy} ${b.x},${b.y}`;
                     groupEl.append(titleEl, svgEl('path', {d, class: 'pf-region-map-wh-hit'}), svgEl('path', {d, class: cls}));
@@ -1587,7 +1591,7 @@ define([
                     if(connection.id === this._whCardConnectionId && row){
                         // end of the stub, scaled like the node (zoom)
                         let rm = this;
-                        whCard = {row, title: `${node.system.name} ⇄ ${row.label}`,
+                        whCard = {row, title: `${node.system.name} ⇄ ${row.label}`, nodes: [node],
                             anchor: {
                                 get x(){ return node.x + x2 * rm.getCurrentNodeScale(); },
                                 get y(){ return node.y + y2 * rm.getCurrentNodeScale(); }
@@ -1652,6 +1656,8 @@ define([
                 cardEl.classList.add('pf-region-map-whcard-single');
                 cardEl.pfNode = whCard.anchor;
                 cardEl.pfRadius = 0;            // anchor without a dot: stub end or middle of a line
+                cardEl.pfConnectionId = this._whCardConnectionId;
+                cardEl.pfOwnNodes = whCard.nodes;
                 this._cardLayerEl.append(cardEl);
             }
 
