@@ -14,6 +14,7 @@ define([
     'module/system_route',
     'module/system_intel',
     'module/system_killboard',
+    'module/system_wormholes',
     'module/global_thera',
     'module/global_turnur',
     'module/connection_info',
@@ -35,6 +36,7 @@ define([
     SystemRouteModule,
     SystemIntelModule,
     SystemKillboardModule,
+    SystemWormholesModule,
     TheraModule,
     TurnurModule,
     ConnectionInfoModule,
@@ -211,6 +213,7 @@ define([
                 SystemRouteModule,
                 SystemIntelModule,
                 SystemKillboardModule,
+                SystemWormholesModule,
                 TheraModule,
                 TurnurModule,
                 ConnectionInfoModule
