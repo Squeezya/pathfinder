@@ -832,8 +832,6 @@ define([
          */
         static newWormholeCard(rows, title = '', copy = false, pilots = []){
             let pad = 5, rowH = 15, headH = title ? 13 : 0;
-            // probably closed wormholes last (stable sort: the order of the others is kept)
-            rows = [...rows].sort((a, b) => (a.state === 'gone') - (b.state === 'gone'));
             // signature ID column (this side of the wormhole), if any row has one
             let textWidth = (texts, size = 9) => texts.length ? Math.max(...texts.map(text => RegionMap.getTextWidth(text, size))) : 0;
             let sigW = rows.some(row => row.name) ? textWidth(rows.map(row => (row.name || '?').toUpperCase())) + 6 : 0;
