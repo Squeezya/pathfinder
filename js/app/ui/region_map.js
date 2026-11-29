@@ -648,6 +648,7 @@ define([
                 // linked connection -> real destination system
                 let typeTo = to;
                 let label = '';
+                let destSystemId = 0;       // CCP systemId of the linked destination: click its name to select it
                 if(connection && systemData){
                     let otherId = connection.source === systemData.id ? connection.target : connection.source;
                     let other = systemsById.get(otherId);
@@ -659,6 +660,7 @@ define([
                             typeTo = other.security;
                         }
                         label = RegionMap.getSystemLabel(other);
+                        destSystemId = other.systemId || 0;
                     }
                 }
                 if(!label){
@@ -702,7 +704,7 @@ define([
                 let size = sizeType && Init.wormholeSizes[sizeType] ? Init.wormholeSizes[sizeType].label :
                     (whType && whType.size ? whType.size.label : '');
 
-                return {name: sig.name, connectionId: connection ? connection.id : null, to, eolMarked: eol, destClass, destEffect,
+                return {name: sig.name, connectionId: connection ? connection.id : null, to, destSystemId, eolMarked: eol, destClass, destEffect,
                     type: [type, typeTo !== to ? typeTo : ''].filter(Boolean).join(' '), label, size,
                     mass: critical ? 'critical' : (reduced ? 'reduced' : 'stable'),
                     used: RegionMap.getTimeUsed(age, left, lifetimeSec), timeEol: eol || (left > 0 && left < RegionMap.whEolTime),
@@ -817,7 +819,7 @@ define([
             }else if(reduced){
                 parts.push('mass reduced');
             }
-            return {name: '', connectionId: connection.id, to: other.name, type: '', eolMarked: eol,
+            return {name: '', connectionId: connection.id, to: other.name, destSystemId: other.systemId || 0, type: '', eolMarked: eol,
                 destClass: other.security || '', destEffect: other.effect || '',
                 label: (connection.scope === 'wh' ? '' : 'JB ') + RegionMap.getSystemLabel(other),
                 size: sizeType && Init.wormholeSizes[sizeType] ? Init.wormholeSizes[sizeType].label : '',
@@ -924,15 +926,26 @@ define([
                 titleEl.textContent = `${row.name ? row.name.toUpperCase() + ' → ' : ''}${row.to}${row.type ? ` (${row.type})` : ''}` +
                     `${row.size ? `, size ${row.size}` : ''}: ${row.text}` +
                     (editable ? '\nSize, lifetime seen in game (1d/4h/1h left) and mass bars: click to set' :
-                        '\nno connection yet: set "Leads to" in the signature first');
+                        '\nno connection yet: set "Leads to" in the signature first') +
+                    (row.destSystemId ? `\nClick the name: select ${row.to} (signatures, killboard, ...)` : '');
                 let labelEl = svgEl('text', {class: 'pf-region-map-whrow-label', x: pad + sigW, y: 3.2});
                 labelEl.textContent = labelTexts.get(row);
+                if(row.destSystemId){
+                    // destination name: select that system (see the click handler)
+                    labelEl.classList.add('pf-region-map-whrow-dest');
+                    labelEl.dataset.destSystemId = row.destSystemId;
+                }
                 rowEl.append(titleEl, svgEl('rect', {class: 'pf-region-map-whrow-hit', x: 0, y: -rowH / 2, width: w, height: rowH}));
-                // time used of the lifetime: row background fill, colored by the time left
+                // time left of the lifetime: row background fill shrinking to the left, colored by the time left.
+                // The track shows the full lifetime (where the fill starts)
                 let timeLevel = RegionMap.getTimeLevel(row);
                 if(timeLevel){
-                    rowEl.append(svgEl('rect', {class: `pf-region-map-whrow-fill pf-region-map-timefill-${timeLevel}`,
-                        x: 1, y: -rowH / 2 + 1, width: Math.max(0, (w - 2) * row.used), height: rowH - 2, rx: 2}));
+                    let fillBox = {x: 1, y: -rowH / 2 + 1, height: rowH - 2, rx: 2};
+                    rowEl.append(
+                        svgEl('rect', Object.assign({class: `pf-region-map-whrow-track pf-region-map-timefill-${timeLevel}`, width: w - 2}, fillBox)),
+                        svgEl('rect', Object.assign({class: `pf-region-map-whrow-fill pf-region-map-timefill-${timeLevel}`,
+                            width: Math.max(0, (w - 2) * (1 - row.used))}, fillBox))
+                    );
                 }
                 rowEl.append(labelEl);
                 if(row.state === 'gone'){
@@ -961,16 +974,17 @@ define([
                     x += width + 1;
                 }
 
-                // time used of the lifetime: pie filling up clockwise from the top
+                // time left of the lifetime: pie emptying clockwise from the top (like the fills)
                 let r = 4.5;
+                let timeLeft = 1 - row.used;
                 let pieEl = svgEl('g', {class: 'pf-region-map-whrow-time', transform: `translate(${pieX},0)`});
                 pieEl.append(svgEl('circle', {r}));
-                if(row.used >= 0.999){
+                if(timeLeft >= 0.999){
                     pieEl.append(svgEl('circle', {r, class: 'pf-region-map-whrow-used'}));
-                }else if(row.used > 0.001){
+                }else if(timeLeft > 0.001){
                     let angle = row.used * 2 * Math.PI;
                     let px = (r * Math.sin(angle)).toFixed(2), py = (-r * Math.cos(angle)).toFixed(2);
-                    pieEl.append(svgEl('path', {class: 'pf-region-map-whrow-used', d: `M0,0 L0,${-r} A${r},${r} 0 ${row.used > 0.5 ? 1 : 0},1 ${px},${py} Z`}));
+                    pieEl.append(svgEl('path', {class: 'pf-region-map-whrow-used', d: `M0,0 L${px},${py} A${r},${r} 0 ${timeLeft > 0.5 ? 1 : 0},1 0,${-r} Z`}));
                 }
                 rowEl.append(pieEl);
 
@@ -1112,8 +1126,8 @@ define([
             if(box && box.width){
                 let padX = RegionMap.stubTagPadX, padY = RegionMap.stubTagPadY;
                 let rect = {x: box.x - padX, y: box.y - padY, width: box.width + 2 * padX, height: box.height + 2 * padY};
-                // time fill: same box, as wide as the share of the lifetime used
-                for(let [el, width] of [[stubEl.pfTagEl, rect.width], [stubEl.pfFillEl, rect.width * stubEl.pfUsed]]){
+                // time fill: same box, as wide as the share of the lifetime left
+                for(let [el, width] of [[stubEl.pfTagEl, rect.width], [stubEl.pfFillEl, rect.width * stubEl.pfTimeLeft]]){
                     if(el){
                         Object.entries(Object.assign({}, rect, {width: Math.max(0, width)})).forEach(([key, value]) => el.setAttribute(key, value));
                     }
@@ -1565,11 +1579,11 @@ define([
                     let tagEl = svgEl('rect', {class: 'pf-region-map-wh-tag', rx: 3, ry: 3});
                     groupEl.pfLabelEl = textEl;
                     groupEl.pfTagEl = tagEl;
-                    // time used of the lifetime: fill from the left, colored by the time left (see getTimeLevel())
+                    // time left of the lifetime: fill from the left, shrinking, colored by the time left (see getTimeLevel())
                     let timeLevel = row ? RegionMap.getTimeLevel(row) : '';
                     let fillEl = timeLevel ? svgEl('rect', {class: `pf-region-map-wh-tagfill pf-region-map-timefill-${timeLevel}`, rx: 3, ry: 3}) : null;
                     groupEl.pfFillEl = fillEl;
-                    groupEl.pfUsed = row ? row.used : 0;
+                    groupEl.pfTimeLeft = row ? 1 - row.used : 0;
                     if(connection.id === this._whCardConnectionId && row){
                         // end of the stub, scaled like the node (zoom)
                         let rm = this;
@@ -1931,6 +1945,13 @@ define([
                 if(copyEl && !this._lastDragMoved){
                     e.stopPropagation();
                     this.copyWormholeReport(copyEl.closest('.pf-region-map-whcard'));
+                    return;
+                }
+                // destination name on a card -> select that system (all its modules). Not after selecting the text
+                let destEl = targetEl ? targetEl.closest('[data-dest-system-id]') : null;
+                if(destEl && !this._lastDragMoved && !String(window.getSelection() || '')){
+                    e.stopPropagation();
+                    this.onSystemClick(parseInt(destEl.dataset.destSystemId));
                     return;
                 }
                 let actionEl = targetEl ? targetEl.closest('[data-wh-action]') : null;
@@ -2310,7 +2331,7 @@ define([
                 ['', `<svg width="230" height="48" viewBox="0 0 230 48">${RegionMap.newWormholeCard([
                     {label: 'C5 J115522', size: 'L', used: 0.1, mass: 'stable', state: 'new', text: '', to: '', name: 'abc-123', type: '', connectionId: 1},
                     {label: 'C2 J130709', size: 'M', used: 0.8, mass: 'critical', timeEol: true, eolMarked: true, stageType: 'wh_eol1', state: 'eol', text: '', to: '', name: 'xyz-789', type: '', connectionId: 1}
-                ], 'G-5EN2 wormholes').outerHTML}</svg>`, 'selected system: its wormholes with the signature ID on this side, size, time used, lifetime and mass. ' +
+                ], 'G-5EN2 wormholes').outerHTML}</svg>`, 'selected system: its wormholes with the signature ID on this side, size, time left, lifetime and mass. ' +
                     'Click S/M/L/XL, 1d/4h/1h or a mass bar to set it, copy: the wormholes as text for Discord', true],
                 ['', '<span class="pf-region-map-legend-size">1d 4h 1h</span>', 'lifetime seen in game (show info): under 1 day, 4 hours, 1 hour left. ' +
                     'The countdown is capped from when it was set, so set it again when it changes'],
@@ -2318,8 +2339,8 @@ define([
                 ['', `<svg class="pf-region-map-whcard" width="40" height="12" viewBox="-6 -6 40 12">${[[0.25, ''], [0.7, ''], [0.9, ' pf-region-map-time-eol']].map(([used, cls], i) => {
                     let angle = used * 2 * Math.PI;
                     return `<g class="${cls.trim()}" transform="translate(${i * 13},0)"><g class="pf-region-map-whrow-time"><circle r="4.5"/>` +
-                        `<path class="pf-region-map-whrow-used" d="M0,0 L0,-4.5 A4.5,4.5 0 ${used > 0.5 ? 1 : 0},1 ${(4.5 * Math.sin(angle)).toFixed(2)},${(-4.5 * Math.cos(angle)).toFixed(2)} Z"/></g></g>`;
-                }).join('')}</svg>`, `time used of its lifetime (red: under ${RegionMap.whEolTime / 3600}h left or marked 4h/1h)`],
+                        `<path class="pf-region-map-whrow-used" d="M0,0 L${(4.5 * Math.sin(angle)).toFixed(2)},${(-4.5 * Math.cos(angle)).toFixed(2)} A4.5,4.5 0 ${used < 0.5 ? 1 : 0},1 0,-4.5 Z"/></g></g>`;
+                }).join('')}</svg>`, `time left of its lifetime, also the colored fill of tags and card rows (red: under ${RegionMap.whEolTime / 3600}h left or marked 4h/1h)`],
                 ['', `<svg width="44" height="12" viewBox="0 -6 44 12">${['stable', 'reduced', 'critical'].map((mass, i) =>
                     `<g class="pf-region-map-whrow pf-region-map-mass-${mass}" transform="translate(${i * 16},-4)"><g class="pf-region-map-whrow-mass">` +
                     [0, 1, 2].map(bar => `<rect x="${bar * 4.5}" width="3" height="8" class="${bar < 3 - i ? 'pf-region-map-whrow-full' : ''}"/>`).join('') +
