@@ -671,8 +671,9 @@ define([
                 // -> unknown lifetime (assumed): the stage replaces the guess
                 // -> set after the type's lifetime ran out: the wormhole was seen alive, so the type's lifetime is
                 //    wrong (wrong type, or it spawned later than the signature) and the stage replaces it as well
+                let seenAfterLifetime = false;
                 if(stage.left !== null){
-                    let seenAfterLifetime = stage.since > 0 && stage.since - sig.created >= lifetimeSec;
+                    seenAfterLifetime = knownLifetime && stage.since > 0 && stage.since - sig.created >= lifetimeSec;
                     left = knownLifetime && !seenAfterLifetime ? Math.min(left, stage.left) : stage.left;
                 }
 
@@ -696,6 +697,10 @@ define([
                 }
                 if(stage.type){
                     parts.push(RegionMap.whStages[stage.type].text);
+                }
+                if(seenAfterLifetime){
+                    // makes a wrong click visible: click the stage again to clear it
+                    parts.push(`marked after its ${lifetime}h lifetime ran out: the mark sets the time left`);
                 }
                 if(critical){
                     parts.push('mass critical');
