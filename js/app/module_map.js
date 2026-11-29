@@ -879,7 +879,7 @@ define([
         if(defaultPosition > 0){
             $(parentElement).children(childSelector).each((i, moduleElement) => {
                 position = i + 1;
-                let tempPosition = parseInt(moduleElement.getAttribute('data-position')) || 0;
+                let tempPosition = parseFloat(moduleElement.getAttribute('data-position')) || 0;     // e.g. 3.5: between 3 and 4
                 if(tempPosition >= defaultPosition){
                     position--;
                     return false;
