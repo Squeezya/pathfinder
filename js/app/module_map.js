@@ -366,7 +366,10 @@ define([
      * @param payload
      * @returns {Promise}
      */
+    let renderModuleSeq = 0;
     let renderModule = (Module, gridArea, defaultPosition, mapId, payload) => {
+        // order of render calls: a render that finishes after a newer one (e.g. two selections in a row) is dropped
+        let renderSeq = ++renderModuleSeq;
         let renderModuleExecutor = (resolve, reject) => {
 
             /**
@@ -400,6 +403,25 @@ define([
                 // -> Must be done BEFORE position calculation! Spacer Modules should not be counted!
                 removeSpacerModule(gridArea, Module);
 
+                // another render of this module finished in the meantime (two selections in a row: both removed the
+                // old one, then both render) -> keep only the newest render, or the module shows twice with different
+                // data. Copies that are being removed (hide animation) go away on their own
+                let tabContentEl = gridArea.closest('.' + Util.config.mapTabContentClass) || gridArea;
+                let otherEls = [...tabContentEl.querySelectorAll('.' + Module.className + '[data-module="' + Module.name + '"]')]
+                    .filter(otherEl => !otherEl.dataset.removing);
+                if(otherEls.some(otherEl => (parseInt(otherEl.dataset.renderSeq) || 0) > renderSeq)){
+                    resolve(payBack);
+                    return;
+                }
+                for(let otherEl of otherEls){
+                    let otherModule = otherEl.getData('module');
+                    if(otherModule instanceof BaseModule){
+                        otherModule.handle('beforeHide');
+                        otherModule.handle('beforeDestroy');
+                    }
+                    otherEl.remove();
+                }
+
                 let module = new Module({
                     position: defaultPosition
                 });
@@ -412,17 +434,7 @@ define([
                     return;
                 }
 
-                // another render of this module finished in the meantime (two selections in a row: both removed the
-                // old one, then both render) -> keep only this one, or the module shows twice with different data
-                let tabContentEl = gridArea.closest('.' + Util.config.mapTabContentClass) || gridArea;
-                for(let otherEl of tabContentEl.querySelectorAll('.' + Module.className + '[data-module="' + Module.name + '"]')){
-                    let otherModule = otherEl.getData('module');
-                    if(otherModule instanceof BaseModule){
-                        otherModule.handle('beforeHide');
-                        otherModule.handle('beforeDestroy');
-                    }
-                    otherEl.remove();
-                }
+                moduleElement.dataset.renderSeq = String(renderSeq);
 
                 // find correct position for new moduleElement
                 let position = getModulePosition(gridArea, '.' + Module.className, defaultPosition);
@@ -446,7 +458,10 @@ define([
                     duration: Init.animationSpeed.mapModule,
                     easing: 'easeOutSine',
                     complete: moduleElement => {
-                        moduleElement[0].getData('module').handle('init');
+                        // removed by a newer render while showing: no init
+                        if(moduleElement[0].isConnected){
+                            moduleElement[0].getData('module').handle('init');
+                        }
                         resolve(payBack);
                     }
                 });
@@ -526,6 +541,7 @@ define([
                 // get module instance
                 let module = moduleElement.getData('module');
                 if(module instanceof BaseModule){
+                    moduleElement.dataset.removing = '1';
                     module.handle('beforeHide');
 
                     $(moduleElement).velocity('reverse', {
