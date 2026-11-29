@@ -210,6 +210,9 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
   .pf-region-map-info {
     position: absolute;
     right: 24px;  // clear of the resize corner
+    max-width: 260px;
+    overflow: hidden;
+    text-overflow: ellipsis;
     bottom: 6px;
     white-space: nowrap;
     font-size: 11px;
@@ -222,7 +225,7 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
     position: absolute;
     left: 10px;
     bottom: 5px;
-    max-width: calc(100% - 220px);
+    max-width: calc(100% - 300px);  // clear of the wormhole count (bottom right)
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -236,6 +239,11 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
     &:before {
       content: '◉ ';
       color: colors.$gray-lightest;
+    }
+
+    .pf-region-map-selected-hint {
+      font-style: italic;
+      color: colors.$gray-light;
     }
 
     .pf-region-map-selected-name {
