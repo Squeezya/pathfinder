@@ -673,7 +673,7 @@ define([
                 //    wrong (wrong type, or it spawned later than the signature) and the stage replaces it as well
                 let seenAfterLifetime = false;
                 if(stage.left !== null){
-                    seenAfterLifetime = knownLifetime && stage.since > 0 && stage.since - sig.created >= lifetimeSec;
+                    seenAfterLifetime = knownLifetime && stage.since - sig.created >= lifetimeSec;
                     left = knownLifetime && !seenAfterLifetime ? Math.min(left, stage.left) : stage.left;
                 }
 
