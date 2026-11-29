@@ -1729,7 +1729,7 @@ define([
         /**
          * Discord markdown of a system's wormholes, e.g.
          *   **G-5EN2** wormholes
-         *   - `JRW-923` → **C3 J130709** T458 · L · reduced · EOL · found <t:1795915927:R> · max <t:1795973527:R>
+         *   - `JRW-923` → **C3 J130709** T458 · L · 🟡 reduced · ⌛ EOL · 🔍 <t:1795915927:R> · 💀 max <t:1795973527:R>
          * -> <t:unix:R>: Discord shows a live relative time ("2 hours ago", "in 14 hours"), no clock time, so the report
          *    stays right later without anyone doing the math
          * @param systemName
@@ -1743,7 +1743,7 @@ define([
         /**
          * Discord markdown of the open wormholes of a region, a block per system
          *   **Providence** wormholes
-         *   **G-5EN2** · scanned <t:1795915927:R>
+         *   **G-5EN2** · 📡 <t:1795915927:R>  (scanned)
          *   - `JRW-923` → ...
          * @param regionName
          * @param systems   [{name, lastScanned, rows}]
@@ -1752,14 +1752,15 @@ define([
         static getRegionReport(regionName, systems){
             let lines = [`**${regionName}** wormholes`];
             for(let system of systems){
-                lines.push(`**${system.name}** · ${system.lastScanned ? `scanned <t:${Math.floor(system.lastScanned)}:R>` : 'not scanned'}`);
+                lines.push(`**${system.name}** · ${system.lastScanned ? `📡 <t:${Math.floor(system.lastScanned)}:R>` : '📡 not scanned'}`);
                 lines.push(...system.rows.map(row => RegionMap.getWormholeReportLine(row)));
             }
             return lines.join('\n');
         }
 
         /**
-         * one wormhole of a report, short: "- `JRW-923` → **C3 J130709** K162 · L · stable · EOL · found <t:..:R> · max <t:..:R>"
+         * one wormhole of a report, short: "- `JRW-923` → **C3 J130709** K162 · L · 🟢 stable · ⌛ EOL · 🔍 <t:..:R> · 💀 max <t:..:R>"
+         * -> 🔍 found, 💀 closes
          * -> "max": the lifetime is a maximum (mass can collapse it earlier, it may have spawned before it was found),
          *    "~": lifetime of the type unknown, assumed
          * @param row       getWormholes() row
@@ -1767,15 +1768,15 @@ define([
          */
         static getWormholeReportLine(row){
             // mass: only known from a linked wormhole connection (signature alone: unknown, jump bridge: none)
-            let mass = row.massKnown === null ? '' : (row.massKnown ? ({critical: 'crit'})[row.mass] || row.mass : 'mass ?');
-            let parts = [row.size, mass, row.eolMarked ? 'EOL' : ''];
+            let mass = row.massKnown === null ? '' : (row.massKnown ? RegionMap.reportMassIcons[row.mass] : '⚪ mass ?');
+            let parts = [row.size, mass, row.eolMarked ? '⌛ EOL' : ''];
             if(row.born){
-                parts.push(`found <t:${row.born}:R>`);
+                parts.push(`🔍 <t:${row.born}:R>`);
             }
             if(row.closes){
-                parts.push(`max ${row.estimated ? '~' : ''}<t:${row.closes}:R>`);
+                parts.push(`💀 max ${row.estimated ? '~' : ''}<t:${row.closes}:R>`);
             }else if(row.born){
-                parts.push('closed?');
+                parts.push('💀 closed?');
             }
             parts = parts.filter(Boolean);
             // type without what the label already says ("K162 C3" next to "C3 J130709" -> "K162")
@@ -1990,6 +1991,7 @@ define([
     RegionMap.scanFreshAge = 4 * 3600;                              // s since the last scan: older -> slightly dimmed dot
     RegionMap.scanRecentAge = 12 * 3600;                            // s since the last scan: older -> dark dot
     RegionMap.scanStaleAge = 24 * 3600;
+    RegionMap.reportMassIcons = {stable: '🟢 stable', reduced: '🟡 reduced', critical: '🔴 crit'};
     RegionMap.discordMaxLength = 2000;      // characters per message (without Nitro)
     RegionMap.stubTagGap = 8;                                       // px between the stub end and its label tag
     RegionMap.stubTagPadX = 3;                                      // px tag padding around the label text
