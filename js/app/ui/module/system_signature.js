@@ -1414,7 +1414,7 @@ define([
                         // updates table with new/updated signature information
                         // lazy delete only removes the kinds (anomalies / signatures) found in the paste
                         this.updateSignatureTable(payload.context.tableApi, payload.data,
-                            options.deleteOld ? SystemSignatureModule.getLazyDeleteFilter(signatureData) : false);
+                            SystemSignatureModule.getLazyDeleteFilter(signatureData, options.deleteOld));
                         // immediately sync connection mass type for any wormhole sigs with a linked connection
                         (payload.data || []).forEach(sig => this.syncConnectionMassType(sig));
                     },
@@ -2472,7 +2472,7 @@ define([
                         signatureData = this.enrichParsedSignatureData(signatureData);
 
                         this.updateSignatureInfoTable(infoTableApi, signatureData,
-                            formData.deleteOld ? SystemSignatureModule.getLazyDeleteFilter(signatureData) : false,
+                            SystemSignatureModule.getLazyDeleteFilter(signatureData, formData.deleteOld),
                             Boolean(formData.deleteConnection));
                     }else{
                         // no signatures pasted -> draw current signature rows
@@ -2787,7 +2787,7 @@ define([
 
             // delete rows ------------------------------------------------------------------------------------------------
             if(deleteOutdatedSignatures){
-                let isDeletable = typeof deleteOutdatedSignatures === 'function' ? deleteOutdatedSignatures : () => true;
+                let isDeletable = SystemSignatureModule.toDeleteFilter(deleteOutdatedSignatures);
                 let rows = tableApi.rows((rowIdx, rowData, node) => !rowIdsExist.includes(rowIdx) && isDeletable(rowData));
                 rows.every(function(rowIdx, tableLoop, rowLoop){
                     let row = this;
@@ -2900,7 +2900,7 @@ define([
 
             // delete signatures ------------------------------------------------------------------------------------------
             if(deleteOutdatedSignatures){
-                let isDeletable = typeof deleteOutdatedSignatures === 'function' ? deleteOutdatedSignatures : () => true;
+                let isDeletable = SystemSignatureModule.toDeleteFilter(deleteOutdatedSignatures);
                 let rows = tableApi.rows((rowIdx, rowData, node) =>
                     !rowIdsExist.includes('#' + module._config.sigTableRowIdPrefix + rowData.id) && isDeletable(rowData));
                 rows.every(function(rowIdx, tableLoop, rowLoop){
@@ -3415,14 +3415,26 @@ define([
      * "lazy delete" filter for a scan paste: only signatures of a kind that is in the paste may be deleted
      * -> a paste with only "Cosmic Signature" rows keeps the anomalies (and the other way round), so the
      *    probe scanner filter does not have to show everything
-     * -> must match the server side check in Controller\Api\Rest\Signature::post()
+     * -> same as the server side check in Controller\Api\Rest\Signature::post()
      * @param pastedSignatures
+     * @param deleteOld         lazy delete on
+     * @returns {function(*): boolean|boolean}  false: delete nothing
+     */
+    SystemSignatureModule.getLazyDeleteFilter = (pastedSignatures, deleteOld) => {
+        if(!deleteOld){
+            return false;
+        }
+        let pastedKinds = new Set(pastedSignatures.map(SystemSignatureModule.isAnomaly));
+        return signatureData => pastedKinds.has(SystemSignatureModule.isAnomaly(signatureData));
+    };
+
+    /**
+     * "deleteOutdatedSignatures" of the table updates as a filter: true -> every outdated row, or a filter function
+     * @param deleteOutdatedSignatures
      * @returns {function(*): boolean}
      */
-    SystemSignatureModule.getLazyDeleteFilter = pastedSignatures => {
-        let pastedKinds = pastedSignatures.map(SystemSignatureModule.isAnomaly);
-        return signatureData => pastedKinds.includes(SystemSignatureModule.isAnomaly(signatureData));
-    };
+    SystemSignatureModule.toDeleteFilter = deleteOutdatedSignatures =>
+        typeof deleteOutdatedSignatures === 'function' ? deleteOutdatedSignatures : () => true;
 
     SystemSignatureModule.anomalyGroupIds = [1, 6];                             // Combat, Ore
 

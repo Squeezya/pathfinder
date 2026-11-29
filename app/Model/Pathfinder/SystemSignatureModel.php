@@ -15,6 +15,12 @@ use Exodus4D\Pathfinder\Exception;
 class SystemSignatureModel extends AbstractMapTrackingModel {
 
     /**
+     * signature groups that are anomalies (visible without probes): combat, ore
+     * -> same as SystemSignatureModule.anomalyGroupIds (js)
+     */
+    const ANOMALY_GROUP_IDS = [1, 6];
+
+    /**
      * @var string
      */
     protected $table = 'system_signature';
@@ -94,6 +100,20 @@ class SystemSignatureModel extends AbstractMapTrackingModel {
      */
     public function setData( array $data): void{
         $this->copyfrom($data, ['name', 'groupId', 'typeId', 'description', 'connectionId', 'anomaly']);
+    }
+
+    /**
+     * check if this signature is an anomaly (visible without probes) or needs probing
+     * -> the scan paste ("Cosmic Anomaly" vs "Cosmic Signature") wins when known
+     * -> otherwise decide by group (ANOMALY_GROUP_IDS)
+     * -> same as SystemSignatureModule.isAnomaly() (js)
+     * @return bool
+     */
+    public function isAnomaly(): bool {
+        if(!is_null($this->anomaly)){
+            return (bool)$this->anomaly;
+        }
+        return in_array((int)$this->groupId, self::ANOMALY_GROUP_IDS, true);
     }
 
     /**

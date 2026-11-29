@@ -34,6 +34,8 @@ class Signature extends AbstractRestController {
                 // if there is any changed/deleted/updated signature
                 // -> we need to update signature history data for the system
                 $updateSignaturesHistory = false;
+                // kinds in the paste (1: anomaly, 0: needs probes) -> "lazy delete" only deletes these
+                $pastedKinds = [];
 
                 foreach((array)$requestData['signatures'] as $data){
                     // we assume "systemId" or each signature is same for each signature
@@ -72,6 +74,7 @@ class Signature extends AbstractRestController {
                     $signature->setData($data);
                     $signature->save($activeCharacter);
                     $signaturesData[] = $signature->getData();
+                    $pastedKinds[$signature->isAnomaly() ? 1 : 0] = true;
                     $updateSignaturesHistory = true;
 
                     $signature->reset();
@@ -85,13 +88,12 @@ class Signature extends AbstractRestController {
                     $updatedSignatureIds = array_column($signaturesData, 'id');
                     // only delete the kinds (anomalies / signatures) that are in the paste
                     // -> a paste with only "Cosmic Signature" rows keeps the anomalies (and the other way round)
-                    // -> must match SystemSignatureModule.getLazyDeleteFilter() (js)
-                    $pastedKinds = array_unique(array_map([self::class, 'isAnomaly'], $signaturesData));
+                    // -> same as SystemSignatureModule.getLazyDeleteFilter() (js)
                     $signatures = $system->getSignatures();
                     foreach($signatures as $signature){
                         if(
                             !in_array($signature->_id, $updatedSignatureIds) &&
-                            in_array(self::isAnomaly($signature->getData()), $pastedKinds, true)
+                            isset($pastedKinds[$signature->isAnomaly() ? 1 : 0])
                         ){
                             // set if potential linked ConnectionModel should be deleted as well
                             $signature->virtual('connectionIdDeleteCascade', $deleteConnectionId);
@@ -113,21 +115,6 @@ class Signature extends AbstractRestController {
         }
 
         $this->out($signaturesData);
-    }
-
-    /**
-     * check if a signature is an anomaly (visible without probes) or needs probing
-     * -> the scan paste ("Cosmic Anomaly" vs "Cosmic Signature") wins when known
-     * -> otherwise decide by group: combat (1) + ore (6) sites are anomalies
-     * -> must match SystemSignatureModule.isAnomaly() (js)
-     * @param \stdClass $signatureData
-     * @return bool
-     */
-    protected static function isAnomaly(\stdClass $signatureData): bool {
-        if(is_bool($signatureData->anomaly ?? null)){
-            return $signatureData->anomaly;
-        }
-        return in_array((int)($signatureData->groupId ?? 0), [1, 6], true);
     }
 
     /**
