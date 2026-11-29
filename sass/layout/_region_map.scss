@@ -469,6 +469,13 @@ $wh-gone:   #7a7a7a;
         stroke: none;
       }
 
+      // time used of the lifetime (tag fill from the left), colored by the time left
+      .pf-region-map-wh-tagfill {
+        stroke: none;
+        opacity: 0.35;
+        pointer-events: none;
+      }
+
       // label in a tag: dark box with a border in the wormhole color (system names are plain text)
       .pf-region-map-wh-tag {
         fill: rgba(#0b0f14, 0.88);
@@ -649,6 +656,12 @@ $wh-gone:   #7a7a7a;
       }
     }
 
+    // time used of the lifetime (row background), colored by the time left
+    .pf-region-map-whrow-fill {
+      opacity: 0.2;
+      pointer-events: none;
+    }
+
     .pf-region-map-whrow-hit {
       fill: transparent;
       cursor: default; // card rows have no click action, only their buttons
@@ -695,4 +708,13 @@ $wh-gone:   #7a7a7a;
   .pf-region-map-mass-stable .pf-region-map-whrow-mass .pf-region-map-whrow-full { fill: colors.$gray-lighter; }
   .pf-region-map-mass-reduced .pf-region-map-whrow-mass .pf-region-map-whrow-full { fill: $wh-reduced; }
   .pf-region-map-mass-critical .pf-region-map-whrow-mass .pf-region-map-whrow-full { fill: $wh-eol; }
+}
+
+// time fill colors (wormhole tags, card rows): fresh, a third used, two thirds used, under 4h left
+.pf-region-map {
+  @each $level, $color in (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, eol: colors.$red) {
+    .pf-region-map-timefill-#{$level} {
+      fill: $color;
+    }
+  }
 }

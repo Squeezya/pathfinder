@@ -726,6 +726,22 @@ define([
         }
 
         /**
+         * color level of the time fill (wormhole tags, card rows) by the time left
+         * -> eol: under 4h (marked or by its lifetime), late: 2/3 used, mid: 1/3 used, fresh: less
+         * @param row       getWormholes() row
+         * @returns {string}    '' if the age is unknown (no fill) or it is probably closed
+         */
+        static getTimeLevel(row){
+            if(row.state === 'gone' || (!row.used && !row.timeEol)){
+                return '';
+            }
+            if(row.timeEol){
+                return 'eol';
+            }
+            return row.used >= 2 / 3 ? 'late' : (row.used >= 1 / 3 ? 'mid' : 'fresh');
+        }
+
+        /**
          * share of the lifetime used: age / (age + time left) -> stays right when a stage (<1d, <4h) changes the time
          * left. Without an age: by the lifetime
          * @param age           s since found
@@ -908,7 +924,14 @@ define([
                         '\nno connection yet: set "Leads to" in the signature first');
                 let labelEl = svgEl('text', {class: 'pf-region-map-whrow-label', x: pad + sigW, y: 3.2});
                 labelEl.textContent = row.label;
-                rowEl.append(titleEl, svgEl('rect', {class: 'pf-region-map-whrow-hit', x: 0, y: -rowH / 2, width: w, height: rowH}), labelEl);
+                rowEl.append(titleEl, svgEl('rect', {class: 'pf-region-map-whrow-hit', x: 0, y: -rowH / 2, width: w, height: rowH}));
+                // time used of the lifetime: row background fill, colored by the time left
+                let timeLevel = RegionMap.getTimeLevel(row);
+                if(timeLevel){
+                    rowEl.append(svgEl('rect', {class: `pf-region-map-whrow-fill pf-region-map-timefill-${timeLevel}`,
+                        x: 1, y: -rowH / 2 + 1, width: Math.max(0, (w - 2) * row.used), height: rowH - 2, rx: 2}));
+                }
+                rowEl.append(labelEl);
                 if(row.state === 'gone'){
                     let lw = labelW(row);
                     let tagEl = svgEl('g', {class: 'pf-region-map-whrow-closed', transform: `translate(${pad + sigW + lw + 4},0)`});
@@ -1087,6 +1110,12 @@ define([
                 stubEl.pfTagEl.setAttribute('y', box.y - padY);
                 stubEl.pfTagEl.setAttribute('width', box.width + 2 * padX);
                 stubEl.pfTagEl.setAttribute('height', box.height + 2 * padY);
+                if(stubEl.pfFillEl){
+                    stubEl.pfFillEl.setAttribute('x', box.x - padX);
+                    stubEl.pfFillEl.setAttribute('y', box.y - padY);
+                    stubEl.pfFillEl.setAttribute('width', Math.max(0, (box.width + 2 * padX) * stubEl.pfUsed));
+                    stubEl.pfFillEl.setAttribute('height', box.height + 2 * padY);
+                }
                 stubEl.pfTagFitted = true;
             }
         }
@@ -1497,6 +1526,12 @@ define([
                     let tagEl = svgEl('rect', {class: 'pf-region-map-wh-tag', rx: 3, ry: 3});
                     groupEl.pfLabelEl = textEl;
                     groupEl.pfTagEl = tagEl;
+                    // time used of the lifetime: fill from the left, colored by the time left (see getTimeLevel())
+                    let row = (whRowsByNode.get(node) || []).find(row => row.connectionId === connection.id);
+                    let timeLevel = row ? RegionMap.getTimeLevel(row) : '';
+                    let fillEl = timeLevel ? svgEl('rect', {class: `pf-region-map-wh-tagfill pf-region-map-timefill-${timeLevel}`, rx: 3, ry: 3}) : null;
+                    groupEl.pfFillEl = fillEl;
+                    groupEl.pfUsed = row ? row.used : 0;
                     textEl.textContent = `⇄ ${label}`;
                     groupEl.append(
                         titleEl,
@@ -1504,6 +1539,7 @@ define([
                         svgEl('line', {x1: 0, y1: 0, x2: x2, y2: y2}),
                         svgEl('circle', {cx: x2, cy: y2, r: 3}),
                         tagEl,
+                        ...(fillEl ? [fillEl] : []),
                         textEl
                     );
                     this._whLayerEl.append(groupEl);
