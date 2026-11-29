@@ -65,7 +65,7 @@ $wh-reduced: #f0a030;
 $wh-eol:    #ff4040;
 $wh-gone:   #7a7a7a;
 
-// selected system: the dot's own color (no 0%/100% frames) -> white -> own color, the ring a bit wider
+// selected system (and your location): the dot's own color (no 0%/100% frames) -> white -> own color, the ring a bit wider
 @keyframes pf-region-map-selected-dot {
   50% { fill: #{colors.$gray-lightest}; }
 }
@@ -263,6 +263,15 @@ $wh-gone:   #7a7a7a;
 
       .pf-region-map-label {
         fill: colors.$green-light;
+      }
+
+      // easy to find, like the selected system: the dot fades to white and back
+      .pf-region-map-dot {
+        animation: pf-region-map-selected-dot 1.6s ease-in-out infinite;
+
+        @media (prefers-reduced-motion: reduce) {
+          animation: none;
+        }
       }
     }
 
