@@ -1027,7 +1027,17 @@ class SystemModel extends AbstractMapTrackingModel {
                 'UPDATE ' . $this->getTable() . ' SET `lastScanned` = NOW() WHERE `id` = :id',
                 [':id' => $this->_id]
             );
-            // clients only reload map data if the map "updated" time changed (scan age on the region map)
+            $this->touchMap();
+        }
+    }
+
+    /**
+     * signature data of this system changed (scan, edit, delete)
+     * -> clients only reload map data if the map "updated" time changed (scan age, wormhole cards on the region map)
+     * -> plain UPDATE: no map change in the activity log
+     */
+    public function touchMap() : void {
+        if(!$this->dry()){
             if($this->mapId){
                 $this->db->exec(
                     'UPDATE ' . $this->mapId->getTable() . ' SET `updated` = NOW() WHERE `id` = :id',
