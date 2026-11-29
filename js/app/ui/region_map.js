@@ -1426,6 +1426,14 @@ define([
                 }
             }
 
+            // card of the selected system: hidden by a click on the selected system (or empty space), until another
+            // system gets selected
+            if(this._cardHiddenSystemId !== mapData.activeSystemId){
+                this._cardHiddenSystemId = 0;
+            }
+            let activeNode = nodes.get(mapData.activeSystemId);
+            let cardNode = activeNode && activeNode.system.id !== this._cardHiddenSystemId ? activeNode : null;
+
             // wormholes ----------------------------------------------------------------------------------------------
             this._whLayerEl.replaceChildren();
             let stubCount = new Map();
@@ -1457,6 +1465,12 @@ define([
                     continue;
                 }
                 whCount++;
+
+                // the card of the selected system lists its wormholes: no line or stub next to it (shown again when the
+                // card is closed)
+                if(cardNode && (a === cardNode || b === cardNode)){
+                    continue;
+                }
 
                 if(a && b){
                     // both ends on this region map -> curved line
@@ -1543,13 +1557,8 @@ define([
                 .sort((x, y) => x.name.localeCompare(y.name));
 
             // card of the selected system (system info, all its wormholes, editable), also without wormholes ---------
-            // -> hidden by a click on the selected system, until another system gets selected
-            if(this._cardHiddenSystemId !== mapData.activeSystemId){
-                this._cardHiddenSystemId = 0;
-            }
             this._cardLayerEl.replaceChildren();
-            let activeNode = nodes.get(mapData.activeSystemId);
-            if(activeNode && activeNode.system.id !== this._cardHiddenSystemId){
+            if(cardNode){
                 let system = activeNode.system;
                 let rows = whRowsByNode.get(activeNode) || [];
                 rows.sort((x, y) => RegionMap.whStateOrder.indexOf(x.state) - RegionMap.whStateOrder.indexOf(y.state) ||
