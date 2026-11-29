@@ -1696,16 +1696,46 @@ define([
                 this.zoom(e.deltaY > 0 ? 1.15 : 1 / 1.15, e.clientX, e.clientY);
             }, {passive: false});
 
-            // pan (drag)
+            // pan (drag), pinch zoom (two fingers on touch screens)
             let drag = null;
+            let pointers = new Map();
+            let pinch = null;
+            let pinchState = () => {
+                let [a, b] = [...pointers.values()];
+                return {dist: Math.hypot(a.x - b.x, a.y - b.y) || 1, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2};
+            };
             this._svgEl.addEventListener('pointerdown', e => {
                 if(e.button !== 0 || !this._viewBox){
                     return;
                 }
-                drag = {x: e.clientX, y: e.clientY, vb: Object.assign({}, this._viewBox), moved: false};
+                pointers.set(e.pointerId, {x: e.clientX, y: e.clientY});
                 this._svgEl.setPointerCapture(e.pointerId);
+                if(pointers.size === 2){
+                    // second finger: pinch instead of pan, no click at the end
+                    pinch = pinchState();
+                    drag = null;
+                    this._lastDragMoved = true;
+                    return;
+                }
+                if(pointers.size === 1){
+                    drag = {x: e.clientX, y: e.clientY, vb: Object.assign({}, this._viewBox), moved: false};
+                }
             });
             this._svgEl.addEventListener('pointermove', e => {
+                if(pointers.has(e.pointerId)){
+                    pointers.set(e.pointerId, {x: e.clientX, y: e.clientY});
+                }
+                if(pinch && pointers.size === 2){
+                    let now = pinchState();
+                    let rect = this._svgEl.getBoundingClientRect();
+                    let scale = this._viewBox.w / rect.width;
+                    // follow the midpoint (pan), then zoom around it
+                    this.setViewBox(this._viewBox.x - (now.x - pinch.x) * scale, this._viewBox.y - (now.y - pinch.y) * scale,
+                        this._viewBox.w, this._viewBox.h);
+                    this.zoom(pinch.dist / now.dist, now.x, now.y);
+                    pinch = now;
+                    return;
+                }
                 if(!drag){
                     return;
                 }
@@ -1721,6 +1751,13 @@ define([
                 this.setViewBox(drag.vb.x - dx * scale, drag.vb.y - dy * scale, drag.vb.w, drag.vb.h);
             });
             let endDrag = e => {
+                pointers.delete(e.pointerId);
+                if(pinch){
+                    if(pointers.size < 2){
+                        pinch = null;
+                    }
+                    return;
+                }
                 if(!drag){
                     return;
                 }
@@ -2052,7 +2089,7 @@ define([
                 'Hover a system: name, last scan and its wormholes (where they lead, age, time left). ' +
                 'Click a system for its details (click it again to hide or show its wormhole card), click a wormhole line for its menu (mass, EOL, ...). ' +
                 'Add where a wormhole leads with the + in the signature "Leads to" field. ' +
-                'Scroll to zoom, drag to pan, drag the bottom right corner to change the map height.</div>';
+                'Scroll or pinch to zoom, drag to pan, drag the bottom right corner to change the map height.</div>';
             return legendEl;
         }
 
