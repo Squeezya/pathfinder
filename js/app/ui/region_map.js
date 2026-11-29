@@ -1882,23 +1882,26 @@ define([
             let systems = this._reportSystems || [];
             let regionName = (this._regionData || {}).name || 'Region';
             if(!systems.length){
-                Util.showNotify({title: 'Nothing to share', text: `No drifter or small ship wormholes open in ${regionName}`, type: 'info'});
+                Util.showNotify({title: 'Nothing to share', text: `No drifter, frigate or Wolf-Rayet wormholes in ${regionName} (EOL and mass critical ones are left out)`, type: 'info'});
                 return;
             }
             let text = RegionMap.getRegionReport(regionName, systems);
+            let count = systems.reduce((sum, system) => sum + system.rows.length, 0);
+            let copy = () => RegionMap.copyReport(text, `${count} wormhole${count === 1 ? '' : 's'} in ${systems.length} system${systems.length === 1 ? '' : 's'}`);
 
             if(navigator.share && window.matchMedia('(pointer: coarse)').matches){
-                // cancelled by the user: AbortError, nothing to report
+                if(text.length > RegionMap.discordMaxLength){
+                    RegionMap.notifyLongReport(text);
+                }
+                // cancelled by the user: AbortError, nothing to do. Other errors: copy instead
                 navigator.share({text}).catch(e => {
-                    if(e && e.name !== 'AbortError'){
-                        Util.showNotify({title: 'Share failed', text: e.message || 'Share not available', type: 'error'});
+                    if(!e || e.name !== 'AbortError'){
+                        copy();
                     }
                 });
                 return;
             }
-
-            let count = systems.reduce((sum, system) => sum + system.rows.length, 0);
-            RegionMap.copyReport(text, `${count} wormhole${count === 1 ? '' : 's'} in ${systems.length} system${systems.length === 1 ? '' : 's'}`);
+            copy();
         }
 
         /**
@@ -1914,11 +1917,20 @@ define([
             }
             navigator.clipboard.writeText(text).then(() => {
                 if(text.length > RegionMap.discordMaxLength){
-                    Util.showNotify({title: 'Copied, but long', text: `${text.length} characters: Discord allows ${RegionMap.discordMaxLength} per message. Split it before posting`, type: 'warning'});
+                    RegionMap.notifyLongReport(text, 'Copied, but long');
                 }else{
                     Util.showNotify({title: 'Copied', text: `${what}, paste them in Discord`, type: 'success'});
                 }
             }, fail);
+        }
+
+        /**
+         * warning: a report longer than one Discord message
+         * @param text
+         * @param title
+         */
+        static notifyLongReport(text, title = 'Long report'){
+            Util.showNotify({title, text: `${text.length} characters: Discord allows ${RegionMap.discordMaxLength} per message. Split it before posting`, type: 'warning'});
         }
 
         /**
