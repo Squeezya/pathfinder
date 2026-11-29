@@ -44,6 +44,8 @@ define([
             this._regionData = null;
             this._layout = null;
             this._pendingTypes = new Map();     // connectionId => {types, time}: set from the card, not yet in the map data
+            this._systemWormholes = null;       // wormholes of the selected system, see getSystemWormholes()
+            this._systemWormholesListeners = new Set();
 
             this._wrapperEl = Object.assign(document.createElement('div'), {className: 'pf-region-map'});
 
@@ -256,6 +258,8 @@ define([
          */
         destroy(){
             this._destroyed = true;
+            this.setSystemWormholes(null);
+            this._systemWormholesListeners.clear();
             clearInterval(this._interval);
             if(this._resizeObserver){
                 this._resizeObserver.disconnect();
@@ -879,15 +883,14 @@ define([
         }
 
         /**
-         * wormhole card of the selected system: a row per wormhole -> destination, size, time used, lifetime stage, mass
+         * wormhole card of a clicked wormhole: a row per wormhole -> destination, size, time used, lifetime stage, mass
          * -> size (S/M/L/XL), stage (1d/4h/1h) and mass bars are buttons (data-wh-action) if the row has a connection
          * -> drawn at 0,0 in base px, placed by placeWormholeCards()
          * @param rows      getWormholes() rows
          * @param title     header (system name)
-         * @param copy      "copy" button in the header (report for Discord, see getWormholeReport())
          * @returns {SVGGElement}   with pfW, pfH (base px)
          */
-        static newWormholeCard(rows, title = '', copy = false, pilots = []){
+        static newWormholeCard(rows, title = ''){
             let pad = 5, rowH = 15, headH = title ? 13 : 0;
             // signature ID column (this side of the wormhole), if any row has one
             let textWidth = (texts, size = 9) => texts.length ? Math.max(...texts.map(text => RegionMap.getTextWidth(text, size))) : 0;
@@ -904,21 +907,14 @@ define([
             let stages = Object.entries(RegionMap.whStages).filter(([, stage]) => stage.button);
             let stageW = 12;
             let pieX = x0 + 54, eolX = pieX + 8, massX = eolX + stages.length * (stageW + 1) + 4;
-            let copyW = copy ? 26 : 0;
-            // title, pilots, "no wormholes": 8px font
+            // title, "no wormholes": 8px font
             let titleW = textWidth([title, 'no wormholes'], 8);
-            let w = Math.max(massX + 17 + pad, pad * 2 + titleW + (copy ? copyW + 6 : 0));
+            let w = Math.max(massX + 17 + pad, pad * 2 + titleW);
             if(!rows.length){
                 w = pad * 2 + titleW;     // no buttons: as wide as the title
             }
-            // pilots in the system: "name  ship" lines below the wormholes
-            let pilotH = 11;
-            let pilotNameW = pilots.length ? textWidth(pilots.map(pilot => pilot.name), 8) + 8 : 0;
-            if(pilots.length){
-                w = Math.max(w, pad * 2 + pilotNameW + textWidth(pilots.map(pilot => pilot.ship), 8));
-            }
             let rowsH = Math.max(1, rows.length) * rowH;
-            let h = headH + rowsH + pad * 2 - 2 + (pilots.length ? 6 + pilots.length * pilotH : 0);
+            let h = headH + rowsH + pad * 2 - 2;
             let cardEl = svgEl('g', {class: 'pf-region-map-whcard'});
             cardEl.append(svgEl('rect', {class: 'pf-region-map-whcard-bg', width: w, height: h, rx: 3}));
             if(title){
@@ -926,17 +922,6 @@ define([
                 titleEl.textContent = title;
                 cardEl.append(titleEl);
             }
-            if(copy){
-                let copyEl = svgEl('g', {class: 'pf-region-map-whseg pf-region-map-whcopy', transform: `translate(${w - pad - copyW},${pad + 4.5})`});
-                copyEl.dataset.whCopy = '1';
-                let copyTitleEl = svgEl('title');
-                copyTitleEl.textContent = 'copy these wormholes as text for Discord (markdown)';
-                let copyTextEl = svgEl('text', {x: copyW / 2, y: 2.6, 'text-anchor': 'middle'});
-                copyTextEl.textContent = 'copy';
-                copyEl.append(copyTitleEl, svgEl('rect', {y: -5.5, width: copyW, height: 11, rx: 2}), copyTextEl);
-                cardEl.append(copyEl);
-            }
-            cardEl.pfRows = rows;
             let action = (el, value) => {
                 el.dataset.whAction = value;
                 return el;
@@ -1045,18 +1030,6 @@ define([
                 let emptyEl = svgEl('text', {class: 'pf-region-map-whcard-empty', x: pad, y: headH + pad - 1 + rowH / 2 + 3.2});
                 emptyEl.textContent = 'no wormholes';
                 cardEl.append(emptyEl);
-            }
-            if(pilots.length){
-                let y0 = headH + pad - 1 + rowsH + 3;
-                cardEl.append(svgEl('line', {class: 'pf-region-map-whcard-sep', x1: pad, x2: w - pad, y1: y0, y2: y0}));
-                pilots.forEach((pilot, i) => {
-                    let y = y0 + 3 + i * pilotH + pilotH / 2 + 3;
-                    let nameEl = svgEl('text', {class: 'pf-region-map-whcard-pilot', x: pad, y});
-                    nameEl.textContent = pilot.name;
-                    let shipEl = svgEl('text', {class: 'pf-region-map-whcard-ship', x: pad + pilotNameW, y});
-                    shipEl.textContent = pilot.ship;
-                    cardEl.append(nameEl, shipEl);
-                });
             }
             cardEl.pfW = w;
             cardEl.pfH = h;
@@ -1478,17 +1451,11 @@ define([
                 }
             }
 
-            // card of the selected system: hidden by a click on the selected system (or empty space), until another
-            // system gets selected
-            if(this._cardHiddenSystemId !== mapData.activeSystemId){
-                this._cardHiddenSystemId = 0;
-            }
             // wormhole card: closed when another system gets selected (main map, modules, ...)
             if(this._whCardSystemId !== mapData.activeSystemId){
                 this._whCardConnectionId = 0;
             }
             let activeNode = nodes.get(mapData.activeSystemId);
-            let cardNode = activeNode && activeNode.system.id !== this._cardHiddenSystemId ? activeNode : null;
 
             // wormholes ----------------------------------------------------------------------------------------------
             this._whLayerEl.replaceChildren();
@@ -1522,12 +1489,6 @@ define([
                     continue;
                 }
                 whCount++;
-
-                // the card of the selected system lists its wormholes: no line or stub next to it (shown again when the
-                // card is closed). Jump bridges are not on the card: their lines stay
-                if(cardNode && connection.scope === 'wh' && (a === cardNode || b === cardNode)){
-                    continue;
-                }
 
                 if(a && b){
                     // both ends on this region map -> curved line
@@ -1656,29 +1617,28 @@ define([
                 .filter(system => system.rows.length)
                 .sort((x, y) => x.name.localeCompare(y.name));
 
-            // card of the selected system (system info, all its wormholes, editable), also without wormholes ---------
-            this._cardLayerEl.replaceChildren();
-            if(cardNode){
+            // wormholes of the selected system (editable), also without wormholes -> "Wormholes" module below the map
+            let systemWormholes = null;
+            if(activeNode){
                 let system = activeNode.system;
                 let rows = whRowsByNode.get(activeNode) || [];
                 rows.sort((x, y) => RegionMap.whStateOrder.indexOf(x.state) - RegionMap.whStateOrder.indexOf(y.state) ||
                     x.label.localeCompare(y.label));
                 let systemData = mapData.systems.get(system.id) || {};
-                let lastScanned = Util.getObjVal(systemData, 'lastScanned') || 0;
-                let title = [
-                    `${system.name} ${system.trueSec.toFixed(1)}`,
-                    system.constellation.name + (activeNode.border ? ` (${system.region.name})` : ''),
-                    Util.getObjVal(systemData, 'jove') ? 'Jove Observatory' : '',
-                    lastScanned ? `scanned ${RegionMap.formatAge(Math.max(0, Date.now() / 1000 - lastScanned))} ago` : 'not scanned'
-                ].filter(Boolean).join(' · ');
-                let cardEl = RegionMap.newWormholeCard(rows, title, rows.length > 0, mapData.pilots.get(system.id) || []);
-                cardEl.pfSystemName = system.name;
-                cardEl.pfNode = activeNode;
-                this._cardLayerEl.append(cardEl);
+                systemWormholes = {
+                    systemId: system.id,
+                    name: system.name,
+                    rows,
+                    pilots: mapData.pilots.get(system.id) || [],
+                    lastScanned: Util.getObjVal(systemData, 'lastScanned') || 0,
+                    jove: !!Util.getObjVal(systemData, 'jove')
+                };
             }
+            this.setSystemWormholes(systemWormholes);
 
-            // card of the clicked wormhole: that wormhole only (same row and buttons as the system card)
+            // card of the clicked wormhole: that wormhole only (same row and buttons as the Wormholes module)
             // -> not drawn while its lines are hidden (next to the system card) or it is probably closed
+            this._cardLayerEl.replaceChildren();
             if(whCard){
                 let cardEl = RegionMap.newWormholeCard([whCard.row], whCard.title);
                 cardEl.classList.add('pf-region-map-whcard-single');
@@ -1693,7 +1653,7 @@ define([
             this.placeLabels();
 
             this._infoEl.textContent = `${whCount} wormhole connection${whCount === 1 ? '' : 's'} in this region` +
-                ' · click a system for its card (scan, wormholes, pilots) and details';
+                ' · click a system: its details and wormholes (Wormholes module) are below the map';
         }
 
         // view (pan/zoom) --------------------------------------------------------------------------------------------
@@ -1974,12 +1934,6 @@ define([
             this._svgEl.addEventListener('click', e => {
                 // pointer capture (pan) -> the click target is the svg, look up what is under the mouse
                 let targetEl = document.elementFromPoint(e.clientX, e.clientY);
-                let copyEl = targetEl ? targetEl.closest('[data-wh-copy]') : null;
-                if(copyEl && !this._lastDragMoved){
-                    e.stopPropagation();
-                    this.copyWormholeReport(copyEl.closest('.pf-region-map-whcard'));
-                    return;
-                }
                 // destination name on a card -> select that system (all its modules). Not after selecting the text
                 let destEl = targetEl ? targetEl.closest('[data-dest-system-id]') : null;
                 if(destEl && !this._lastDragMoved && !String(window.getSelection() || '')){
@@ -2048,20 +2002,6 @@ define([
                 }
             });
             this._resizeObserver.observe(this._svgEl);
-        }
-
-        /**
-         * copy the wormholes of a card as Discord markdown
-         * -> clipboard API directly (click = user gesture). Util.copyToClipboard() asks for a permission Firefox does
-         *    not know
-         * @param cardEl    wormhole card (newWormholeCard())
-         */
-        copyWormholeReport(cardEl){
-            if(!cardEl || !cardEl.pfRows){
-                return;
-            }
-            RegionMap.copyReport(RegionMap.getWormholeReport(cardEl.pfSystemName || '', cardEl.pfRows),
-                `${cardEl.pfSystemName} wormholes`);
         }
 
         /**
@@ -2249,26 +2189,41 @@ define([
         }
 
         /**
-         * hide the card of the selected system ("soft deselect", same as a click on the selected system)
-         * -> a click on the selected system shows it again
+         * close the card of a clicked wormhole
          */
         hideCard(){
-            // card of a clicked wormhole: closed first, the system card on the next click
             if(this._whCardConnectionId){
                 this._whCardConnectionId = 0;
-                this.drawOverlays();
-                return;
-            }
-            let activeSystemId = this.getActiveSystemId();
-            if(activeSystemId && this._cardHiddenSystemId !== activeSystemId){
-                this._cardHiddenSystemId = activeSystemId;
                 this.drawOverlays();
             }
         }
 
         /**
-         * click on a system -> select it, system modules show below the map. Click the selected one again: hide/show
-         * its wormhole card
+         * wormholes of the selected system changed -> listeners (Wormholes module)
+         * @param systemWormholes   {systemId, name, rows, pilots, lastScanned, jove}, null: none selected or not in
+         *                          this region
+         */
+        setSystemWormholes(systemWormholes){
+            this._systemWormholes = systemWormholes;
+            for(let listener of this._systemWormholesListeners){
+                listener(systemWormholes);
+            }
+        }
+
+        /**
+         * listen to the wormholes of the selected system (called right away with the current ones)
+         * @param listener  function(systemWormholes)
+         * @returns {function}  removes the listener
+         */
+        onSystemWormholes(listener){
+            this._systemWormholesListeners.add(listener);
+            listener(this._systemWormholes);
+            return () => this._systemWormholesListeners.delete(listener);
+        }
+
+        /**
+         * click on a system -> select it, system modules (and its wormholes) show below the map. Click the selected one
+         * again: close the card of a clicked wormhole
          * -> on the map: select it there (all modules, e.g. signatures)
          * -> not on the map: read only modules (info, killboard, graphs, route) with system data that is not saved.
          *    Region maps never add systems
@@ -2279,17 +2234,11 @@ define([
             if(!mapEl){
                 return;
             }
-            // click on the selected system: hide/show its wormhole card ("soft deselect"), it stays selected
+            // click on the selected system: it stays selected
             if(systemId && systemId === this.getActiveSystemId()){
-                if(this._cardHiddenSystemId === systemId){
-                    this._cardHiddenSystemId = 0;
-                    this.drawOverlays();
-                }else{
-                    this.hideCard();
-                }
+                this.hideCard();
                 return;
             }
-            this._cardHiddenSystemId = 0;
             this._whCardConnectionId = 0;
             let systemEl = this.getSystemElement(systemId);
             if(systemEl){
@@ -2353,7 +2302,7 @@ define([
                 ['Scanned', svgIcon(iconDot('pf-region-map-scan-fresh', 'scan')), `bright: signatures pasted in the last ${RegionMap.scanFreshAge / 3600}h`],
                 ['', svgIcon(iconDot('pf-region-map-scan-aging', 'scan')), `slightly dimmed: scanned in the last ${RegionMap.scanRecentAge / 3600}h`],
                 ['', svgIcon(iconDot('pf-region-map-scan-old', 'scan')), `dark: scanned in the last ${RegionMap.scanStaleAge / 3600}h`],
-                ['', svgIcon(iconDot('pf-region-map-scan-never', 'scan')), `muted (washed out): not scanned in ${RegionMap.scanStaleAge / 3600}h or never (the card shows the age)`],
+                ['', svgIcon(iconDot('pf-region-map-scan-never', 'scan')), `muted (washed out): not scanned in ${RegionMap.scanStaleAge / 3600}h or never (the Wormholes module shows the age)`],
                 // wormholes: icon in the dot, glow, card rows and lines share the color
                 ['Wormholes', svgIcon(iconDot('pf-region-map-node-wh pf-region-map-wh-normal', 'wh')),
                     'wormholes here (icon and glow: most urgent wormhole)'],
@@ -2361,11 +2310,10 @@ define([
                     'leaving the region: the tag (⇄ where it leads · size) is a wormhole, plain names are systems. Click it (or a line) for its card, right click for its menu'],
                 ['', `<span class="pf-region-map-legend-size">${Object.values(RegionMap.interestIcons).join(' ')}</span>`,
                     'wanted wormholes (tags, lines and cards): 🛸 drifter space, 🔹 frigates only (S holes and C13), ✨ Wolf-Rayet. The share button lists them'],
-                ['', `<svg width="230" height="48" viewBox="0 0 230 48">${RegionMap.newWormholeCard([
-                    {label: 'C5 J115522', size: 'L', used: 0.1, mass: 'stable', state: 'new', text: '', to: '', name: 'abc-123', type: '', connectionId: 1},
-                    {label: 'C2 J130709', size: 'M', used: 0.8, mass: 'critical', timeEol: true, eolMarked: true, stageType: 'wh_eol1', state: 'eol', text: '', to: '', name: 'xyz-789', type: '', connectionId: 1}
-                ], 'G-5EN2 wormholes').outerHTML}</svg>`, 'selected system: its wormholes with the signature ID on this side, size, time left, lifetime and mass. ' +
-                    'Click S/M/L/XL, 1d/4h/1h or a mass bar to set it, copy: the wormholes as text for Discord', true],
+                ['', `<svg width="230" height="34" viewBox="0 0 230 34">${RegionMap.newWormholeCard([
+                    {label: 'C5 J115522', size: 'L', used: 0.1, mass: 'stable', state: 'new', text: '', to: '', name: 'abc-123', type: '', connectionId: 1}
+                ], 'G-5EN2 ⇄ C5 J115522').outerHTML}</svg>`, 'card of a clicked wormhole (the selected system\'s wormholes are in the Wormholes module below the map): ' +
+                    'signature ID on this side, size, time left, lifetime and mass. Click S/M/L/XL, 1d/4h/1h or a mass bar to set it', true],
                 ['', '<span class="pf-region-map-legend-size">1d 4h 1h</span>', 'lifetime seen in game (show info): under 1 day, 4 hours, 1 hour left. ' +
                     'The countdown is capped from when it was set, so set it again when it changes'],
                 ['', '<span class="pf-region-map-legend-size">S M L XL</span>', 'size: largest ships that fit (small, medium, large, capitals)'],
@@ -2397,7 +2345,7 @@ define([
                 `<tr><th>${title}</th><td>${icon}</td><td>${text}</td></tr>`).join('') + '</table>' +
                 '<div class="pf-region-map-legend-hint">' +
                 'Hover a system: name, last scan and its wormholes (where they lead, age, time left). ' +
-                'Click a system for its details (click it again to hide or show its wormhole card), click a wormhole line for its menu (mass, EOL, ...). ' +
+                'Click a system for its details and wormholes (below the map), click a wormhole line or tag for its card, right click for its menu (mass, EOL, ...). ' +
                 'Add where a wormhole leads with the + in the signature "Leads to" field. ' +
                 'Scroll or pinch to zoom, drag to pan, drag the bottom right corner to change the map height.</div>';
             return legendEl;
