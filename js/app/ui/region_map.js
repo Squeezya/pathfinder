@@ -57,8 +57,9 @@ define([
             this._fitEl = newButton('fa-expand-arrows-alt', 'Fit the whole region');
             this._toggleEl = newButton('fa-sitemap', 'Switch to the standard map (boxes and connections, read-only). Click again for the region view');
             this._legendButtonEl = newButton('fa-question', 'Legend');
+            this._copyEl = newButton('fa-copy', 'Copy the open wormholes of the whole region as text for Discord (markdown)');
             this._titleEl = Object.assign(document.createElement('span'), {className: 'pf-region-map-title'});
-            toolbarEl.append(this._titleEl, this._fitEl, this._toggleEl, this._legendButtonEl);
+            toolbarEl.append(this._titleEl, this._copyEl, this._fitEl, this._toggleEl, this._legendButtonEl);
 
             // legend (hidden until the "?" button is clicked)
             this._legendEl = RegionMap.newLegendElement();
@@ -675,7 +676,7 @@ define([
                     type: [type, typeTo !== to ? typeTo : ''].filter(Boolean).join(' '), label, size,
                     mass: critical ? 'critical' : (reduced ? 'reduced' : 'stable'),
                     used: Math.min(1, Math.max(0, 1 - left / lifetimeSec)), timeEol: eol || (left > 0 && left < RegionMap.whEolTime),
-                    critical, reduced, born: Math.floor(sig.created) || 0, closes: left > 0 ? Math.floor(now + left) : 0,
+                    critical, reduced, massKnown: !!connection, born: Math.floor(sig.created) || 0, closes: left > 0 ? Math.floor(now + left) : 0,
                     estimated: !knownLifetime && !(eol && connection.eolUpdated),
                     state, text: parts.join(', ')};
             });
@@ -734,7 +735,7 @@ define([
                 size: sizeType && Init.wormholeSizes[sizeType] ? Init.wormholeSizes[sizeType].label : '',
                 mass: critical ? 'critical' : (reduced ? 'reduced' : 'stable'),
                 used: age ? Math.min(1, Math.max(0, 1 - left / lifetimeSec)) : 0, timeEol: eol || (age > 0 && left < RegionMap.whEolTime),
-                critical, reduced, born: age ? Math.floor(connection.created) : 0, closes: age && left > 0 ? Math.floor(now + left) : 0,
+                critical, reduced, massKnown: connection.scope === 'wh' ? true : null, born: age ? Math.floor(connection.created) : 0, closes: age && left > 0 ? Math.floor(now + left) : 0,
                 estimated: !(eol && eolUpdated),
                 state, text: parts.join(', ')};
         }
@@ -1288,9 +1289,9 @@ define([
                 }
                 let cls = RegionMap.getConnectionClass(connection, whStateByConnection.get(connection.id));
 
-                // card rows (selected system): connections without a linked signature on that side
+                // card rows (selected system card, region report): connections without a linked signature on that side
                 for(let [node, systemId] of [[a, connection.source.systemId], [b, connection.target.systemId]]){
-                    if(node && node.system.id === mapData.activeSystemId){
+                    if(node){
                         let rows = whRowsByNode.get(node) || [];
                         if(!rows.some(row => row.connectionId === connection.id)){
                             rows.push(RegionMap.getConnectionWormhole(connection, systemId, mapData));
@@ -1372,6 +1373,17 @@ define([
                     this.fitStubTag(groupEl);
                 }
             }
+
+            // region report (copy button): systems of this region, open wormholes only
+            this._reportSystems = [...whRowsByNode]
+                .filter(([node]) => !node.border)
+                .map(([node, rows]) => ({
+                    name: node.system.name,
+                    lastScanned: Util.getObjVal(mapData.systems.get(node.system.id) || {}, 'lastScanned') || 0,
+                    rows: rows.filter(row => row.state !== 'gone')
+                }))
+                .filter(system => system.rows.length)
+                .sort((x, y) => x.name.localeCompare(y.name));
 
             // wormhole card of the selected system (all its wormholes, editable) ----------------------------------------
             // -> hidden by a click on the selected system, until another system gets selected
@@ -1527,6 +1539,7 @@ define([
          */
         setObserver(){
             this._fitEl.addEventListener('click', () => this.fitView());
+            this._copyEl.addEventListener('click', () => this.copyRegionReport());
 
             this._legendButtonEl.addEventListener('click', () => {
                 let show = this._legendEl.classList.toggle('in');
@@ -1687,9 +1700,35 @@ define([
         }
 
         /**
+         * copy the open wormholes of every system in this region as Discord markdown
+         */
+        copyRegionReport(){
+            let systems = this._reportSystems || [];
+            let regionName = (this._regionData || {}).name || 'Region';
+            if(!systems.length){
+                Util.showNotify({title: 'Nothing to copy', text: `No open wormholes in ${regionName}`, type: 'info'});
+                return;
+            }
+            let text = RegionMap.getRegionReport(regionName, systems);
+            let count = systems.reduce((sum, system) => sum + system.rows.length, 0);
+            let fail = () => Util.showNotify({title: 'Copy failed', text: 'Clipboard not available in this browser', type: 'error'});
+            if(!navigator.clipboard){
+                fail();
+                return;
+            }
+            navigator.clipboard.writeText(text).then(() => {
+                if(text.length > RegionMap.discordMaxLength){
+                    Util.showNotify({title: 'Copied, but long', text: `${text.length} characters: Discord allows ${RegionMap.discordMaxLength} per message. Split it before posting`, type: 'warning'});
+                }else{
+                    Util.showNotify({title: 'Copied', text: `${count} wormhole${count === 1 ? '' : 's'} in ${systems.length} system${systems.length === 1 ? '' : 's'}, paste them in Discord`, type: 'success'});
+                }
+            }, fail);
+        }
+
+        /**
          * Discord markdown of a system's wormholes, e.g.
          *   **G-5EN2** wormholes
-         *   - `JRW-923` → **C3 J130709** (T458 C3) · L · found <t:1795915927:R> · closes <t:1795973527:R> at the latest · EOL
+         *   - `JRW-923` → **C3 J130709** (T458 C3) · L · found <t:1795915927:R> · closes <t:1795973527:R> at the latest · EOL · mass reduced
          * -> <t:unix:R>: Discord shows a live relative time ("2 hours ago", "in 14 hours"), no clock time, so the report
          *    stays right later without anyone doing the math
          * @param systemName
@@ -1697,24 +1736,48 @@ define([
          * @returns {string}
          */
         static getWormholeReport(systemName, rows){
-            let lines = [`**${systemName}** wormholes`];
-            for(let row of rows){
-                let parts = [row.size];
-                if(row.born){
-                    parts.push(`found <t:${row.born}:R>`);
-                }
-                if(row.closes){
-                    // lifetime is a maximum: mass can collapse it earlier, and it may have spawned before it was found
-                    parts.push(`closes <t:${row.closes}:R> at the latest${row.estimated ? ' (est.)' : ''}`);
-                }else if(row.born){
-                    parts.push('probably closed');
-                }
-                parts.push(row.eolMarked ? 'EOL' : '', row.critical ? 'mass critical' : (row.reduced ? 'mass reduced' : ''));
-                parts = parts.filter(Boolean);
-                lines.push(`- ${row.name ? `\`${row.name.toUpperCase()}\` → ` : ''}**${row.label}**` +
-                    `${row.type ? ` (${row.type})` : ''}${parts.length ? ' · ' + parts.join(' · ') : ''}`);
+            return [`**${systemName}** wormholes`, ...rows.map(row => RegionMap.getWormholeReportLine(row))].join('\n');
+        }
+
+        /**
+         * Discord markdown of the open wormholes of a region, a block per system
+         *   **Providence** wormholes
+         *   **G-5EN2** · scanned <t:1795915927:R>
+         *   - `JRW-923` → ...
+         * @param regionName
+         * @param systems   [{name, lastScanned, rows}]
+         * @returns {string}
+         */
+        static getRegionReport(regionName, systems){
+            let lines = [`**${regionName}** wormholes`];
+            for(let system of systems){
+                lines.push('', `**${system.name}** · ${system.lastScanned ? `scanned <t:${Math.floor(system.lastScanned)}:R>` : 'not scanned'}`);
+                lines.push(...system.rows.map(row => RegionMap.getWormholeReportLine(row)));
             }
             return lines.join('\n');
+        }
+
+        /**
+         * one wormhole of a report: "- `JRW-923` → **C3 J130709** (T458 C3) · L · found ... · mass stable"
+         * @param row       getWormholes() row
+         * @returns {string}
+         */
+        static getWormholeReportLine(row){
+            let parts = [row.size];
+            if(row.born){
+                parts.push(`found <t:${row.born}:R>`);
+            }
+            if(row.closes){
+                // lifetime is a maximum: mass can collapse it earlier, and it may have spawned before it was found
+                parts.push(`closes <t:${row.closes}:R> at the latest${row.estimated ? ' (est.)' : ''}`);
+            }else if(row.born){
+                parts.push('probably closed');
+            }
+            // mass: only known from a linked wormhole connection (signature alone: unknown, jump bridge: none)
+            parts.push(row.eolMarked ? 'EOL' : '', row.massKnown === null ? '' : (row.massKnown ? `mass ${row.mass}` : 'mass unknown'));
+            parts = parts.filter(Boolean);
+            return `- ${row.name ? `\`${row.name.toUpperCase()}\` → ` : ''}**${row.label}**` +
+                `${row.type ? ` (${row.type})` : ''}${parts.length ? ' · ' + parts.join(' · ') : ''}`;
         }
 
         /**
@@ -1922,6 +1985,7 @@ define([
     RegionMap.scanFreshAge = 4 * 3600;                              // s since the last scan: older -> slightly dimmed dot
     RegionMap.scanRecentAge = 12 * 3600;                            // s since the last scan: older -> dark dot
     RegionMap.scanStaleAge = 24 * 3600;
+    RegionMap.discordMaxLength = 2000;      // characters per message (without Nitro)
     RegionMap.stubTagGap = 8;                                       // px between the stub end and its label tag
     RegionMap.stubTagPadX = 3;                                      // px tag padding around the label text
     RegionMap.stubTagPadY = 1;                             // s since the last scan: older (or never) -> muted dot
