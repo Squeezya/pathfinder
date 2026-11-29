@@ -173,9 +173,9 @@ define([
          * @returns {HTMLElement|null}
          */
         /**
-         * set size, EOL or mass of a wormhole connection (card buttons), saved with the next map update
+         * set size, lifetime stage (<1d, <4h, <1h) or mass of a wormhole connection (card buttons), saved with the next map update
          * @param connectionId
-         * @param action    "size:wh_jump_mass_l", "eol", "mass:wh_reduced"
+         * @param action    "size:wh_jump_mass_l", "stage:wh_eol1", "mass:wh_reduced"
          */
         setWormholeType(connectionId, action){
             let connection = connectionId ? $().getConnectionById(this._mapId, connectionId) : null;
@@ -187,9 +187,9 @@ define([
             if(kind === 'size'){
                 // click the active size again: unknown
                 MapUtil.setConnectionJumpMassType(connection, connection.hasType(type) ? undefined : type);
-            }else if(kind === 'eol'){
-                let eol = MapUtil.allConnectionEolStatusTypes().some(eolType => connection.hasType(eolType));
-                MapUtil.setConnectionEolStatusType(connection, eol ? undefined : 'wh_eol1');
+            }else if(kind === 'stage'){
+                // click the active stage again: none
+                MapUtil.setConnectionLifetimeType(connection, connection.hasType(type) ? undefined : type);
             }else if(kind === 'mass'){
                 MapUtil.setConnectionMassStatusType(connection, type);
             }else{
@@ -532,7 +532,18 @@ define([
                 if(pending){
                     if(Date.now() - pending.time < RegionMap.pendingTypesTime){
                         let other = (connectionData.type || []).filter(type => !type.startsWith('wh_'));
-                        connectionData = Object.assign({}, connectionData, {type: [...other, ...pending.types]});
+                        let stamps = {};
+                        // stage just set here: its timer starts now (the server sets the same on save)
+                        let eolTypes = MapUtil.allConnectionEolStatusTypes();
+                        let oldEol = (connectionData.type || []).find(type => eolTypes.includes(type));
+                        let newEol = pending.types.find(type => eolTypes.includes(type));
+                        if(newEol && newEol !== oldEol){
+                            stamps.eolUpdated = Math.floor(pending.time / 1000);
+                        }
+                        if(pending.types.includes('wh_decay') && !(connectionData.type || []).includes('wh_decay')){
+                            stamps.decayUpdated = Math.floor(pending.time / 1000);
+                        }
+                        connectionData = Object.assign({}, connectionData, stamps, {type: [...other, ...pending.types]});
                     }else{
                         this._pendingTypes.delete(connectionData.id);
                     }
@@ -617,6 +628,7 @@ define([
                 let connection = sig.connectionId ? connectionsById.get(sig.connectionId) : null;
                 let connectionTypes = connection ? (connection.type || []) : [];
                 let eol = connectionTypes.some(type => type.startsWith('wh_eol'));
+                let stage = RegionMap.getLifetimeStage(connectionTypes, connection || {}, now);
                 let critical = connectionTypes.includes('wh_critical');
                 let reduced = connectionTypes.includes('wh_reduced');
 
@@ -638,9 +650,10 @@ define([
                     // destination not known yet: class and wormhole type, else the signature
                     label = to !== '?' ? [to, type].filter(Boolean).join(' ') : `${(sig.name || '').toUpperCase()} ?`;
                 }
-                // EOL set on the connection: in-game EOL lasts up to 4h from then
-                if(eol && connection.eolUpdated){
-                    left = Math.min(left, RegionMap.whEolTime - (now - connection.eolUpdated));
+                // lifetime stage seen in game (<1d, <4h, <1h): at most that long from when it was set
+                // -> unknown lifetime (assumed): the stage replaces the guess
+                if(stage.left !== null){
+                    left = knownLifetime ? Math.min(left, stage.left) : stage.left;
                 }
 
                 let state = 'normal';
@@ -656,12 +669,13 @@ define([
 
                 let parts = [`${RegionMap.formatAge(age)} old`];
                 if(left > 0){
-                    parts.push(`${knownLifetime ? '' : '~'}${RegionMap.formatAge(left)} left${knownLifetime ? '' : ' (lifetime unknown, assumed ' + RegionMap.whDefaultLifetime + 'h)'}`);
+                    let assumed = !knownLifetime && stage.left === null;
+                    parts.push(`${assumed ? '~' : ''}${RegionMap.formatAge(left)} left${assumed ? ' (lifetime unknown, assumed ' + RegionMap.whDefaultLifetime + 'h)' : ''}`);
                 }else{
                     parts.push('probably closed');
                 }
-                if(eol){
-                    parts.push('marked EOL');
+                if(stage.type){
+                    parts.push(RegionMap.whStages[stage.type].text);
                 }
                 if(critical){
                     parts.push('mass critical');
@@ -676,9 +690,9 @@ define([
                 return {name: sig.name, connectionId: connection ? connection.id : null, to, eolMarked: eol,
                     type: [type, typeTo !== to ? typeTo : ''].filter(Boolean).join(' '), label, size,
                     mass: critical ? 'critical' : (reduced ? 'reduced' : 'stable'),
-                    used: Math.min(1, Math.max(0, 1 - left / lifetimeSec)), timeEol: eol || (left > 0 && left < RegionMap.whEolTime),
+                    used: RegionMap.getTimeUsed(age, left, lifetimeSec), timeEol: eol || (left > 0 && left < RegionMap.whEolTime),
                     critical, reduced, massKnown: !!connection, born: Math.floor(sig.created) || 0, closes: left > 0 ? Math.floor(now + left) : 0,
-                    estimated: !knownLifetime && !(eol && connection.eolUpdated),
+                    estimated: !knownLifetime && stage.left === null, stageType: stage.type,
                     state, text: parts.join(', ')};
             });
         }
@@ -694,6 +708,47 @@ define([
                 label = `${systemData.security} ${label}`;
             }
             return label;
+        }
+
+        /**
+         * share of the lifetime used: age / (age + time left) -> stays right when a stage (<1d, <4h) changes the time
+         * left. Without an age: by the lifetime
+         * @param age           s since found
+         * @param left          s left
+         * @param lifetimeSec   s lifetime (type or assumed)
+         * @returns {number}    0..1
+         */
+        static getTimeUsed(age, left, lifetimeSec){
+            if(left <= 0){
+                return 1;
+            }
+            return Math.min(1, Math.max(0, age > 0 ? age / (age + left) : 1 - left / lifetimeSec));
+        }
+
+        /**
+         * lifetime stage of a wormhole connection, as seen in game (show info) and set on the connection
+         * -> each stage caps the time left, counted from when it was set: <1d 24h, <4h 4h, <1h 1h, zombie 0
+         * -> EOL phase and "<1d" can both be set (standard map menu): the smaller cap wins
+         * @param types         connection types
+         * @param connection    map data connection (eolUpdated, decayUpdated: unix s)
+         * @param now           unix s
+         * @returns {{type: string, left: number|null}}   type: most advanced stage set, left: s left by the stages
+         */
+        static getLifetimeStage(types, connection, now){
+            let type = '';
+            let left = null;
+            for(let [stageType, stage] of Object.entries(RegionMap.whStages)){
+                if(!types.includes(stageType)){
+                    continue;
+                }
+                type = stageType;       // whStages: least to most advanced
+                let since = connection[stage.updated];
+                if(since){
+                    let stageLeft = stage.time - (now - since);
+                    left = left === null ? stageLeft : Math.min(left, stageLeft);
+                }
+            }
+            return {type, left};
         }
 
         /**
@@ -713,9 +768,9 @@ define([
             let age = connection.created ? Math.max(0, now - connection.created) : 0;
             let lifetimeSec = RegionMap.whDefaultLifetime * 3600;
             let left = lifetimeSec - age;
-            let eolUpdated = Util.getObjVal(mapData.connectionsById.get(connection.id) || {}, 'eolUpdated');
-            if(eol && eolUpdated){
-                left = Math.min(left, RegionMap.whEolTime - (now - eolUpdated));
+            let stage = RegionMap.getLifetimeStage(types, mapData.connectionsById.get(connection.id) || {}, now);
+            if(stage.left !== null){
+                left = stage.left;      // lifetime unknown here (assumed): the stage replaces the guess
             }
             let sizeType = types.find(type => type.startsWith('wh_jump_mass_'));
             let state = connection.scope === 'wh' ? RegionMap.getConnectionState(connection) : 'normal';
@@ -723,8 +778,8 @@ define([
             if(age){
                 parts.push(`${RegionMap.formatAge(age)} old`);
             }
-            if(eol){
-                parts.push('marked EOL');
+            if(stage.type){
+                parts.push(RegionMap.whStages[stage.type].text);
             }
             if(critical){
                 parts.push('mass critical');
@@ -735,15 +790,17 @@ define([
                 label: (connection.scope === 'wh' ? '' : 'JB ') + RegionMap.getSystemLabel(other),
                 size: sizeType && Init.wormholeSizes[sizeType] ? Init.wormholeSizes[sizeType].label : '',
                 mass: critical ? 'critical' : (reduced ? 'reduced' : 'stable'),
-                used: age ? Math.min(1, Math.max(0, 1 - left / lifetimeSec)) : 0, timeEol: eol || (age > 0 && left < RegionMap.whEolTime),
-                critical, reduced, massKnown: connection.scope === 'wh' ? true : null, born: age ? Math.floor(connection.created) : 0, closes: age && left > 0 ? Math.floor(now + left) : 0,
-                estimated: !(eol && eolUpdated),
+                used: age || stage.left !== null ? RegionMap.getTimeUsed(age, left, lifetimeSec) : 0,
+                timeEol: eol || ((age > 0 || stage.left !== null) && left < RegionMap.whEolTime),
+                critical, reduced, massKnown: connection.scope === 'wh' ? true : null, born: age ? Math.floor(connection.created) : 0,
+                closes: (age || stage.left !== null) && left > 0 ? Math.floor(now + left) : 0,
+                estimated: stage.left === null, stageType: stage.type,
                 state, text: parts.join(', ')};
         }
 
         /**
-         * wormhole card of the selected system: a row per wormhole -> destination, size, time used, EOL, mass
-         * -> size (S/M/L/XL), EOL and mass bars are buttons (data-wh-action) if the row has a connection
+         * wormhole card of the selected system: a row per wormhole -> destination, size, time used, lifetime stage, mass
+         * -> size (S/M/L/XL), stage (1d/4h/1h) and mass bars are buttons (data-wh-action) if the row has a connection
          * -> drawn at 0,0 in base px, placed by placeWormholeCards()
          * @param rows      getWormholes() rows
          * @param title     header (system name)
@@ -757,7 +814,9 @@ define([
             let textW = Math.max(...rows.map(row => row.label.length)) * RegionMap.cardCharWidth;
             let x0 = pad + sigW + textW + 8;
             let sizes = [['S', 'wh_jump_mass_s', 10], ['M', 'wh_jump_mass_m', 10], ['L', 'wh_jump_mass_l', 10], ['XL', 'wh_jump_mass_xl', 14]];
-            let pieX = x0 + 54, eolX = pieX + 8, massX = eolX + 25;
+            let stages = Object.entries(RegionMap.whStages).filter(([, stage]) => stage.button);
+            let stageW = 12;
+            let pieX = x0 + 54, eolX = pieX + 8, massX = eolX + stages.length * (stageW + 1) + 4;
             let copyW = copy ? 26 : 0;
             let w = Math.max(massX + 17 + pad, pad * 2 + title.length * RegionMap.cardCharWidth + (copy ? copyW + 6 : 0));
             let h = headH + rows.length * rowH + pad * 2 - 2;
@@ -797,7 +856,7 @@ define([
                 let titleEl = svgEl('title');
                 titleEl.textContent = `${row.name ? row.name.toUpperCase() + ' → ' : ''}${row.to}${row.type ? ` (${row.type})` : ''}` +
                     `${row.size ? `, size ${row.size}` : ''}: ${row.text}` +
-                    (editable ? '\nSize, EOL and mass bars: click to set' :
+                    (editable ? '\nSize, lifetime seen in game (1d/4h/1h left) and mass bars: click to set' :
                         '\nno connection yet: set "Leads to" in the signature first');
                 let labelEl = svgEl('text', {class: 'pf-region-map-whrow-label', x: pad + sigW, y: 3.2});
                 labelEl.textContent = row.label;
@@ -833,13 +892,15 @@ define([
                 }
                 rowEl.append(pieEl);
 
-                // EOL toggle
-                let eolEl = svgEl('g', {class: 'pf-region-map-whseg pf-region-map-wheol' + (row.eolMarked ? ' pf-region-map-whseg-on' : ''),
-                    transform: `translate(${eolX},0)`});
-                let eolTextEl = svgEl('text', {x: 10, y: 2.6, 'text-anchor': 'middle'});
-                eolTextEl.textContent = 'EOL';
-                eolEl.append(svgEl('rect', {y: -5.5, width: 20, height: 11, rx: 2}), eolTextEl);
-                rowEl.append(editable ? action(eolEl, 'eol') : eolEl);
+                // lifetime stage seen in game: under 1 day, 4h, 1h left (active one highlighted)
+                stages.forEach(([type, stage], i) => {
+                    let stageEl = svgEl('g', {class: `pf-region-map-whseg pf-region-map-whstage-${stage.button}` +
+                        (row.stageType === type ? ' pf-region-map-whseg-on' : ''), transform: `translate(${eolX + i * (stageW + 1)},0)`});
+                    let stageTextEl = svgEl('text', {x: stageW / 2, y: 2.6, 'text-anchor': 'middle'});
+                    stageTextEl.textContent = stage.button;
+                    stageEl.append(svgEl('rect', {y: -5.5, width: stageW, height: 11, rx: 2}), stageTextEl);
+                    rowEl.append(editable ? action(stageEl, `stage:${type}`) : stageEl);
+                });
 
                 // mass: 3 bars stable, 2 reduced, 1 critical -> click bar 1/2/3 to set critical/reduced/stable
                 let massEl = svgEl('g', {class: 'pf-region-map-whrow-mass', transform: `translate(${massX},0)`});
@@ -1729,7 +1790,7 @@ define([
         /**
          * Discord markdown of a system's wormholes, e.g.
          *   **G-5EN2** wormholes
-         *   - `JRW-923` → **C3 J130709** T458 · L · 🟡 reduced · ⌛ EOL · found <t:1795915927:R> · closes max <t:1795973527:R>
+         *   - `JRW-923` → **C3 J130709** T458 · L · 🟡 reduced · ⌛ <4h · found <t:1795915927:R> · closes max <t:1795973527:R>
          * -> <t:unix:R>: Discord shows a live relative time ("2 hours ago", "in 14 hours"), no clock time, so the report
          *    stays right later without anyone doing the math
          * @param systemName
@@ -1759,7 +1820,7 @@ define([
         }
 
         /**
-         * one wormhole of a report, short: "- `JRW-923` → **C3 J130709** K162 · L · 🟢 stable · ⌛ EOL · found <t:..:R> · closes max <t:..:R>"
+         * one wormhole of a report, short: "- `JRW-923` → **C3 J130709** K162 · L · 🟢 stable · ⌛ <4h · found <t:..:R> · closes max <t:..:R>"
          * -> "max": the lifetime is a maximum (mass can collapse it earlier, it may have spawned before it was found),
          *    "~": lifetime of the type unknown, assumed
          * @param row       getWormholes() row
@@ -1768,13 +1829,13 @@ define([
         static getWormholeReportLine(row){
             // mass: not marked reduced/critical -> stable (>50%), same as the card. Jump bridge: no mass
             let mass = row.massKnown === null ? '' : RegionMap.reportMassIcons[row.mass];
-            let parts = [row.size, mass, row.eolMarked ? '⌛ EOL' : ''];
+            let parts = [row.size, mass, row.stageType ? RegionMap.whStages[row.stageType].report : ''];
             if(row.born){
                 parts.push(`found <t:${row.born}:R>`);
             }
             if(row.closes){
                 parts.push(`closes max ${row.estimated ? '~' : ''}<t:${row.closes}:R>`);
-            }else if(row.born){
+            }else if(row.born && row.stageType !== 'wh_eol3'){
                 parts.push('closed?');
             }
             parts = parts.filter(Boolean);
@@ -1889,15 +1950,17 @@ define([
                     'leaving the region: the tag (⇄ where it leads · size) is a wormhole, plain names are systems. Click it for its menu'],
                 ['', `<svg width="230" height="48" viewBox="0 0 230 48">${RegionMap.newWormholeCard([
                     {label: 'C5 J115522', size: 'L', used: 0.1, mass: 'stable', state: 'new', text: '', to: '', name: 'abc-123', type: '', connectionId: 1},
-                    {label: 'C2 J130709', size: 'M', used: 0.8, mass: 'critical', timeEol: true, eolMarked: true, state: 'eol', text: '', to: '', name: 'xyz-789', type: '', connectionId: 1}
-                ], 'G-5EN2 wormholes').outerHTML}</svg>`, 'selected system: its wormholes with the signature ID on this side, size, time used, EOL and mass. ' +
-                    'Click S/M/L/XL, EOL or a mass bar to set it, copy: the wormholes as text for Discord', true],
+                    {label: 'C2 J130709', size: 'M', used: 0.8, mass: 'critical', timeEol: true, eolMarked: true, stageType: 'wh_eol1', state: 'eol', text: '', to: '', name: 'xyz-789', type: '', connectionId: 1}
+                ], 'G-5EN2 wormholes').outerHTML}</svg>`, 'selected system: its wormholes with the signature ID on this side, size, time used, lifetime and mass. ' +
+                    'Click S/M/L/XL, 1d/4h/1h or a mass bar to set it, copy: the wormholes as text for Discord', true],
+                ['', '<span class="pf-region-map-legend-size">1d 4h 1h</span>', 'lifetime seen in game (show info): under 1 day, 4 hours, 1 hour left. ' +
+                    'The countdown is capped from when it was set, so set it again when it changes'],
                 ['', '<span class="pf-region-map-legend-size">S M L XL</span>', 'size: largest ships that fit (small, medium, large, capitals)'],
                 ['', `<svg class="pf-region-map-whcard" width="40" height="12" viewBox="-6 -6 40 12">${[[0.25, ''], [0.7, ''], [0.9, ' pf-region-map-time-eol']].map(([used, cls], i) => {
                     let angle = used * 2 * Math.PI;
                     return `<g class="${cls.trim()}" transform="translate(${i * 13},0)"><g class="pf-region-map-whrow-time"><circle r="4.5"/>` +
                         `<path class="pf-region-map-whrow-used" d="M0,0 L0,-4.5 A4.5,4.5 0 ${used > 0.5 ? 1 : 0},1 ${(4.5 * Math.sin(angle)).toFixed(2)},${(-4.5 * Math.cos(angle)).toFixed(2)} Z"/></g></g>`;
-                }).join('')}</svg>`, `time used of its lifetime (red: under ${RegionMap.whEolTime / 3600}h left or marked EOL)`],
+                }).join('')}</svg>`, `time used of its lifetime (red: under ${RegionMap.whEolTime / 3600}h left or marked 4h/1h)`],
                 ['', `<svg width="44" height="12" viewBox="0 -6 44 12">${['stable', 'reduced', 'critical'].map((mass, i) =>
                     `<g class="pf-region-map-whrow pf-region-map-mass-${mass}" transform="translate(${i * 16},-4)"><g class="pf-region-map-whrow-mass">` +
                     [0, 1, 2].map(bar => `<rect x="${bar * 4.5}" width="3" height="8" class="${bar < 3 - i ? 'pf-region-map-whrow-full' : ''}"/>`).join('') +
@@ -1909,7 +1972,7 @@ define([
                     ['gone', 'probably closed (older than its lifetime): only on the card, not on the map']
                 ].map(([state, text]) => ['',
                     svgIcon(line(`pf-region-map-wh pf-region-map-wh-wh pf-region-map-whstate-${state}`, 'path')), `${text} (label, card row and line color)`]),
-                ['', svgIcon(line('pf-region-map-wh pf-region-map-wh-wh pf-region-map-whstate-eol pf-region-map-wh-eol', 'path')), 'dashed: marked EOL on the connection'],
+                ['', svgIcon(line('pf-region-map-wh pf-region-map-wh-wh pf-region-map-whstate-eol pf-region-map-wh-eol', 'path')), 'dashed: marked EOL (4h or 1h) on the connection'],
                 // stargates
                 ['Stargates', svgIcon(line('pf-region-map-link pf-region-map-sec-0')), 'stargate in the constellation'],
                 ['', svgIcon(line('pf-region-map-link pf-region-map-link-constellation pf-region-map-sec-0')), 'to another constellation or region'],
@@ -1996,6 +2059,14 @@ define([
     RegionMap.stubTagPadX = 3;                                      // px tag padding around the label text
     RegionMap.stubTagPadY = 1;                             // s since the last scan: older (or never) -> muted dot
     RegionMap.whNewAge = 2 * 3600;                                  // s since the wormhole sig was found: "new"
+    // lifetime stages seen in game, least to most advanced -> type: time cap from when it was set, timestamp field,
+    // card button, hover and report text
+    RegionMap.whStages = {
+        wh_decay: {time: 24 * 3600, updated: 'decayUpdated', button: '1d', text: 'marked under 1 day left', report: '⏳ <1d'},
+        wh_eol1: {time: 4 * 3600, updated: 'eolUpdated', button: '4h', text: 'marked EOL (under 4h left)', report: '⌛ <4h'},
+        wh_eol2: {time: 3600, updated: 'eolUpdated', button: '1h', text: 'marked EOL (under 1h left)', report: '⌛ <1h'},
+        wh_eol3: {time: 0, updated: 'eolUpdated', button: '', text: 'marked zombie (past its lifetime)', report: '⌛ zombie'}
+    };
     RegionMap.whEolTime = 4 * 3600;                                 // s left: "end of life" (in-game EOL is the last 4h)
     RegionMap.whDefaultLifetime = 16;                               // h, lifetime if the wormhole type is unknown (K162)
     RegionMap.whStateOrder = ['eol', 'reduced', 'new', 'normal', 'gone']; // mark color of a system: first state found
