@@ -864,8 +864,8 @@ define([
          */
         getStubAngle(node, usedAngles, length, label, placedRects){
             let scale = this._nodeScale || 1;
-            let labelW = (label.length * 5.4 + 4) * scale;     // estimate (9px font), svg units
-            let labelH = 11 * scale;
+            let labelW = (label.length * 5.4 + 4 + 2 * RegionMap.stubTagPadX) * scale;  // estimate (9px font, tag), svg units
+            let labelH = 13 * scale;
             let reach = (length + 10) * scale + labelW;
             let near = [...this._layout.nodes.values()].filter(other => other !== node &&
                 Math.abs(other.x - node.x) < reach && Math.abs(other.y - node.y) < reach);
@@ -882,7 +882,7 @@ define([
                 let score = taken.length ? Math.min(...taken.map(t => angleDiff(angle, t))) : Math.PI;
 
                 // label box, same anchoring as the drawn label
-                let lx = node.x + cos * (length + 6) * scale;
+                let lx = node.x + cos * (length + RegionMap.stubTagGap) * scale;
                 let ly = node.y + sin * (length + 6) * scale + (sin > 0.5 ? 4 : (sin < -0.5 ? -2 : 0)) * scale;
                 let x1 = cos > 0.35 ? lx : (cos < -0.35 ? lx - labelW : lx - labelW / 2);
                 let rect = {x1, y1: ly - labelH / 2, x2: x1 + labelW, y2: ly + labelH / 2};
@@ -914,6 +914,25 @@ define([
         }
 
         /**
+         * size the tag (box behind a stub label) to its text. Needs a rendered svg: retried on every placement
+         * @param stubEl
+         */
+        fitStubTag(stubEl){
+            if(stubEl.pfTagFitted || !stubEl.pfLabelEl || !stubEl.pfTagEl){
+                return;
+            }
+            let box = stubEl.pfLabelEl.getBBox();
+            if(box && box.width){
+                let padX = RegionMap.stubTagPadX, padY = RegionMap.stubTagPadY;
+                stubEl.pfTagEl.setAttribute('x', box.x - padX);
+                stubEl.pfTagEl.setAttribute('y', box.y - padY);
+                stubEl.pfTagEl.setAttribute('width', box.width + 2 * padX);
+                stubEl.pfTagEl.setAttribute('height', box.height + 2 * padY);
+                stubEl.pfTagFitted = true;
+            }
+        }
+
+        /**
          * stub label boxes in svg units (obstacles for cards and system labels)
          * @returns {Array<{x1: number, y1: number, x2: number, y2: number}>}
          */
@@ -921,7 +940,7 @@ define([
             let scale = this._nodeScale || 1;
             let rects = [];
             for(let stubEl of this._whLayerEl.querySelectorAll('.pf-region-map-wh-stub')){
-                let box = stubEl.pfLabelEl ? stubEl.pfLabelEl.getBBox() : null;
+                let box = stubEl.pfTagEl ? (this.fitStubTag(stubEl), stubEl.pfTagEl.getBBox()) : null;
                 if(box && box.width && stubEl.pfNode){
                     let n = stubEl.pfNode;
                     rects.push({x1: n.x + box.x * scale, y1: n.y + box.y * scale, x2: n.x + (box.x + box.width) * scale, y2: n.y + (box.y + box.height) * scale});
@@ -1299,20 +1318,25 @@ define([
                         '\nclick: wormhole menu (mass, EOL, ...)';
                     // label outside the stub end, anchored away from the system
                     let textEl = svgEl('text', {
-                        x: x2 + cos * 6,
-                        y: y2 + sin * 6 + 3 + (sin > 0.5 ? 4 : (sin < -0.5 ? -2 : 0)),
+                        x: x2 + cos * (RegionMap.stubTagGap + RegionMap.stubTagPadX * Math.abs(cos)),
+                        y: y2 + sin * RegionMap.stubTagGap + 3 + (sin > 0.5 ? 4 : (sin < -0.5 ? -2 : 0)),
                         'text-anchor': cos > 0.35 ? 'start' : (cos < -0.35 ? 'end' : 'middle')
                     });
+                    // label in a tag (box in the wormhole color): not mistaken for a system name
+                    let tagEl = svgEl('rect', {class: 'pf-region-map-wh-tag', rx: 3, ry: 3});
                     groupEl.pfLabelEl = textEl;
-                    textEl.textContent = label;
+                    groupEl.pfTagEl = tagEl;
+                    textEl.textContent = `⇄ ${label}`;
                     groupEl.append(
                         titleEl,
                         svgEl('line', {x1: 0, y1: 0, x2: x2, y2: y2, class: 'pf-region-map-wh-hit'}),
                         svgEl('line', {x1: 0, y1: 0, x2: x2, y2: y2}),
                         svgEl('circle', {cx: x2, cy: y2, r: 3}),
+                        tagEl,
                         textEl
                     );
                     this._whLayerEl.append(groupEl);
+                    this.fitStubTag(groupEl);
                 }
             }
 
@@ -1681,7 +1705,7 @@ define([
                 ['Wormholes', svgIcon(iconDot('pf-region-map-node-wh pf-region-map-wh-normal', 'wh')),
                     'wormholes here (icon and glow: most urgent wormhole)'],
                 ['', svgIcon('<g class="pf-region-map-wh pf-region-map-wh-wh pf-region-map-whstate-normal pf-region-map-wh-stub"><line x1="-12" y1="6" x2="4" y2="-4"/><circle cx="4" cy="-4" r="3"/></g>'),
-                    'leaving the region (label: where it leads · size). Click it for its menu'],
+                    'leaving the region: the tag (⇄ where it leads · size) is a wormhole, plain names are systems. Click it for its menu'],
                 ['', `<svg width="190" height="48" viewBox="0 0 190 48">${RegionMap.newWormholeCard([
                     {label: 'C5 J115522', size: 'L', used: 0.1, mass: 'stable', state: 'new', text: '', to: '', name: '', type: '', connectionId: 1},
                     {label: 'C2 J130709', size: 'M', used: 0.8, mass: 'critical', timeEol: true, eolMarked: true, state: 'eol', text: '', to: '', name: '', type: '', connectionId: 1}
@@ -1784,7 +1808,10 @@ define([
     RegionMap.labelMinSpacing = 60;                                 // screen px between systems to show labels
     RegionMap.scanFreshAge = 4 * 3600;                              // s since the last scan: older -> slightly dimmed dot
     RegionMap.scanRecentAge = 12 * 3600;                            // s since the last scan: older -> dark dot
-    RegionMap.scanStaleAge = 24 * 3600;                             // s since the last scan: older (or never) -> muted dot
+    RegionMap.scanStaleAge = 24 * 3600;
+    RegionMap.stubTagGap = 8;                                       // px between the stub end and its label tag
+    RegionMap.stubTagPadX = 3;                                      // px tag padding around the label text
+    RegionMap.stubTagPadY = 1;                             // s since the last scan: older (or never) -> muted dot
     RegionMap.whNewAge = 2 * 3600;                                  // s since the wormhole sig was found: "new"
     RegionMap.whEolTime = 4 * 3600;                                 // s left: "end of life" (in-game EOL is the last 4h)
     RegionMap.whDefaultLifetime = 16;                               // h, lifetime if the wormhole type is unknown (K162)
