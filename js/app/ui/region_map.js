@@ -1201,7 +1201,7 @@ define([
             this._leaderLayerEl.replaceChildren();
             for(let cardEl of cards){
                 let node = cardEl.pfNode;
-                let r = cardEl.pfRadius ?? dotR;
+                let r = cardEl.pfRadius === undefined ? dotR : cardEl.pfRadius;     // build parser (esprima): no ??
                 let w = cardEl.pfW * cardScale, h = cardEl.pfH * cardScale;
                 let reach = Math.max(w, h) + r + gap;
                 let near = dots.filter(dot => dot.x2 > node.x - reach * 2 && dot.x1 < node.x + reach * 2 &&
