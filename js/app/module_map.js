@@ -412,6 +412,18 @@ define([
                     return;
                 }
 
+                // another render of this module finished in the meantime (two selections in a row: both removed the
+                // old one, then both render) -> keep only this one, or the module shows twice with different data
+                let tabContentEl = gridArea.closest('.' + Util.config.mapTabContentClass) || gridArea;
+                for(let otherEl of tabContentEl.querySelectorAll('.' + Module.className + '[data-module="' + Module.name + '"]')){
+                    let otherModule = otherEl.getData('module');
+                    if(otherModule instanceof BaseModule){
+                        otherModule.handle('beforeHide');
+                        otherModule.handle('beforeDestroy');
+                    }
+                    otherEl.remove();
+                }
+
                 // find correct position for new moduleElement
                 let position = getModulePosition(gridArea, '.' + Module.className, defaultPosition);
 
@@ -879,7 +891,7 @@ define([
         if(defaultPosition > 0){
             $(parentElement).children(childSelector).each((i, moduleElement) => {
                 position = i + 1;
-                let tempPosition = parseInt(moduleElement.getAttribute('data-position')) || 0;
+                let tempPosition = parseFloat(moduleElement.getAttribute('data-position')) || 0;     // e.g. 3.5: between 3 and 4
                 if(tempPosition >= defaultPosition){
                     position--;
                     return false;
