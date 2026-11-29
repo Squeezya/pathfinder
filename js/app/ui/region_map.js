@@ -931,14 +931,15 @@ define([
 
         /**
          * place the wormhole card of the selected system next to it: free space away from dots, wormhole labels and
-         * the system's gate lines, with a leader line from the dot. Keeps a readable size when zoomed out
+         * the system's gate lines, with a leader line from the dot. Same size on screen at any zoom
          */
         placeWormholeCards(){
             if(!this._layout || !this.isVisible()){
                 return;
             }
             let nodeScale = this._nodeScale || 1;
-            let cardScale = Math.max(nodeScale, (this._unitsPerPx || 1) * RegionMap.cardMinScale);
+            // fixed size on screen (any zoom)
+            let cardScale = (this._unitsPerPx || 1) * RegionMap.cardScreenScale;
             let nodes = [...this._layout.nodes.values()];
             let dotHalf = (RegionMap.dotRadius + 3) * nodeScale;
             let r = RegionMap.dotRadius * nodeScale;
@@ -1782,7 +1783,7 @@ define([
     RegionMap.whDefaultLifetime = 16;                               // h, lifetime if the wormhole type is unknown (K162)
     RegionMap.whStateOrder = ['eol', 'reduced', 'new', 'normal', 'gone']; // mark color of a system: first state found
     RegionMap.whGlyphPath = 'M-0.8,0 A0.8,0.8 0 0,1 0.8,0 A1.6,1.6 0 0,1 -2.4,0 A2.4,2.4 0 0,1 2.4,0 A3.2,3.2 0 0,1 -4,0';
-    RegionMap.cardMinScale = 1;                                     // wormhole card: min svg units per base px / units per screen px
+    RegionMap.cardScreenScale = 1.6;                                // wormhole card: screen px per base px (same size at any zoom)
     RegionMap.pendingTypesTime = 15000;                             // ms: card edits shown before the map data has them
     RegionMap.cardCharWidth = 5.4;                                  // wormhole cards: estimated label char width (9px font)
     RegionMap.dotSpacingRatio = 0.2;                                // dot radius / px between neighbouring systems
