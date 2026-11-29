@@ -520,14 +520,6 @@ $wh-gone:   #7a7a7a;
       stroke-dasharray: 4 3;
     }
 
-    // icons of an interesting ("wanted") wormhole at the middle of a line
-    .pf-region-map-wh-icons {
-      font-size: 10px;
-      stroke: none;
-      fill: colors.$gray-lightest;
-      pointer-events: none;
-    }
-
     // leaving the region: short line with the destination at its end
     &.pf-region-map-wh-stub {
       circle {
@@ -579,6 +571,14 @@ $wh-gone:   #7a7a7a;
         stroke: $color;
       }
     }
+  }
+
+  // icons of an interesting ("wanted") wormhole at the middle of a line (in .pf-region-map-wh-link, next to the path)
+  .pf-region-map-wh-icons {
+    font-size: 10px;
+    stroke: none;
+    fill: colors.$gray-lightest;
+    pointer-events: none;
   }
 
   // wormhole card of the selected system: a row per wormhole (destination, size, time used, EOL, mass) ------------------
