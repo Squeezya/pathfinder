@@ -41,6 +41,10 @@ enum ConnectionType: string
     case WhEol2 = 'wh_eol2';   // Phase 2 (expiring): 0–1 h remaining
     case WhEol3 = 'wh_eol3';   // Phase 3 (zombie): past natural end
 
+    // ── Wormhole decay (under 1 day left, 4–24 h) ─────────────────────────────
+    // Not an EOL phase: no EOL styling, no EOL cleanup. Timestamped in `decayUpdated`
+    case WhDecay = 'wh_decay';
+
     // ── Other ─────────────────────────────────────────────────────────────────
     case PreserveMass = 'preserve_mass';
 

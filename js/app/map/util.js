@@ -1293,6 +1293,24 @@ define([
     };
 
     /**
+     * all wormhole lifetime stages: "under 1 day left" (wh_decay) and the EOL phases
+     * @returns {string[]}
+     */
+    let allConnectionLifetimeTypes = () => {
+        return ['wh_decay', ...allConnectionEolStatusTypes()];
+    };
+
+    /**
+     * set/change/remove the lifetime stage of a connection (one at a time)
+     * -> lifetimeType == undefined will remove (all) existing lifetime types
+     * @param connection
+     * @param lifetimeType
+     */
+    let setConnectionLifetimeType = (connection, lifetimeType) => {
+        setUniqueConnectionType(connection, lifetimeType, allConnectionLifetimeTypes());
+    };
+
+    /**
      * set/change/remove connection mass status of connection
      * -> statusType == undefined will remove (all) existing mass status types
      * @param connection
@@ -2360,6 +2378,8 @@ define([
         getDefaultConnectionTypeByScope: getDefaultConnectionTypeByScope,
         allConnectionEolStatusTypes: allConnectionEolStatusTypes,
         setConnectionEolStatusType: setConnectionEolStatusType,
+        allConnectionLifetimeTypes: allConnectionLifetimeTypes,
+        setConnectionLifetimeType: setConnectionLifetimeType,
         allConnectionMassStatusTypes: allConnectionMassStatusTypes,
         allConnectionJumpMassTypes: allConnectionJumpMassTypes,
         setConnectionMassStatusType: setConnectionMassStatusType,
