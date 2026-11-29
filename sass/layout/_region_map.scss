@@ -96,6 +96,15 @@ $wh-states: (new: $wh-new, normal: $wh-normal, reduced: $wh-reduced, eol: $wh-eo
 // time fill levels by the share of the lifetime left (wormhole tags, card rows, Wormholes module)
 $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, eol: $wh-eol);
 
+// selected system: the dot's own color (no 0%/100% frames) -> white -> own color, the ring a bit wider
+@keyframes pf-region-map-selected-dot {
+  50% { fill: #{colors.$gray-lightest}; }
+}
+
+@keyframes pf-region-map-selected-ring {
+  50% { transform: scale(1.18); stroke-opacity: 0.6; }
+}
+
 @keyframes pf-region-map-wh-eol {
   0%, 100% { fill: rgba(colors.$gray-darkest, 0.9); }
   50%      { fill: rgba(#ff4040, 0.45); }
@@ -307,10 +316,24 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
 
     // selected on the map (system modules below show this system)
     // selected: white ring with a small gap around the dot (hover: white border on the dot itself)
+    // -> easy to find: the dot fades to white and back, the ring breathes a little
     &.pf-region-map-node-active {
       .pf-region-map-ring {
         stroke: colors.$gray-lightest;
         stroke-width: 2;
+        transform-box: fill-box;
+        transform-origin: center;
+        animation: pf-region-map-selected-ring 1.6s ease-in-out infinite;
+      }
+
+      .pf-region-map-dot {
+        animation: pf-region-map-selected-dot 1.6s ease-in-out infinite;
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .pf-region-map-ring, .pf-region-map-dot {
+          animation: none;
+        }
       }
     }
 
