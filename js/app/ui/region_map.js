@@ -1049,7 +1049,9 @@ define([
          */
         getStubAngle(node, usedAngles, length, label, placedRects){
             let scale = this._nodeScale || 1;
-            let labelW = (label.length * 5.4 + 4 + 2 * RegionMap.stubTagPadX) * scale;  // estimate (9px font, tag), svg units
+            // estimate (9px font, tag), svg units. Emoji (wanted icons) are about two characters wide
+            let chars = [...label].reduce((sum, char) => sum + (char.codePointAt(0) > 0x2000 ? 2 : 1), 0);
+            let labelW = (chars * 5.4 + 4 + 2 * RegionMap.stubTagPadX) * scale;
             let labelH = 13 * scale;
             let reach = (length + 10) * scale + labelW;
             let near = [...this._layout.nodes.values()].filter(other => other !== node &&
