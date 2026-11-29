@@ -1679,6 +1679,10 @@ define([
                 if(e.button !== 0 || !this._viewBox){
                     return;
                 }
+                // card: select text, press buttons. No pan (pointer capture would stop the text selection)
+                if(e.target.closest('.pf-region-map-whcard')){
+                    return;
+                }
                 pointers.set(e.pointerId, {x: e.clientX, y: e.clientY});
                 this._svgEl.setPointerCapture(e.pointerId);
                 if(pointers.size === 2){
