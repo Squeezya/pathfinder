@@ -578,16 +578,8 @@ define([
                 })).sort((x, y) => x.name.localeCompare(y.name)));
             }
 
-            // active (selected) system of the standard map
-            let activeSystemId = 0;
+            let activeSystemId = this.getActiveSystemId();
             let mapEl = this.getMapElement();
-            let activeSystemEl = mapEl ? mapEl.querySelector(`.${MapUtil.config.systemActiveClass}`) : null;
-            if(activeSystemEl){
-                activeSystemId = parseInt($(activeSystemEl).data('systemId')) || 0;
-            }else{
-                // system not on the map, selected in the region view
-                activeSystemId = this._virtualSystemId || 0;
-            }
 
             // systems drawn on the map but not yet in the map data (added since the last map update)
             let drawnSystemIds = new Set(mapEl ?
@@ -2065,11 +2057,21 @@ define([
         }
 
         /**
+         * active (selected) system of the standard map, else the one selected in the region view (not on the map)
+         * @returns {number}    CCP systemId, 0: none
+         */
+        getActiveSystemId(){
+            let mapEl = this.getMapElement();
+            let activeSystemEl = mapEl ? mapEl.querySelector(`.${MapUtil.config.systemActiveClass}`) : null;
+            return activeSystemEl ? (parseInt($(activeSystemEl).data('systemId')) || 0) : (this._virtualSystemId || 0);
+        }
+
+        /**
          * hide the card of the selected system ("soft deselect", same as a click on the selected system)
          * -> a click on the selected system shows it again
          */
         hideCard(){
-            let activeSystemId = this.getMapData().activeSystemId;
+            let activeSystemId = this.getActiveSystemId();
             if(activeSystemId && this._cardHiddenSystemId !== activeSystemId){
                 this._cardHiddenSystemId = activeSystemId;
                 this.drawOverlays();
@@ -2090,9 +2092,13 @@ define([
                 return;
             }
             // click on the selected system: hide/show its wormhole card ("soft deselect"), it stays selected
-            if(systemId && systemId === this.getMapData().activeSystemId){
-                this._cardHiddenSystemId = this._cardHiddenSystemId === systemId ? 0 : systemId;
-                this.drawOverlays();
+            if(systemId && systemId === this.getActiveSystemId()){
+                if(this._cardHiddenSystemId === systemId){
+                    this._cardHiddenSystemId = 0;
+                    this.drawOverlays();
+                }else{
+                    this.hideCard();
+                }
                 return;
             }
             this._cardHiddenSystemId = 0;
