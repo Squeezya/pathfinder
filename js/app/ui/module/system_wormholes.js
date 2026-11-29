@@ -68,24 +68,34 @@ define([
                 return;
             }
             // the region map sends the selected system. Still the previous one (selected elsewhere, e.g. the standard
-            // map): show it anyway and ask for one redraw right away instead of waiting for the next one
+            // map): 'Loading…' and one redraw right away. Still another one after that: show it with its name (never
+            // stuck empty)
             let otherSystem = systemWormholes && this._systemData &&
                 String(systemWormholes.systemId) !== String(this._systemData.systemId);
             if(otherSystem && !this._redrawRequested){
                 this._redrawRequested = true;
+                if(this._wormholes === undefined){
+                    this._copyEl.classList.add('hidden');
+                    this._bodyEl.replaceChildren(this.newLabelElement('Loading…', ['label-default']));
+                }
                 setTimeout(() => {
                     let regionMap = this._stopListening ? RegionMap.getInstance(this._mapId) : null;
                     if(regionMap){
                         regionMap.drawOverlays();
                     }
                 }, 0);
+                return;
             }
+            if(!otherSystem){
+                this._redrawRequested = false;
+            }
+            this._otherSystemName = otherSystem ? systemWormholes.name : '';
             // the region map redraws every few seconds: only rebuild when something shown changed (keeps hover)
             let key = systemWormholes ? JSON.stringify([systemWormholes.rows.map(row => [row.name, row.label, row.type, row.to,
                 row.text, row.state, row.timeEol, row.estimated, row.size, row.stageType, row.mass, row.connectionId,
                 row.destSystemId, row.destClass, row.destEffect,
                 row.used === null ? null : Math.round(row.used * 100), row.closes ? RegionMap.formatAge(Math.max(0, row.closes - Date.now() / 1000)) : '']),
-                systemWormholes.pilots, systemWormholes.jove,
+                systemWormholes.pilots, systemWormholes.jove, this._otherSystemName,
                 systemWormholes.lastScanned ? RegionMap.formatAge(Math.max(0, Date.now() / 1000 - systemWormholes.lastScanned)) : '']) : '';
             if(this._wormholes !== undefined && key === this._renderKey){
                 this._wormholes = systemWormholes;
@@ -102,6 +112,7 @@ define([
 
             let scanAge = systemWormholes.lastScanned ? Math.max(0, Date.now() / 1000 - systemWormholes.lastScanned) : 0;
             this._infoEl.textContent = [
+                this._otherSystemName ? `showing ${this._otherSystemName}` : '',
                 systemWormholes.jove ? 'Jove Observatory' : '',
                 scanAge ? `scanned ${RegionMap.formatAge(scanAge)} ago` : 'not scanned'
             ].filter(Boolean).join(' · ');
