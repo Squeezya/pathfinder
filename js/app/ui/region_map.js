@@ -649,6 +649,7 @@ define([
                 // linked connection -> real destination system
                 let typeTo = to;
                 let label = '';
+                let destSystemId = 0;       // CCP systemId of the linked destination: click its name to select it
                 if(connection && systemData){
                     let otherId = connection.source === systemData.id ? connection.target : connection.source;
                     let other = systemsById.get(otherId);
@@ -660,6 +661,7 @@ define([
                             typeTo = other.security;
                         }
                         label = RegionMap.getSystemLabel(other);
+                        destSystemId = other.systemId || 0;
                     }
                 }
                 if(!label){
@@ -713,7 +715,7 @@ define([
                 let size = sizeType && Init.wormholeSizes[sizeType] ? Init.wormholeSizes[sizeType].label :
                     (whType && whType.size ? whType.size.label : '');
 
-                return {name: sig.name, connectionId: connection ? connection.id : null, to, eolMarked: eol, destClass, destEffect,
+                return {name: sig.name, connectionId: connection ? connection.id : null, to, destSystemId, eolMarked: eol, destClass, destEffect,
                     type: [type, typeTo !== to ? typeTo : ''].filter(Boolean).join(' '), label, size,
                     mass: critical ? 'critical' : (reduced ? 'reduced' : 'stable'),
                     used: RegionMap.getTimeUsed(left, fullSec), timeEol: eol || (left > 0 && left < RegionMap.whEolTime),
@@ -847,7 +849,7 @@ define([
             }else if(reduced){
                 parts.push('mass reduced');
             }
-            return {name: '', connectionId: connection.id, to: other.name, type: '', eolMarked: eol,
+            return {name: '', connectionId: connection.id, to: other.name, destSystemId: other.systemId || 0, type: '', eolMarked: eol,
                 destClass: other.security || '', destEffect: other.effect || '',
                 label: (connection.scope === 'wh' ? '' : 'JB ') + RegionMap.getSystemLabel(other),
                 size: sizeType && Init.wormholeSizes[sizeType] ? Init.wormholeSizes[sizeType].label : '',
@@ -954,9 +956,15 @@ define([
                 titleEl.textContent = `${row.name ? row.name.toUpperCase() + ' → ' : ''}${row.to}${row.type ? ` (${row.type})` : ''}` +
                     `${row.size ? `, size ${row.size}` : ''}: ${row.text}` +
                     (editable ? '\nSize, lifetime seen in game (1d/4h/1h left) and mass bars: click to set' :
-                        '\nno connection yet: set "Leads to" in the signature first');
+                        '\nno connection yet: set "Leads to" in the signature first') +
+                    (row.destSystemId ? `\nClick the name: select ${row.to} (signatures, killboard, ...)` : '');
                 let labelEl = svgEl('text', {class: 'pf-region-map-whrow-label', x: pad + sigW, y: 3.2});
                 labelEl.textContent = labelTexts.get(row);
+                if(row.destSystemId){
+                    // destination name: select that system (see the click handler)
+                    labelEl.classList.add('pf-region-map-whrow-dest');
+                    labelEl.dataset.destSystemId = row.destSystemId;
+                }
                 rowEl.append(titleEl, svgEl('rect', {class: 'pf-region-map-whrow-hit', x: 0, y: -rowH / 2, width: w, height: rowH}));
                 // time left of the lifetime: background fill of the name, shrinking to the left, colored by the time
                 // left. The track shows the full lifetime (where the fill starts), up to the buttons
@@ -1970,6 +1978,13 @@ define([
                 if(copyEl && !this._lastDragMoved){
                     e.stopPropagation();
                     this.copyWormholeReport(copyEl.closest('.pf-region-map-whcard'));
+                    return;
+                }
+                // destination name on a card -> select that system (all its modules). Not after selecting the text
+                let destEl = targetEl ? targetEl.closest('[data-dest-system-id]') : null;
+                if(destEl && !this._lastDragMoved && !String(window.getSelection() || '')){
+                    e.stopPropagation();
+                    this.onSystemClick(parseInt(destEl.dataset.destSystemId));
                     return;
                 }
                 let actionEl = targetEl ? targetEl.closest('[data-wh-action]') : null;
