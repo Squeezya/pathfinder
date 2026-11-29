@@ -57,7 +57,7 @@ define([
             this._fitEl = newButton('fa-expand-arrows-alt', 'Fit the whole region');
             this._toggleEl = newButton('fa-sitemap', 'Switch to the standard map (boxes and connections, read-only). Click again for the region view');
             this._legendButtonEl = newButton('fa-question', 'Legend');
-            this._copyEl = newButton('fa-copy', 'Copy the open wormholes of the whole region as text for Discord (markdown)');
+            this._copyEl = newButton('fa-share-alt', 'Share the interesting wormholes of the region (drifter space, small ship holes) as text for Discord (markdown)');
             this._titleEl = Object.assign(document.createElement('span'), {className: 'pf-region-map-title'});
             toolbarEl.append(this._titleEl, this._copyEl, this._fitEl, this._toggleEl, this._legendButtonEl);
 
@@ -639,6 +639,10 @@ define([
                 let critical = connectionTypes.includes('wh_critical');
                 let reduced = connectionTypes.includes('wh_reduced');
 
+                // destination class ("C14", "C5", "H") and effect ("wolfRayet"): interesting wormholes, see getInterest()
+                let destClass = to !== '?' ? to.split(' ')[0] : '';
+                let destEffect = '';
+
                 // linked connection -> real destination system
                 let typeTo = to;
                 let label = '';
@@ -646,6 +650,8 @@ define([
                     let otherId = connection.source === systemData.id ? connection.target : connection.source;
                     let other = systemsById.get(otherId);
                     if(other){
+                        destClass = other.security || destClass;
+                        destEffect = other.effect || '';
                         to = (other.alias && other.alias !== other.name ? other.alias : other.name) || to;
                         if(other.security && other.security !== to){
                             typeTo = other.security;
@@ -694,7 +700,7 @@ define([
                 let size = sizeType && Init.wormholeSizes[sizeType] ? Init.wormholeSizes[sizeType].label :
                     (whType && whType.size ? whType.size.label : '');
 
-                return {name: sig.name, connectionId: connection ? connection.id : null, to, eolMarked: eol,
+                return {name: sig.name, connectionId: connection ? connection.id : null, to, eolMarked: eol, destClass, destEffect,
                     type: [type, typeTo !== to ? typeTo : ''].filter(Boolean).join(' '), label, size,
                     mass: critical ? 'critical' : (reduced ? 'reduced' : 'stable'),
                     used: RegionMap.getTimeUsed(age, left, lifetimeSec), timeEol: eol || (left > 0 && left < RegionMap.whEolTime),
@@ -794,6 +800,7 @@ define([
                 parts.push('mass reduced');
             }
             return {name: '', connectionId: connection.id, to: other.name, type: '', eolMarked: eol,
+                destClass: other.security || '', destEffect: other.effect || '',
                 label: (connection.scope === 'wh' ? '' : 'JB ') + RegionMap.getSystemLabel(other),
                 size: sizeType && Init.wormholeSizes[sizeType] ? Init.wormholeSizes[sizeType].label : '',
                 mass: critical ? 'critical' : (reduced ? 'reduced' : 'stable'),
@@ -1477,13 +1484,14 @@ define([
                 }
             }
 
-            // region report (copy button): systems of this region, open wormholes only
+            // region report (share button): systems of this region, interesting wormholes that are not dying
             this._reportSystems = [...whRowsByNode]
                 .filter(([node]) => !node.border)
                 .map(([node, rows]) => ({
                     name: node.system.name,
                     lastScanned: Util.getObjVal(mapData.systems.get(node.system.id) || {}, 'lastScanned') || 0,
-                    rows: rows.filter(row => row.state !== 'gone')
+                    rows: rows.filter(row => row.state !== 'gone' && !row.timeEol && !row.critical &&
+                        RegionMap.getInterest(row).length)
                 }))
                 .filter(system => system.rows.length)
                 .sort((x, y) => x.name.localeCompare(y.name));
@@ -1872,17 +1880,30 @@ define([
         }
 
         /**
-         * copy the open wormholes of every system in this region as Discord markdown
+         * share the interesting wormholes of this region (see getInterest()) as Discord markdown
+         * -> touch screens: the share sheet of the device (Discord, messages, ...), else the clipboard
          */
         copyRegionReport(){
             let systems = this._reportSystems || [];
             let regionName = (this._regionData || {}).name || 'Region';
             if(!systems.length){
-                Util.showNotify({title: 'Nothing to copy', text: `No open wormholes in ${regionName}`, type: 'info'});
+                Util.showNotify({title: 'Nothing to share', text: `No drifter or small ship wormholes open in ${regionName}`, type: 'info'});
                 return;
             }
             let text = RegionMap.getRegionReport(regionName, systems);
             let count = systems.reduce((sum, system) => sum + system.rows.length, 0);
+            let what = `${count} wormhole${count === 1 ? '' : 's'} in ${systems.length} system${systems.length === 1 ? '' : 's'}`;
+
+            if(navigator.share && window.matchMedia('(pointer: coarse)').matches){
+                // cancelled by the user: AbortError, nothing to report
+                navigator.share({text}).catch(e => {
+                    if(e && e.name !== 'AbortError'){
+                        Util.showNotify({title: 'Share failed', text: e.message || 'Share not available', type: 'error'});
+                    }
+                });
+                return;
+            }
+
             let fail = () => Util.showNotify({title: 'Copy failed', text: 'Clipboard not available in this browser', type: 'error'});
             if(!navigator.clipboard){
                 fail();
@@ -1892,9 +1913,30 @@ define([
                 if(text.length > RegionMap.discordMaxLength){
                     Util.showNotify({title: 'Copied, but long', text: `${text.length} characters: Discord allows ${RegionMap.discordMaxLength} per message. Split it before posting`, type: 'warning'});
                 }else{
-                    Util.showNotify({title: 'Copied', text: `${count} wormhole${count === 1 ? '' : 's'} in ${systems.length} system${systems.length === 1 ? '' : 's'}, paste them in Discord`, type: 'success'});
+                    Util.showNotify({title: 'Copied', text: `${what}, paste them in Discord`, type: 'success'});
                 }
             }, fail);
+        }
+
+        /**
+         * why a wormhole is interesting for the alliance (region report), [] if it is not
+         * -> drifter space (C14 to C18)
+         * -> small ships: frigate holes (S), C13 shattered systems (frigates only), Wolf-Rayet (small weapons, armor)
+         * @param row       getWormholes() row
+         * @returns {string[]}  report tags
+         */
+        static getInterest(row){
+            let tags = [];
+            if(RegionMap.drifterClasses.includes(row.destClass)){
+                tags.push(RegionMap.interestTags.drifter);
+            }
+            if(row.size === 'S' || row.destClass === 'C13'){
+                tags.push(RegionMap.interestTags.frigate);
+            }
+            if(row.destEffect === 'wolfRayet'){
+                tags.push(RegionMap.interestTags.wolfRayet);
+            }
+            return tags;
         }
 
         /**
@@ -1924,7 +1966,7 @@ define([
             let lines = [`**${regionName}** wormholes`];
             for(let system of systems){
                 lines.push(`**${system.name}** · ${system.lastScanned ? `📡 <t:${Math.floor(system.lastScanned)}:R>` : '📡 not scanned'}`);
-                lines.push(...system.rows.map(row => RegionMap.getWormholeReportLine(row)));
+                lines.push(...system.rows.map(row => RegionMap.getWormholeReportLine(row, RegionMap.getInterest(row))));
             }
             return lines.join('\n');
         }
@@ -1934,12 +1976,15 @@ define([
          * -> "max": the lifetime is a maximum (mass can collapse it earlier, it may have spawned before it was found),
          *    "~": lifetime of the type unknown, assumed
          * @param row       getWormholes() row
+         * @param tags      why it is interesting (region report), see getInterest()
          * @returns {string}
          */
-        static getWormholeReportLine(row){
+        static getWormholeReportLine(row, tags = []){
             // mass: not marked reduced/critical -> stable (>50%), same as the card. Jump bridge: no mass
             let mass = row.massKnown === null ? '' : RegionMap.reportMassIcons[row.mass];
-            let parts = [row.size, mass, row.stageType ? RegionMap.whStages[row.stageType].report : ''];
+            // "frigates only" tag already says the size
+            let size = tags.includes(RegionMap.interestTags.frigate) && row.size === 'S' ? '' : row.size;
+            let parts = [...tags, size, mass, row.stageType ? RegionMap.whStages[row.stageType].report : ''];
             if(row.born){
                 parts.push(`found <t:${row.born}:R>`);
             }
@@ -2163,6 +2208,8 @@ define([
     RegionMap.scanFreshAge = 4 * 3600;                              // s since the last scan: older -> slightly dimmed dot
     RegionMap.scanRecentAge = 12 * 3600;                            // s since the last scan: older -> dark dot
     RegionMap.scanStaleAge = 24 * 3600;
+    RegionMap.drifterClasses = ['C14', 'C15', 'C16', 'C17', 'C18'];      // Sentinel, Barbican, Vidette, Conflux, Redoubt
+    RegionMap.interestTags = {drifter: '🛸 drifter', frigate: '🔹 frigates only', wolfRayet: '✨ Wolf-Rayet'};
     RegionMap.reportMassIcons = {stable: '🟢 stable', reduced: '🟡 reduced', critical: '🔴 crit'};
     RegionMap.discordMaxLength = 2000;      // characters per message (without Nitro)
     RegionMap.stubTagGap = 8;                                       // px between the stub end and its label tag
