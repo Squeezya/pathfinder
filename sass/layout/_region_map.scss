@@ -503,7 +503,17 @@ $wh-gone:   #7a7a7a;
     pointer-events: none;
   }
 
+  // the card is not part of the map: no panning, normal cursor, text can be selected and copied (js skips the pan)
   .pf-region-map-whcard {
+    cursor: default;
+    user-select: text;
+    -webkit-user-select: text;
+
+    text {
+      pointer-events: auto;
+      cursor: text;
+    }
+
     .pf-region-map-whcard-bg {
       fill: rgba(#0b0f14, 0.94);
       stroke: colors.$gray-lightest;
@@ -577,6 +587,12 @@ $wh-gone:   #7a7a7a;
 
     [data-wh-action], [data-wh-copy] {
       cursor: pointer;
+      user-select: none;
+      -webkit-user-select: none;
+
+      text {
+        cursor: pointer;
+      }
 
       &:hover rect {
         stroke: colors.$gray-lightest;
@@ -606,6 +622,7 @@ $wh-gone:   #7a7a7a;
 
     .pf-region-map-whrow-hit {
       fill: transparent;
+      cursor: default; // card rows have no click action, only their buttons
     }
 
     // signature ID on this side: neutral, the destination keeps the wormhole color
