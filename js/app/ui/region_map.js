@@ -509,6 +509,7 @@ define([
             let systems = new Map();        // CCP systemId => system data
             let connections = [];
             let users = new Map();          // CCP systemId => character count
+            let pilots = new Map();         // CCP systemId => [{name, ship}]
 
             let mapData = Util.getCurrentMapData(this._mapId) || {};
             let systemsById = new Map();
@@ -562,6 +563,10 @@ define([
             let mapUserData = Util.getCurrentMapUserData(this._mapId) || {};
             for(let systemUserData of (Util.getObjVal(mapUserData, 'data.systems') || [])){
                 users.set(systemUserData.id, (systemUserData.user || []).length);
+                pilots.set(systemUserData.id, (systemUserData.user || []).map(user => ({
+                    name: user.name || '',
+                    ship: Util.getObjVal(user, 'log.ship.typeName') || ''
+                })).sort((x, y) => x.name.localeCompare(y.name)));
             }
 
             // active (selected) system of the standard map
@@ -579,7 +584,7 @@ define([
             let drawnSystemIds = new Set(mapEl ?
                 [...mapEl.querySelectorAll(`.${MapUtil.config.systemClass}`)].map(el => $(el).data('systemId')) : []);
 
-            return {systems, systemsById, connections, connectionsById, users, activeSystemId, drawnSystemIds};
+            return {systems, systemsById, connections, connectionsById, users, pilots, activeSystemId, drawnSystemIds};
         }
 
         /**
@@ -800,7 +805,7 @@ define([
          * @param copy      "copy" button in the header (report for Discord, see getWormholeReport())
          * @returns {SVGGElement}   with pfW, pfH (base px)
          */
-        static newWormholeCard(rows, title = '', copy = false){
+        static newWormholeCard(rows, title = '', copy = false, pilots = []){
             let pad = 5, rowH = 15, headH = title ? 13 : 0;
             // signature ID column (this side of the wormhole), if any row has one
             let sigW = rows.some(row => row.name) ? Math.max(...rows.map(row => (row.name || '?').length)) * RegionMap.cardCharWidth + 6 : 0;
@@ -811,11 +816,19 @@ define([
             let stageW = 12;
             let pieX = x0 + 54, eolX = pieX + 8, massX = eolX + stages.length * (stageW + 1) + 4;
             let copyW = copy ? 26 : 0;
-            let w = Math.max(massX + 17 + pad, pad * 2 + title.length * RegionMap.cardCharWidth + (copy ? copyW + 6 : 0));
+            let smallW = RegionMap.cardSmallCharWidth;     // title, pilots, "no wormholes": 8px font
+            let w = Math.max(massX + 17 + pad, pad * 2 + title.length * smallW + (copy ? copyW + 6 : 0));
             if(!rows.length){
-                w = pad * 2 + Math.max(title.length, 12) * RegionMap.cardCharWidth;     // no buttons: as wide as the title
+                w = pad * 2 + Math.max(title.length, 12) * smallW;     // no buttons: as wide as the title
             }
-            let h = headH + Math.max(1, rows.length) * rowH + pad * 2 - 2;
+            // pilots in the system: "name  ship" lines below the wormholes
+            let pilotH = 11;
+            let pilotNameW = pilots.length ? Math.max(...pilots.map(pilot => pilot.name.length)) * smallW + 8 : 0;
+            if(pilots.length){
+                w = Math.max(w, pad * 2 + pilotNameW + Math.max(...pilots.map(pilot => pilot.ship.length)) * smallW);
+            }
+            let rowsH = Math.max(1, rows.length) * rowH;
+            let h = headH + rowsH + pad * 2 - 2 + (pilots.length ? 6 + pilots.length * pilotH : 0);
             let cardEl = svgEl('g', {class: 'pf-region-map-whcard'});
             cardEl.append(svgEl('rect', {class: 'pf-region-map-whcard-bg', width: w, height: h, rx: 3}));
             if(title){
@@ -914,6 +927,18 @@ define([
                 let emptyEl = svgEl('text', {class: 'pf-region-map-whcard-empty', x: pad, y: headH + pad - 1 + rowH / 2 + 3.2});
                 emptyEl.textContent = 'no wormholes';
                 cardEl.append(emptyEl);
+            }
+            if(pilots.length){
+                let y0 = headH + pad - 1 + rowsH + 3;
+                cardEl.append(svgEl('line', {class: 'pf-region-map-whcard-sep', x1: pad, x2: w - pad, y1: y0, y2: y0}));
+                pilots.forEach((pilot, i) => {
+                    let y = y0 + 3 + i * pilotH + pilotH / 2 + 3;
+                    let nameEl = svgEl('text', {class: 'pf-region-map-whcard-pilot', x: pad, y});
+                    nameEl.textContent = pilot.name;
+                    let shipEl = svgEl('text', {class: 'pf-region-map-whcard-ship', x: pad + pilotNameW, y});
+                    shipEl.textContent = pilot.ship;
+                    cardEl.append(nameEl, shipEl);
+                });
             }
             cardEl.pfW = w;
             cardEl.pfH = h;
@@ -1455,7 +1480,7 @@ define([
                     Util.getObjVal(systemData, 'jove') ? 'Jove Observatory' : '',
                     lastScanned ? `scanned ${RegionMap.formatAge(Math.max(0, Date.now() / 1000 - lastScanned))} ago` : 'not scanned'
                 ].filter(Boolean).join(' · ');
-                let cardEl = RegionMap.newWormholeCard(rows, title, rows.length > 0);
+                let cardEl = RegionMap.newWormholeCard(rows, title, rows.length > 0, mapData.pilots.get(system.id) || []);
                 cardEl.pfSystemName = system.name;
                 cardEl.pfNode = activeNode;
                 this._cardLayerEl.append(cardEl);
@@ -1465,7 +1490,7 @@ define([
             this.placeLabels();
 
             this._infoEl.textContent = `${whCount} wormhole connection${whCount === 1 ? '' : 's'} in this region` +
-                ' · click a system for its card (scan, wormholes) and details';
+                ' · click a system for its card (scan, wormholes, pilots) and details';
         }
 
         // view (pan/zoom) --------------------------------------------------------------------------------------------
@@ -2066,6 +2091,7 @@ define([
     RegionMap.whGlyphPath = 'M-0.8,0 A0.8,0.8 0 0,1 0.8,0 A1.6,1.6 0 0,1 -2.4,0 A2.4,2.4 0 0,1 2.4,0 A3.2,3.2 0 0,1 -4,0';
     RegionMap.cardScreenScale = 1.6;                                // wormhole card: screen px per base px (same size at any zoom)
     RegionMap.pendingTypesTime = 15000;                             // ms: card edits shown before the map data has them
+    RegionMap.cardSmallCharWidth = 4.1;                             // wormhole cards: estimated char width of the 8px texts
     RegionMap.cardCharWidth = 5.4;                                  // wormhole cards: estimated label char width (9px font)
     RegionMap.dotSpacingRatio = 0.2;                                // dot radius / px between neighbouring systems
     RegionMap.dotRadiusMin = 4;                                     // px, zoomed out
