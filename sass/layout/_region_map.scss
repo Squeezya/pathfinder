@@ -423,7 +423,8 @@ $wh-gone:   #7a7a7a;
   [data-connection-id] {
     cursor: pointer;
 
-    &:hover .pf-region-map-wh:not(.pf-region-map-wh-hit) {
+    &:hover .pf-region-map-wh:not(.pf-region-map-wh-hit),
+    &.pf-region-map-wh:hover line:not(.pf-region-map-wh-hit) {
       stroke-width: 3;
     }
   }
@@ -452,32 +453,101 @@ $wh-gone:   #7a7a7a;
       stroke-dasharray: 4 3;
     }
 
+    // leaving the region: short line with the destination at its end
+    &.pf-region-map-wh-stub {
+      circle {
+        fill: currentColor;
+        stroke: none;
+      }
+
+      text {
+        font-size: 9px;
+        fill: currentColor;
+        stroke: #0b0f14;
+        stroke-width: 3px;
+        paint-order: stroke;
+      }
+    }
   }
 
-  // wormhole cards: one per system, a row per wormhole (destination, size, time used, mass) ----------------------------
+  // wormhole card of the selected system: a row per wormhole (destination, size, time used, EOL, mass) ------------------
   $wh-states: (new: $wh-new, normal: $wh-normal, reduced: $wh-reduced, eol: $wh-eol, gone: $wh-gone);
   @each $state, $color in $wh-states {
     .pf-region-map-whstate-#{$state} {
-      &.pf-region-map-whcard, &.pf-region-map-whrow, &.pf-region-map-whleader {
+      &.pf-region-map-whrow {
         color: $color;
       }
     }
   }
 
+  // white like the selected ring
   .pf-region-map-whleader {
-    stroke: currentColor;
+    stroke: colors.$gray-lightest;
     stroke-width: 1.2;
-    stroke-opacity: 0.7;
+    stroke-opacity: 0.6;
     pointer-events: none;
   }
 
   .pf-region-map-whcard {
     .pf-region-map-whcard-bg {
-      fill: rgba(#0b0f14, 0.92);
-      stroke: currentColor;
+      fill: rgba(#0b0f14, 0.94);
+      stroke: colors.$gray-lightest;
       stroke-width: 1;
-      stroke-opacity: 0.8;
+      stroke-opacity: 0.6;
       vector-effect: non-scaling-stroke;
+    }
+
+    .pf-region-map-whcard-title {
+      font-size: 8px;
+      fill: colors.$gray-light;
+    }
+
+    // size and EOL buttons
+    .pf-region-map-whseg {
+      rect {
+        fill: transparent;
+        stroke: rgba(colors.$gray-light, 0.5);
+        stroke-width: 0.7;
+      }
+
+      text {
+        font-size: 7px;
+        fill: colors.$gray-light;
+      }
+
+      &.pf-region-map-whseg-on {
+        rect {
+          fill: colors.$gray-lighter;
+          stroke: colors.$gray-lighter;
+        }
+
+        text {
+          fill: #0b0f14;
+        }
+      }
+
+      &.pf-region-map-wheol.pf-region-map-whseg-on rect {
+        fill: $wh-eol;
+        stroke: $wh-eol;
+      }
+    }
+
+    [data-wh-action] {
+      cursor: pointer;
+
+      &:hover rect {
+        stroke: colors.$gray-lightest;
+      }
+    }
+
+    .pf-region-map-whbar-hit {
+      fill: transparent;
+      stroke: none !important;
+    }
+
+    .pf-region-map-whrow-static .pf-region-map-whseg,
+    .pf-region-map-whrow-static .pf-region-map-whrow-mass {
+      opacity: 0.45;
     }
 
     text {
@@ -495,17 +565,6 @@ $wh-gone:   #7a7a7a;
 
     .pf-region-map-whrow-hit {
       fill: transparent;
-    }
-
-    .pf-region-map-whrow-size {
-      font-size: 7px;
-      fill: colors.$gray-lighter;
-    }
-
-    .pf-region-map-whrow-sizebox {
-      fill: none;
-      stroke: colors.$gray-light;
-      stroke-width: 0.8;
     }
 
     .pf-region-map-whrow-time {
