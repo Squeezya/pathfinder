@@ -616,6 +616,15 @@ $wh-gone:   #7a7a7a;
       fill: transparent;
     }
 
+    // signature ID on this side: neutral, the destination keeps the wormhole color
+    .pf-region-map-whrow-sig {
+      fill: colors.$gray-lighter;
+
+      &.pf-region-map-whrow-sig-none {
+        fill: colors.$gray-light;
+      }
+    }
+
     .pf-region-map-whrow-time {
       circle {
         fill: none;
