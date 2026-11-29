@@ -91,6 +91,10 @@ $wh-normal: #f0f0f0;
 $wh-reduced: #f0a030;
 $wh-eol:    #ff4040;
 $wh-gone:   #7a7a7a;
+$wh-states: (new: $wh-new, normal: $wh-normal, reduced: $wh-reduced, eol: $wh-eol, gone: $wh-gone);
+
+// time fill levels by the share of the lifetime left (wormhole tags, card rows, Wormholes module)
+$time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, eol: $wh-eol);
 
 // selected system (and your location): the dot's own color (no 0%/100% frames) -> white -> own color, the ring a bit wider
 @keyframes pf-region-map-selected-dot {
@@ -355,7 +359,7 @@ $wh-gone:   #7a7a7a;
       display: inline;
     }
 
-    @each $state, $color in (new: $wh-new, normal: $wh-normal, reduced: $wh-reduced, eol: $wh-eol, gone: $wh-gone) {
+    @each $state, $color in $wh-states {
       &.pf-region-map-wh-#{$state} .pf-region-map-halo {
         fill: $color;
       }
@@ -483,7 +487,7 @@ $wh-gone:   #7a7a7a;
     }
 
     // same colors as the wormhole icon and tags (one state per wormhole)
-    @each $state, $color in (new: $wh-new, normal: $wh-normal, reduced: $wh-reduced, eol: $wh-eol, gone: $wh-gone) {
+    @each $state, $color in $wh-states {
       &.pf-region-map-whstate-#{$state} {
         stroke: $color;
         color: $color;
@@ -537,7 +541,7 @@ $wh-gone:   #7a7a7a;
   }
 
   // time fill colors (wormhole tags, card rows): fresh, a third used, two thirds used, under 4h left (EOL red)
-  @each $level, $color in (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, eol: $wh-eol) {
+  @each $level, $color in $time-levels {
     .pf-region-map-timefill-#{$level} {
       fill: $color;
 
@@ -556,7 +560,6 @@ $wh-gone:   #7a7a7a;
   }
 
   // wormhole card of a clicked wormhole: a row per wormhole (destination, size, time used, EOL, mass) ------------------
-  $wh-states: (new: $wh-new, normal: $wh-normal, reduced: $wh-reduced, eol: $wh-eol, gone: $wh-gone);
   @each $state, $color in $wh-states {
     .pf-region-map-whstate-#{$state} {
       &.pf-region-map-whrow {
@@ -594,12 +597,6 @@ $wh-gone:   #7a7a7a;
 
     .pf-region-map-whcard-title {
       font-size: 8px;
-      fill: colors.$gray-light;
-    }
-
-    .pf-region-map-whcard-empty {
-      font-size: 8px;
-      font-style: italic;
       fill: colors.$gray-light;
     }
 
@@ -795,7 +792,7 @@ $wh-gone:   #7a7a7a;
     }
   }
 
-  @each $state, $color in (new: $wh-new, normal: $wh-normal, reduced: $wh-reduced, eol: $wh-eol, gone: $wh-gone) {
+  @each $state, $color in $wh-states {
     .pf-system-wormholes-row-#{$state} .pf-system-wormholes-dest {
       color: $color;
     }
@@ -862,7 +859,7 @@ $wh-gone:   #7a7a7a;
     opacity: 0.45;
   }
 
-  @each $level, $color in (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, eol: $wh-eol) {
+  @each $level, $color in $time-levels {
     .pf-system-wormholes-timefill-#{$level} {
       background: $color;
     }

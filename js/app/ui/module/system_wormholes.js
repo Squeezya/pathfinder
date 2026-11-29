@@ -1,14 +1,13 @@
 define([
     'module/base',
-    'app/map/util',
     'app/ui/region_map'
-], (BaseModule, MapUtil, RegionMap) => {
+], (BaseModule, RegionMap) => {
     'use strict';
 
     /**
      * SystemWormholesModule class
      * -> wormholes of the selected system on a region map: destination, size, time left, lifetime stage, mass
-     *    (editable), pilots in the system. Data and actions come from the RegionMap of the map
+     *    (editable), pilots in the system. Data and actions come from the RegionMap of the map (RegionMap.getInstance())
      * -> not rendered on maps without a region view
      * @type {SystemWormholesModule}
      */
@@ -39,7 +38,7 @@ define([
          * @returns {HTMLElement|undefined}     undefined: no region view on this map (module not shown)
          */
         render(mapId, systemData){
-            this._regionMap = SystemWormholesModule.getRegionMap(mapId);
+            this._regionMap = RegionMap.getInstance(mapId);
             if(!this._regionMap){
                 return;
             }
@@ -49,21 +48,8 @@ define([
 
             this._bodyEl.addEventListener('click', e => this.onClick(e));
             this._copyEl.addEventListener('click', () => this.copy());
-            this._stopListening = this._regionMap.onSystemWormholes(data => this.update(data));
+            this._stopListening = this._regionMap.onSystemWormholes(data => this.renderWormholes(data));
             return this.moduleElement;
-        }
-
-        /**
-         * new wormholes of the selected system (region map redraw) or system data (module update)
-         * @param data  RegionMap systemWormholes ({systemId, rows, ...}) or system data (ignored: the region map
-         *              redraws on the same map update)
-         * @returns {Promise}
-         */
-        update(data){
-            if(data === null || (data && Array.isArray(data.rows))){
-                this.renderWormholes(data);
-            }
-            return Promise.resolve({action: 'update', data: {module: this}});
         }
 
         /**
@@ -77,6 +63,17 @@ define([
             if(systemWormholes && this._systemData && systemWormholes.systemId !== this._systemData.systemId){
                 return;
             }
+            // the region map redraws every few seconds: only rebuild when something shown changed (keeps hover)
+            let key = systemWormholes ? JSON.stringify([systemWormholes.rows.map(row => [row.name, row.label, row.type,
+                row.state, row.timeEol, row.size, row.stageType, row.mass, row.connectionId, row.destSystemId,
+                row.used === null ? null : Math.round(row.used * 100), row.closes ? RegionMap.formatAge(Math.max(0, row.closes - Date.now() / 1000)) : '']),
+                systemWormholes.pilots, systemWormholes.jove,
+                systemWormholes.lastScanned ? RegionMap.formatAge(Math.max(0, Date.now() / 1000 - systemWormholes.lastScanned)) : '']) : '';
+            if(this._wormholes !== undefined && key === this._renderKey){
+                this._wormholes = systemWormholes;
+                return;
+            }
+            this._renderKey = key;
             this._wormholes = systemWormholes;
             this._copyEl.classList.toggle('hidden', !systemWormholes || !systemWormholes.rows.length);
             if(!systemWormholes){
@@ -178,9 +175,7 @@ define([
                 (row.state === 'gone' ? 'closed?' : '');
             barEl.append(Object.assign(document.createElement('span'), {textContent: timeText}));
 
-            let sizes = [['S', 'wh_jump_mass_s'], ['M', 'wh_jump_mass_m'], ['L', 'wh_jump_mass_l'], ['XL', 'wh_jump_mass_xl']];
             let stages = Object.entries(RegionMap.whStages).filter(([, stage]) => stage.button);
-            let masses = [['stable', 'wh_fresh'], ['reduced', 'wh_reduced'], ['critical', 'wh_critical']];
 
             let groupEl = els => {
                 let el = Object.assign(document.createElement('span'), {className: this._config.groupClass});
@@ -192,9 +187,9 @@ define([
                 td(this._config.sigClass, row.name ? row.name.toUpperCase() : '?'),
                 td('', ...destCellEls),
                 td(this._config.timeClass, barEl),
-                td('', groupEl(sizes.map(([label, type]) => button(label, `size:${type}`, row.size === label)))),
+                td('', groupEl(RegionMap.whSizes.map(([label, type]) => button(label, `size:${type}`, row.size === label)))),
                 td('', groupEl(stages.map(([type, stage]) => button(stage.button, `stage:${type}`, row.stageType === type, stage.text)))),
-                td('', groupEl(masses.map(([mass, type]) => button(mass === 'critical' ? 'crit' : mass, `mass:${type}`,
+                td('', groupEl(RegionMap.whMasses.map(([mass, type]) => button(mass === 'critical' ? 'crit' : mass, `mass:${type}`,
                     editable && row.mass === mass, `mass ${mass}`))))
             );
             return rowEl;
@@ -230,24 +225,25 @@ define([
             }
         }
 
-        beforeDestroy(){
+        /**
+         * stop listening to the region map (module hides before it gets destroyed)
+         */
+        stopListening(){
             if(this._stopListening){
                 this._stopListening();
                 this._stopListening = null;
             }
-            super.beforeDestroy();
+            this._regionMap = null;
         }
 
-        /**
-         * region view of a map (RegionMap instance on its map area), if it has one
-         * @param mapId
-         * @returns {RegionMap|null}
-         */
-        static getRegionMap(mapId){
-            let map = MapUtil.getMapInstance(mapId);
-            let mapEl = map ? map.getContainer() : null;
-            let areaEl = mapEl ? mapEl.closest('.mCustomScrollbar') : null;
-            return (areaEl && areaEl.pfRegionMap) || null;
+        beforeHide(){
+            this.stopListening();
+            super.beforeHide();
+        }
+
+        beforeDestroy(){
+            this.stopListening();
+            super.beforeDestroy();
         }
     };
 
