@@ -445,6 +445,8 @@ define([
                                 if(type === 'display'){
                                     if(value === 0){
                                         value = '<i class="fas fa-map-marker-alt"></i>';
+                                    }else if(value === MapUtil.config.localJumpsUnknown){
+                                        value = '?';        // region map: no path to your system
                                     }
                                 }
                                 return value;
