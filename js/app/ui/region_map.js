@@ -1672,10 +1672,10 @@ define([
                     'Jove Observatory (from the structures of the system, blue when zoomed in)'],
                 ['You', svgIcon(dot('pf-region-map-sec-0 pf-region-map-node-current', badge(3))), 'green circle around the pilots count: you are there (name in green)'],
                 // scans
-                ['Scanned', svgIcon(iconDot('pf-region-map-scan-fresh', 'scan')), `lighter: signatures pasted in the last ${RegionMap.scanFreshAge / 3600}h`],
+                ['Scanned', svgIcon(iconDot('pf-region-map-scan-fresh', 'scan')), `bright: signatures pasted in the last ${RegionMap.scanFreshAge / 3600}h`],
                 ['', svgIcon(iconDot('pf-region-map-scan-aging', 'scan')), `slightly dimmed: scanned in the last ${RegionMap.scanRecentAge / 3600}h`],
-                ['', svgIcon(iconDot('pf-region-map-scan-old', 'scan')), 'dimmed: scanned longer ago (hover for the age)'],
-                ['', svgIcon(iconDot('pf-region-map-scan-never', 'scan')), 'darker: never scanned'],
+                ['', svgIcon(iconDot('pf-region-map-scan-old', 'scan')), 'dark: scanned longer ago (hover for the age)'],
+                ['', svgIcon(iconDot('pf-region-map-scan-never', 'scan')), 'muted (washed out): never scanned'],
                 // wormholes: icon in the dot, glow, card rows and lines share the color
                 ['Wormholes', svgIcon(iconDot('pf-region-map-node-wh pf-region-map-wh-normal', 'wh')),
                     'wormholes here (icon and glow: most urgent wormhole)'],
@@ -1782,7 +1782,7 @@ define([
     RegionMap.dotRadius = 14;                                       // base dot radius (drawing units), scaled by getNodeScale()
     RegionMap.labelMinSpacing = 60;                                 // screen px between systems to show labels
     RegionMap.scanFreshAge = 2 * 3600;                              // s since the last scan: older -> slightly dimmed dot
-    RegionMap.scanRecentAge = 24 * 3600;                            // s since the last scan: older -> dimmed dot (never -> darker)
+    RegionMap.scanRecentAge = 24 * 3600;                            // s since the last scan: older -> dimmed dot (never -> muted)
     RegionMap.whNewAge = 2 * 3600;                                  // s since the wormhole sig was found: "new"
     RegionMap.whEolTime = 4 * 3600;                                 // s left: "end of life" (in-game EOL is the last 4h)
     RegionMap.whDefaultLifetime = 16;                               // h, lifetime if the wormhole type is unknown (K162)
