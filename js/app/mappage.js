@@ -447,7 +447,7 @@ define([
 
         let updatedUserData = {
             mapIds: mapId ? [mapId] : [],
-            getMapUserData: Util.getSyncType() === 'webSocket' ? 0 : 1,
+            getMapUserData: 1, // also with WebSocket: its pushes miss characters without an open WebSocket
             mapTracking: locationToggle ? locationToggle.checked | 0 : 0, // location tracking
             systemData: mapId ? Util.getCurrentSystemData(mapId) : []
         };
