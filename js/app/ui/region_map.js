@@ -955,11 +955,16 @@ define([
                 let labelEl = svgEl('text', {class: 'pf-region-map-whrow-label', x: pad + sigW, y: 3.2});
                 labelEl.textContent = row.label;
                 rowEl.append(titleEl, svgEl('rect', {class: 'pf-region-map-whrow-hit', x: 0, y: -rowH / 2, width: w, height: rowH}));
-                // time used of the lifetime: row background fill, colored by the time left
+                // time left of the lifetime: row background fill shrinking to the left, colored by the time left.
+                // The track shows the full lifetime (where the fill starts)
                 let timeLevel = RegionMap.getTimeLevel(row);
                 if(timeLevel){
-                    rowEl.append(svgEl('rect', {class: `pf-region-map-whrow-fill pf-region-map-timefill-${timeLevel}`,
-                        x: 1, y: -rowH / 2 + 1, width: Math.max(0, (w - 2) * row.used), height: rowH - 2, rx: 2}));
+                    let fillBox = {x: 1, y: -rowH / 2 + 1, height: rowH - 2, rx: 2};
+                    rowEl.append(
+                        svgEl('rect', Object.assign({class: `pf-region-map-whrow-track pf-region-map-timefill-${timeLevel}`, width: w - 2}, fillBox)),
+                        svgEl('rect', Object.assign({class: `pf-region-map-whrow-fill pf-region-map-timefill-${timeLevel}`,
+                            width: Math.max(0, (w - 2) * (1 - row.used))}, fillBox))
+                    );
                 }
                 rowEl.append(labelEl);
                 if(row.state === 'gone'){
@@ -988,16 +993,17 @@ define([
                     x += width + 1;
                 }
 
-                // time used of the lifetime: pie filling up clockwise from the top
+                // time left of the lifetime: pie emptying clockwise from the top (like the fills)
                 let r = 4.5;
+                let timeLeft = 1 - row.used;
                 let pieEl = svgEl('g', {class: 'pf-region-map-whrow-time', transform: `translate(${pieX},0)`});
                 pieEl.append(svgEl('circle', {r}));
-                if(row.used >= 0.999){
+                if(timeLeft >= 0.999){
                     pieEl.append(svgEl('circle', {r, class: 'pf-region-map-whrow-used'}));
-                }else if(row.used > 0.001){
+                }else if(timeLeft > 0.001){
                     let angle = row.used * 2 * Math.PI;
                     let px = (r * Math.sin(angle)).toFixed(2), py = (-r * Math.cos(angle)).toFixed(2);
-                    pieEl.append(svgEl('path', {class: 'pf-region-map-whrow-used', d: `M0,0 L0,${-r} A${r},${r} 0 ${row.used > 0.5 ? 1 : 0},1 ${px},${py} Z`}));
+                    pieEl.append(svgEl('path', {class: 'pf-region-map-whrow-used', d: `M0,0 L${px},${py} A${r},${r} 0 ${timeLeft > 0.5 ? 1 : 0},1 0,${-r} Z`}));
                 }
                 rowEl.append(pieEl);
 
@@ -1137,8 +1143,8 @@ define([
             if(box && box.width){
                 let padX = RegionMap.stubTagPadX, padY = RegionMap.stubTagPadY;
                 let rect = {x: box.x - padX, y: box.y - padY, width: box.width + 2 * padX, height: box.height + 2 * padY};
-                // time fill: same box, as wide as the share of the lifetime used
-                for(let [el, width] of [[stubEl.pfTagEl, rect.width], [stubEl.pfFillEl, rect.width * stubEl.pfUsed]]){
+                // time fill: same box, as wide as the share of the lifetime left
+                for(let [el, width] of [[stubEl.pfTagEl, rect.width], [stubEl.pfFillEl, rect.width * stubEl.pfTimeLeft]]){
                     if(el){
                         Object.entries(Object.assign({}, rect, {width: Math.max(0, width)})).forEach(([key, value]) => el.setAttribute(key, value));
                     }
@@ -1553,12 +1559,12 @@ define([
                     let tagEl = svgEl('rect', {class: 'pf-region-map-wh-tag', rx: 3, ry: 3});
                     groupEl.pfLabelEl = textEl;
                     groupEl.pfTagEl = tagEl;
-                    // time used of the lifetime: fill from the left, colored by the time left (see getTimeLevel())
+                    // time left of the lifetime: fill from the left, shrinking, colored by the time left (see getTimeLevel())
                     let row = (whRowsByNode.get(node) || []).find(row => row.connectionId === connection.id);
                     let timeLevel = row ? RegionMap.getTimeLevel(row) : '';
                     let fillEl = timeLevel ? svgEl('rect', {class: `pf-region-map-wh-tagfill pf-region-map-timefill-${timeLevel}`, rx: 3, ry: 3}) : null;
                     groupEl.pfFillEl = fillEl;
-                    groupEl.pfUsed = row ? row.used : 0;
+                    groupEl.pfTimeLeft = row ? 1 - row.used : 0;
                     textEl.textContent = `⇄ ${label}`;
                     groupEl.append(
                         titleEl,
