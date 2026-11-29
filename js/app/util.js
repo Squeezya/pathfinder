@@ -2815,14 +2815,69 @@ define([
 
     // CurrentMapUserData =============================================================================================
 
+    // pilots per map come from two sources:
+    // -> ajax (updateUserData): every character with a location log, whatever its connection (server cache: a few seconds)
+    // -> WebSocket "mapSubscriptions": pushed right after a location change, but it only lists characters with an open
+    //    WebSocket. A client whose WebSocket closed polls by ajax from then on and is missing from it
+    // -> merged: the WebSocket entry wins for its characters (fresher), ajax adds everyone else
+    let mapUserDataSources = {ajax: new Map(), webSocket: new Map()};
+
+    /**
+     * merge ajax and WebSocket map user data for a map
+     * @param mapId
+     * @returns {*}
+     */
+    let mergeMapUserData = mapId => {
+        let ajaxData = mapUserDataSources.ajax.get(mapId);
+        let wsData = getSyncType() === 'webSocket' ? mapUserDataSources.webSocket.get(mapId) : undefined;
+        if(!ajaxData || !wsData){
+            return ajaxData || wsData;
+        }
+
+        let systems = new Map();
+        let addUser = (systemId, user) => {
+            if(!systems.has(systemId)){
+                systems.set(systemId, {id: systemId, user: []});
+            }
+            systems.get(systemId).user.push(user);
+        };
+
+        // WebSocket first: a character listed there is skipped in the ajax data
+        let seenCharacterIds = new Set();
+        for(let data of [wsData, ajaxData]){
+            for(let systemData of (getObjVal(data, 'data.systems') || [])){
+                for(let user of (systemData.user || [])){
+                    if(!seenCharacterIds.has(user.id)){
+                        seenCharacterIds.add(user.id);
+                        addUser(systemData.id, user);
+                    }
+                }
+            }
+        }
+
+        return Object.assign({}, ajaxData, {data: Object.assign({}, ajaxData.data, {systems: [...systems.values()]})});
+    };
+
+    /**
+     * rebuild currentMapUserData from both sources
+     */
+    let mergeCurrentMapUserData = () => {
+        let mapIds = new Set([...mapUserDataSources.ajax.keys(), ...mapUserDataSources.webSocket.keys()]);
+        Init.currentMapUserData = [...mapIds].map(mergeMapUserData).filter(Boolean);
+    };
+
     /**
      * set currentMapUserData as "global" variable (count of active pilots)
      * this function should be called continuously after data change
      * to keep the data always up2data
+     * -> ajax response: complete data for the requested map(s)
      * @param mapUserData
      */
     let setCurrentMapUserData = mapUserData => {
-        Init.currentMapUserData = mapUserData;
+        mapUserDataSources.ajax = new Map((mapUserData || [])
+            .filter(data => data && data.config)
+            .map(data => [data.config.id, data]));
+        mergeCurrentMapUserData();
         return getCurrentMapUserData();
     };
 
@@ -2862,28 +2917,14 @@ define([
     };
 
     /**
-     * get mapDataUser array index by mapId
-     * @param mapId
-     * @returns {boolean|int}
-     */
-    let getCurrentMapUserDataIndex = mapId => getDataIndexByMapId(Init.currentMapUserData, mapId);
-
-    /**
      * update cached mapUserData for a single map
+     * -> WebSocket "mapSubscriptions" push (only characters with an open WebSocket)
      * @param mapUserData
      */
     let updateCurrentMapUserData = mapUserData => {
-        let mapUserDataIndex = getCurrentMapUserDataIndex( mapUserData.config.id );
-
-        if( !Array.isArray(Init.currentMapUserData) ){
-            Init.currentMapUserData = [];
-        }
-
-        if(mapUserDataIndex !== false){
-            Init.currentMapUserData[mapUserDataIndex] = mapUserData;
-        }else{
-            // new map data
-            Init.currentMapUserData.push(mapUserData);
+        if(mapUserData && mapUserData.config){
+            mapUserDataSources.webSocket.set(mapUserData.config.id, mapUserData);
+            mergeCurrentMapUserData();
         }
     };
 
@@ -3057,6 +3098,9 @@ define([
      */
     let deleteCurrentMapData = mapId => {
         Init.currentMapData = Init.currentMapData.filter(mapData => mapData.config.id !== mapId);
+        // pilots of that map (WebSocket data is kept per map until then)
+        mapUserDataSources.webSocket.delete(mapId);
+        mergeCurrentMapUserData();
         recentlyDeletedMapIds.set(mapId, Date.now() + RECENTLY_DELETED_TTL_MS);
         pendingCreatedMaps.delete(mapId);
     };
