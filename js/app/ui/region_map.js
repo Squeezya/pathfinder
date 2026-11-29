@@ -759,9 +759,7 @@ define([
          * @returns {number}    0..1
          */
         static getTimeUsed(left, lifetimeSec){
-            if(left <= 0){
-                return 1;
-            }
+            // more left than the lifetime (stage set after it ran out, see getWormholes()): full
             return Math.min(1, Math.max(0, 1 - left / lifetimeSec));
         }
 
@@ -815,6 +813,7 @@ define([
             if(stage.left !== null){
                 left = stage.left;      // lifetime unknown here (assumed): the stage replaces the guess
             }
+            let timeKnown = age > 0 || stage.left !== null;
             let sizeType = types.find(type => type.startsWith('wh_jump_mass_'));
             let state = connection.scope === 'wh' ? RegionMap.getConnectionState(connection) : 'normal';
             let parts = [connection.scope === 'wh' ? 'no signature linked' : connection.scope];
@@ -834,10 +833,10 @@ define([
                 label: (connection.scope === 'wh' ? '' : 'JB ') + RegionMap.getSystemLabel(other),
                 size: sizeType && Init.wormholeSizes[sizeType] ? Init.wormholeSizes[sizeType].label : '',
                 mass: critical ? 'critical' : (reduced ? 'reduced' : 'stable'),
-                used: age || stage.left !== null ? RegionMap.getTimeUsed(left, lifetimeSec) : null,
-                timeEol: eol || ((age > 0 || stage.left !== null) && left < RegionMap.whEolTime),
+                used: timeKnown ? RegionMap.getTimeUsed(left, lifetimeSec) : null,
+                timeEol: eol || (timeKnown && left < RegionMap.whEolTime),
                 critical, reduced, massKnown: connection.scope === 'wh' ? true : null, born: age ? Math.floor(connection.created) : 0,
-                closes: (age || stage.left !== null) && left > 0 ? Math.floor(now + left) : 0,
+                closes: timeKnown && left > 0 ? Math.floor(now + left) : 0,
                 estimated: stage.left === null, stageType: stage.type,
                 state, text: parts.join(', ')};
         }
