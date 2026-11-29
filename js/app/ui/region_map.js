@@ -1340,9 +1340,13 @@ define([
             }
 
             // wormhole card of the selected system (all its wormholes, editable) ----------------------------------------
+            // -> hidden by a click on the selected system, until another system gets selected
+            if(this._cardHiddenSystemId !== mapData.activeSystemId){
+                this._cardHiddenSystemId = 0;
+            }
             this._cardLayerEl.replaceChildren();
             for(let [node, rows] of whRowsByNode){
-                if(node.system.id !== mapData.activeSystemId){
+                if(node.system.id !== mapData.activeSystemId || node.system.id === this._cardHiddenSystemId){
                     continue;
                 }
                 rows.sort((x, y) => RegionMap.whStateOrder.indexOf(x.state) - RegionMap.whStateOrder.indexOf(y.state) ||
@@ -1626,7 +1630,8 @@ define([
         }
 
         /**
-         * click on a system -> select it, system modules show below the map
+         * click on a system -> select it, system modules show below the map. Click the selected one again: hide/show
+         * its wormhole card
          * -> on the map: select it there (all modules, e.g. signatures)
          * -> not on the map: read only modules (info, killboard, graphs, route) with system data that is not saved.
          *    Region maps never add systems
@@ -1637,6 +1642,13 @@ define([
             if(!mapEl){
                 return;
             }
+            // click on the selected system: hide/show its wormhole card ("soft deselect"), it stays selected
+            if(systemId && systemId === this.getMapData().activeSystemId){
+                this._cardHiddenSystemId = this._cardHiddenSystemId === systemId ? 0 : systemId;
+                this.drawOverlays();
+                return;
+            }
+            this._cardHiddenSystemId = 0;
             let systemEl = this.getSystemElement(systemId);
             if(systemEl){
                 this._virtualSystemId = 0;
@@ -1739,7 +1751,7 @@ define([
                 `<tr><th>${title}</th><td>${icon}</td><td>${text}</td></tr>`).join('') + '</table>' +
                 '<div class="pf-region-map-legend-hint">' +
                 'Hover a system: name, last scan and its wormholes (where they lead, age, time left). ' +
-                'Click a system for its details, click a wormhole card row or line for its menu (mass, EOL, ...). ' +
+                'Click a system for its details (click it again to hide or show its wormhole card), click a wormhole card row or line for its menu (mass, EOL, ...). ' +
                 'Add where a wormhole leads with the + in the signature "Leads to" field. ' +
                 'Scroll to zoom, drag to pan, drag the bottom right corner to change the map height.</div>';
             return legendEl;
