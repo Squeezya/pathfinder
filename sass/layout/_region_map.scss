@@ -625,6 +625,7 @@ $wh-gone:   #7a7a7a;
       text {
         font-size: 7px;
         fill: colors.$gray-lightest;
+        pointer-events: none;       // card texts are selectable (pointer-events: auto), this tag is not
       }
     }
 
