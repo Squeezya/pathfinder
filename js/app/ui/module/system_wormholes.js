@@ -59,24 +59,26 @@ define([
             if(!this._bodyEl){
                 return;
             }
-            // not drawn yet, or still the previous system (selected elsewhere, e.g. the standard map): ask the region
-            // map for one redraw, it then sends the selected one
-            let otherSystem = systemWormholes && this._systemData && systemWormholes.systemId !== parseInt(this._systemData.systemId);
-            if(systemWormholes === undefined || otherSystem){
+            // not drawn yet (region data loading)
+            if(systemWormholes === undefined){
                 if(this._wormholes === undefined){
                     this._copyEl.classList.add('hidden');
                     this._bodyEl.replaceChildren(this.newLabelElement('Loading…', ['label-default']));
                 }
-                if(otherSystem && !this._redrawRequested){
-                    this._redrawRequested = true;
-                    setTimeout(() => {
-                        let regionMap = this._stopListening ? RegionMap.getInstance(this._mapId) : null;
-                        if(regionMap){
-                            regionMap.drawOverlays();
-                        }
-                    }, 0);
-                }
                 return;
+            }
+            // the region map sends the selected system. Still the previous one (selected elsewhere, e.g. the standard
+            // map): show it anyway and ask for one redraw right away instead of waiting for the next one
+            let otherSystem = systemWormholes && this._systemData &&
+                String(systemWormholes.systemId) !== String(this._systemData.systemId);
+            if(otherSystem && !this._redrawRequested){
+                this._redrawRequested = true;
+                setTimeout(() => {
+                    let regionMap = this._stopListening ? RegionMap.getInstance(this._mapId) : null;
+                    if(regionMap){
+                        regionMap.drawOverlays();
+                    }
+                }, 0);
             }
             // the region map redraws every few seconds: only rebuild when something shown changed (keeps hover)
             let key = systemWormholes ? JSON.stringify([systemWormholes.rows.map(row => [row.name, row.label, row.type, row.to,
