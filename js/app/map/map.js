@@ -1204,6 +1204,29 @@ define([
             });
         };
 
+        // touch resize handle (bottom right) -------------------------------------------------------------------------
+        // -> CSS "resize: vertical" has no handle on touch screens. Sets the same inline height, saved below
+        let handleEl = Object.assign(document.createElement('div'), {className: 'pf-map-area-resize-handle'});
+        let handleDrag = null;
+        handleEl.addEventListener('pointerdown', e => {
+            e.preventDefault();
+            e.stopPropagation();
+            handleDrag = {y: e.clientY, height: areaMap[0].getBoundingClientRect().height};
+            handleEl.setPointerCapture(e.pointerId);
+        });
+        handleEl.addEventListener('pointermove', e => {
+            if(handleDrag){
+                let style = getComputedStyle(areaMap[0]);
+                let min = parseFloat(style.minHeight) || 0;
+                let max = parseFloat(style.maxHeight) || Infinity;
+                areaMap[0].style.height = `${Math.round(Math.min(max, Math.max(min, handleDrag.height + e.clientY - handleDrag.y)))}px`;
+            }
+        });
+        let endHandleDrag = () => handleDrag = null;
+        handleEl.addEventListener('pointerup', endHandleDrag);
+        handleEl.addEventListener('pointercancel', endHandleDrag);
+        areaMap[0].append(handleEl);
+
         // map resize observer ----------------------------------------------------------------------------------------
         if(window.ResizeObserver){
             // ResizeObserver() supported
