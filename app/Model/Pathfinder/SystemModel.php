@@ -1027,6 +1027,13 @@ class SystemModel extends AbstractMapTrackingModel {
                 'UPDATE ' . $this->getTable() . ' SET `lastScanned` = NOW() WHERE `id` = :id',
                 [':id' => $this->_id]
             );
+            // clients only reload map data if the map "updated" time changed (scan age on the region map)
+            if($this->mapId){
+                $this->db->exec(
+                    'UPDATE ' . $this->mapId->getTable() . ' SET `updated` = NOW() WHERE `id` = :id',
+                    [':id' => $this->mapId->_id]
+                );
+            }
             $this->clearCacheData();
         }
     }
