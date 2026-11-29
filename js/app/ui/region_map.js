@@ -652,8 +652,14 @@ define([
                 }
                 // lifetime stage seen in game (<1d, <4h, <1h): at most that long from when it was set
                 // -> unknown lifetime (assumed): the stage replaces the guess
+                // -> set after the type's lifetime ran out: the wormhole was seen alive, so the type's lifetime is
+                //    wrong (wrong type, or it spawned later than the signature) and the stage replaces it as well
+                let seenAfterLifetime = false;
+                let fullSec = lifetimeSec;      // full time fill
                 if(stage.left !== null){
-                    left = knownLifetime ? Math.min(left, stage.left) : stage.left;
+                    seenAfterLifetime = knownLifetime && stage.since - sig.created >= lifetimeSec;
+                    left = knownLifetime && !seenAfterLifetime ? Math.min(left, stage.left) : stage.left;
+                    fullSec = RegionMap.getFullTime(lifetimeSec, stage, knownLifetime && !seenAfterLifetime);
                 }
 
                 let state = 'normal';
@@ -677,6 +683,10 @@ define([
                 if(stage.type){
                     parts.push(RegionMap.whStages[stage.type].text);
                 }
+                if(seenAfterLifetime){
+                    // makes a wrong click visible: click the stage again to clear it
+                    parts.push(`marked after its ${lifetime}h lifetime ran out: the mark sets the time left`);
+                }
                 if(critical){
                     parts.push('mass critical');
                 }else if(reduced){
@@ -690,7 +700,7 @@ define([
                 return {name: sig.name, connectionId: connection ? connection.id : null, to, eolMarked: eol,
                     type: [type, typeTo !== to ? typeTo : ''].filter(Boolean).join(' '), label, size,
                     mass: critical ? 'critical' : (reduced ? 'reduced' : 'stable'),
-                    used: RegionMap.getTimeUsed(age, left, lifetimeSec), timeEol: eol || (left > 0 && left < RegionMap.whEolTime),
+                    used: RegionMap.getTimeUsed(left, fullSec), timeEol: eol || (left > 0 && left < RegionMap.whEolTime),
                     critical, reduced, massKnown: !!connection, born: Math.floor(sig.created) || 0, closes: left > 0 ? Math.floor(now + left) : 0,
                     estimated: !knownLifetime && stage.left === null, stageType: stage.type,
                     state, text: parts.join(', ')};
@@ -711,18 +721,27 @@ define([
         }
 
         /**
-         * share of the lifetime used: age / (age + time left) -> stays right when a stage (<1d, <4h) changes the time
-         * left. Without an age: by the lifetime
-         * @param age           s since found
+         * share of the lifetime used: the full bar is always the whole lifetime of the wormhole type
+         * -> a stage (<1d, <4h) only changes the time left: "<4h" on a 16h wormhole leaves at most a quarter
          * @param left          s left
-         * @param lifetimeSec   s lifetime (type or assumed)
+         * @param lifetimeSec   s lifetime (type or assumed), see getFullTime()
          * @returns {number}    0..1
          */
-        static getTimeUsed(age, left, lifetimeSec){
-            if(left <= 0){
-                return 1;
-            }
-            return Math.min(1, Math.max(0, age > 0 ? age / (age + left) : 1 - left / lifetimeSec));
+        static getTimeUsed(left, lifetimeSec){
+            return Math.min(1, Math.max(0, 1 - left / lifetimeSec));
+        }
+
+        /**
+         * time of a full time fill: the lifetime of the wormhole type
+         * -> a stage that replaces the lifetime (unknown, or set after it ran out) can give more time than it
+         *    ("<1d" on a K162, 16h assumed): then the stage's cap, so the fill still empties
+         * @param lifetimeSec       s lifetime (type or assumed)
+         * @param stage             getLifetimeStage()
+         * @param typeKnown         the type's lifetime applies (the stage only caps it)
+         * @returns {number}        s
+         */
+        static getFullTime(lifetimeSec, stage, typeKnown){
+            return typeKnown ? lifetimeSec : Math.max(lifetimeSec, stage.cap);
         }
 
         /**
@@ -732,23 +751,31 @@ define([
          * @param types         connection types
          * @param connection    map data connection (eolUpdated, decayUpdated: unix s)
          * @param now           unix s
-         * @returns {{type: string, left: number|null}}   type: most advanced stage set, left: s left by the stages
+         * @returns {{type: string, left: number|null, since: number, cap: number}}   type: most advanced stage set,
+         *     left: s left by the stages, since: unix s of the last stage set (0: none), cap: s cap of the stage that
+         *     gives the time left
          */
         static getLifetimeStage(types, connection, now){
             let type = '';
             let left = null;
+            let since = 0;
+            let cap = 0;
             for(let [stageType, stage] of Object.entries(RegionMap.whStages)){
                 if(!types.includes(stageType)){
                     continue;
                 }
                 type = stageType;       // whStages: least to most advanced
-                let since = connection[stage.updated];
-                if(since){
-                    let stageLeft = stage.time - (now - since);
-                    left = left === null ? stageLeft : Math.min(left, stageLeft);
+                let stageSince = connection[stage.updated];
+                if(stageSince){
+                    let stageLeft = stage.time - (now - stageSince);
+                    if(left === null || stageLeft < left){
+                        left = stageLeft;
+                        cap = stage.time;
+                    }
+                    since = Math.max(since, stageSince);
                 }
             }
-            return {type, left};
+            return {type, left, since, cap};
         }
 
         /**
@@ -772,6 +799,8 @@ define([
             if(stage.left !== null){
                 left = stage.left;      // lifetime unknown here (assumed): the stage replaces the guess
             }
+            let timeKnown = age > 0 || stage.left !== null;
+            let fullSec = stage.left !== null ? RegionMap.getFullTime(lifetimeSec, stage, false) : lifetimeSec;
             let sizeType = types.find(type => type.startsWith('wh_jump_mass_'));
             let state = connection.scope === 'wh' ? RegionMap.getConnectionState(connection) : 'normal';
             let parts = [connection.scope === 'wh' ? 'no signature linked' : connection.scope];
@@ -790,10 +819,10 @@ define([
                 label: (connection.scope === 'wh' ? '' : 'JB ') + RegionMap.getSystemLabel(other),
                 size: sizeType && Init.wormholeSizes[sizeType] ? Init.wormholeSizes[sizeType].label : '',
                 mass: critical ? 'critical' : (reduced ? 'reduced' : 'stable'),
-                used: age || stage.left !== null ? RegionMap.getTimeUsed(age, left, lifetimeSec) : 0,
-                timeEol: eol || ((age > 0 || stage.left !== null) && left < RegionMap.whEolTime),
+                used: timeKnown ? RegionMap.getTimeUsed(left, fullSec) : 0,
+                timeEol: eol || (timeKnown && left < RegionMap.whEolTime),
                 critical, reduced, massKnown: connection.scope === 'wh' ? true : null, born: age ? Math.floor(connection.created) : 0,
-                closes: (age || stage.left !== null) && left > 0 ? Math.floor(now + left) : 0,
+                closes: timeKnown && left > 0 ? Math.floor(now + left) : 0,
                 estimated: stage.left === null, stageType: stage.type,
                 state, text: parts.join(', ')};
         }
