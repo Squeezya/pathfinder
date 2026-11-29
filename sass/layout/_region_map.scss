@@ -710,7 +710,16 @@ $wh-gone:   #7a7a7a;
       }
     }
 
-    // time used of the lifetime (row background), colored by the time left
+    // destination name with a known system: click selects it
+    .pf-region-map-whrow-dest {
+      cursor: pointer;
+
+      &:hover {
+        text-decoration: underline;
+      }
+    }
+
+    // time left of the lifetime (row background), colored by the time left
     .pf-region-map-whrow-fill {
       opacity: 0.2;
       pointer-events: none;
