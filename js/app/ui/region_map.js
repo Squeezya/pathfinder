@@ -206,6 +206,15 @@ define([
             return container ? $(container)[0] || null : null;
         }
 
+        /**
+         * stargate links of the region (EVE system IDs, also to border systems of other regions)
+         * -> a region map has no stargate connections, "nearby" pilots (map.js) need them for the jump distance
+         * @returns {Array} [[systemId, systemId], ...] or [] while the region is loading
+         */
+        getStargateLinks(){
+            return this._regionData ? this._regionData.links : [];
+        }
+
         get regionId(){
             return this._regionId;
         }
