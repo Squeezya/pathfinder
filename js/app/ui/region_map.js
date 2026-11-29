@@ -742,9 +742,10 @@ define([
          * -> drawn at 0,0 in base px, placed by placeWormholeCards()
          * @param rows      getWormholes() rows
          * @param title     header (system name)
+         * @param copy      "copy" button in the header (report for Discord, see getWormholeReport())
          * @returns {SVGGElement}   with pfW, pfH (base px)
          */
-        static newWormholeCard(rows, title = ''){
+        static newWormholeCard(rows, title = '', copy = false){
             let pad = 5, rowH = 15, headH = title ? 13 : 0;
             // signature ID column (this side of the wormhole), if any row has one
             let sigW = rows.some(row => row.name) ? Math.max(...rows.map(row => (row.name || '?').length)) * RegionMap.cardCharWidth + 6 : 0;
@@ -752,7 +753,8 @@ define([
             let x0 = pad + sigW + textW + 8;
             let sizes = [['S', 'wh_jump_mass_s', 10], ['M', 'wh_jump_mass_m', 10], ['L', 'wh_jump_mass_l', 10], ['XL', 'wh_jump_mass_xl', 14]];
             let pieX = x0 + 54, eolX = pieX + 8, massX = eolX + 25;
-            let w = Math.max(massX + 17 + pad, pad * 2 + title.length * RegionMap.cardCharWidth);
+            let copyW = copy ? 26 : 0;
+            let w = Math.max(massX + 17 + pad, pad * 2 + title.length * RegionMap.cardCharWidth + (copy ? copyW + 6 : 0));
             let h = headH + rows.length * rowH + pad * 2 - 2;
             let cardEl = svgEl('g', {class: 'pf-region-map-whcard'});
             cardEl.append(svgEl('rect', {class: 'pf-region-map-whcard-bg', width: w, height: h, rx: 3}));
@@ -761,6 +763,17 @@ define([
                 titleEl.textContent = title;
                 cardEl.append(titleEl);
             }
+            if(copy){
+                let copyEl = svgEl('g', {class: 'pf-region-map-whseg pf-region-map-whcopy', transform: `translate(${w - pad - copyW},${pad + 4.5})`});
+                copyEl.dataset.whCopy = '1';
+                let copyTitleEl = svgEl('title');
+                copyTitleEl.textContent = 'copy these wormholes as text for Discord (markdown)';
+                let copyTextEl = svgEl('text', {x: copyW / 2, y: 2.6, 'text-anchor': 'middle'});
+                copyTextEl.textContent = 'copy';
+                copyEl.append(copyTitleEl, svgEl('rect', {y: -5.5, width: copyW, height: 11, rx: 2}), copyTextEl);
+                cardEl.append(copyEl);
+            }
+            cardEl.pfRows = rows;
             let action = (el, value) => {
                 el.dataset.whAction = value;
                 return el;
@@ -1359,7 +1372,8 @@ define([
                 }
                 rows.sort((x, y) => RegionMap.whStateOrder.indexOf(x.state) - RegionMap.whStateOrder.indexOf(y.state) ||
                     x.label.localeCompare(y.label));
-                let cardEl = RegionMap.newWormholeCard(rows, `${node.system.name} wormholes`);
+                let cardEl = RegionMap.newWormholeCard(rows, `${node.system.name} wormholes`, true);
+                cardEl.pfSystemName = node.system.name;
                 cardEl.pfNode = node;
                 this._cardLayerEl.append(cardEl);
             }
@@ -1573,6 +1587,12 @@ define([
             this._svgEl.addEventListener('click', e => {
                 // pointer capture (pan) -> the click target is the svg, look up what is under the mouse
                 let targetEl = document.elementFromPoint(e.clientX, e.clientY);
+                let copyEl = targetEl ? targetEl.closest('[data-wh-copy]') : null;
+                if(copyEl && !this._lastDragMoved){
+                    e.stopPropagation();
+                    this.copyWormholeReport(copyEl.closest('.pf-region-map-whcard'));
+                    return;
+                }
                 let actionEl = targetEl ? targetEl.closest('[data-wh-action]') : null;
                 let rowEl = actionEl ? actionEl.closest('[data-connection-id]') : null;
                 if(actionEl && rowEl && !this._lastDragMoved){
@@ -1621,6 +1641,48 @@ define([
                 }
             });
             this._resizeObserver.observe(this._svgEl);
+        }
+
+        /**
+         * copy the wormholes of a card as Discord markdown
+         * -> clipboard API directly (click = user gesture). Util.copyToClipboard() asks for a permission Firefox does
+         *    not know
+         * @param cardEl    wormhole card (newWormholeCard())
+         */
+        copyWormholeReport(cardEl){
+            if(!cardEl || !cardEl.pfRows){
+                return;
+            }
+            let text = RegionMap.getWormholeReport(cardEl.pfSystemName || '', cardEl.pfRows);
+            let fail = () => Util.showNotify({title: 'Copy failed', text: 'Clipboard not available in this browser', type: 'error'});
+            if(!navigator.clipboard){
+                fail();
+                return;
+            }
+            navigator.clipboard.writeText(text).then(
+                () => Util.showNotify({title: 'Copied', text: `${cardEl.pfSystemName} wormholes, paste them in Discord`, type: 'success'}),
+                fail
+            );
+        }
+
+        /**
+         * Discord markdown of a system's wormholes, e.g.
+         *   **G-5EN2** wormholes, <t:1795923127:R>
+         *   - `JRW-923` → **C3 J130709** (T458 C3) · L · 2h old, 14h left, marked EOL
+         * -> <t:unix:R>: Discord shows it as a relative time ("5 minutes ago") in every reader's time zone
+         * @param systemName
+         * @param rows      getWormholes() rows
+         * @returns {string}
+         */
+        static getWormholeReport(systemName, rows){
+            let lines = [`**${systemName}** wormholes, <t:${Math.floor(Date.now() / 1000)}:R>`];
+            for(let row of rows){
+                // "~14h left" already says it is an estimate
+                let parts = [row.size, (row.text || '').replace(/ \(lifetime unknown[^)]*\)/, '')].filter(Boolean);
+                lines.push(`- ${row.name ? `\`${row.name.toUpperCase()}\` → ` : ''}**${row.label}**` +
+                    `${row.type ? ` (${row.type})` : ''}${parts.length ? ' · ' + parts.join(' · ') : ''}`);
+            }
+            return lines.join('\n');
         }
 
         /**
