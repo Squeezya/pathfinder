@@ -1412,8 +1412,9 @@ define([
                 let cls = RegionMap.getConnectionClass(connection, whStateByConnection.get(connection.id));
 
                 // card rows (selected system card, region report): connections without a linked signature on that side
+                // -> wormholes only: jump bridges keep their line on the map, but on the card they look like wormholes
                 for(let [node, systemId] of [[a, connection.source.systemId], [b, connection.target.systemId]]){
-                    if(node){
+                    if(node && connection.scope === 'wh'){
                         let rows = whRowsByNode.get(node) || [];
                         if(!rows.some(row => row.connectionId === connection.id)){
                             rows.push(RegionMap.getConnectionWormhole(connection, systemId, mapData));
