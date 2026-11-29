@@ -3098,6 +3098,9 @@ define([
      */
     let deleteCurrentMapData = mapId => {
         Init.currentMapData = Init.currentMapData.filter(mapData => mapData.config.id !== mapId);
+        // pilots of that map (WebSocket data is kept per map until then)
+        mapUserDataSources.webSocket.delete(mapId);
+        mergeCurrentMapUserData();
         recentlyDeletedMapIds.set(mapId, Date.now() + RECENTLY_DELETED_TTL_MS);
         pendingCreatedMaps.delete(mapId);
     };
