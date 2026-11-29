@@ -75,8 +75,16 @@ define([
             this._svgEl.append(this._linkLayerEl, this._whLayerEl, this._leaderLayerEl, this._nodeLayerEl, this._cardLayerEl);
 
             this._infoEl = Object.assign(document.createElement('div'), {className: 'pf-region-map-info'});
+            // selected system (the one of the modules below the map), outside the region: how it connects to it
+            this._selectedEl = Object.assign(document.createElement('div'), {className: 'pf-region-map-selected'});
+            this._selectedEl.addEventListener('click', e => {
+                let nameEl = e.target.closest('[data-center-system-id]');
+                if(nameEl){
+                    this.centerOnSystem(parseInt(nameEl.dataset.centerSystemId));
+                }
+            });
 
-            this._wrapperEl.append(this._svgEl, this._infoEl, this._legendEl);
+            this._wrapperEl.append(this._svgEl, this._infoEl, this._selectedEl, this._legendEl);
             // toolbar outside the region view -> stays visible while the standard map is shown
             this._toolbarEl = toolbarEl;
             areaEl.append(this._wrapperEl, toolbarEl);
@@ -1645,8 +1653,115 @@ define([
             this.placeWormholeCards();
             this.placeLabels();
 
-            this._infoEl.textContent = `${whCount} wormhole connection${whCount === 1 ? '' : 's'} in this region` +
-                ' · click a system: its details and wormholes (Wormholes module) are below the map';
+            this._infoEl.textContent = `${whCount} wormhole connection${whCount === 1 ? '' : 's'} in this region`;
+            this.drawSelected(mapData);
+        }
+
+        /**
+         * bar with the selected system (the one of the system modules below the map)
+         * -> outside the region (wormhole space, other regions, also border systems): the region systems it connects
+         *    to on this map (wormholes, jump bridges, stargates), with the number of jumps
+         * @param mapData   getMapData()
+         */
+        drawSelected(mapData){
+            let systemId = mapData.activeSystemId;
+            let node = systemId ? this._layout.nodes.get(systemId) : null;
+            let systemData = systemId ? mapData.systems.get(systemId) : null;
+            this._selectedEl.replaceChildren();
+            this._selectedEl.classList.toggle('hidden', !node && !systemData);
+            if(!node && !systemData){
+                return;
+            }
+            let regionName = (this._regionData || {}).name || 'this region';
+            let nameEl = (text, centerSystemId, cls = '') => {
+                let el = Object.assign(document.createElement('span'), {className: cls, textContent: text});
+                if(centerSystemId){
+                    el.dataset.centerSystemId = centerSystemId;
+                    el.title = 'center the map on it';
+                }
+                return el;
+            };
+            let parts = [];
+            if(node){
+                let system = node.system;
+                parts.push(nameEl(system.name, system.id, 'pf-region-map-selected-name'),
+                    ` ${system.trueSec.toFixed(1)} · ${system.constellation.name}` + (node.border ? ` (${system.region.name})` : ''));
+            }else{
+                parts.push(nameEl(RegionMap.getSystemLabel(systemData), 0, 'pf-region-map-selected-name'));
+            }
+            if(!node || node.border){
+                let entries = this.getRegionEntries(systemId, mapData);
+                parts.push(` · outside ${regionName}`);
+                if(entries.length){
+                    parts.push(' · via ');
+                    entries.forEach(({node: entryNode, jumps}, i) => {
+                        parts.push(i ? ', ' : '', nameEl(entryNode.system.name, entryNode.system.id, 'pf-region-map-selected-entry'),
+                            ` (${jumps} jump${jumps === 1 ? '' : 's'})`);
+                    });
+                }else{
+                    parts.push(` · not connected to ${regionName} on this map`);
+                }
+            }
+            this._selectedEl.append(nameEl('◉ ', 0, 'pf-region-map-selected-icon'), ...parts);
+        }
+
+        /**
+         * region systems a system outside the region connects to on this map: shortest chains of wormholes, jump bridges
+         * (map connections) and stargates (region data), not through other region systems
+         * @param systemId  CCP systemId
+         * @param mapData   getMapData()
+         * @returns {Array<{node: Object, jumps: number}>}  nearest first
+         */
+        getRegionEntries(systemId, mapData){
+            let neighbours = new Map();
+            let link = (a, b) => {
+                for(let [x, y] of [[a, b], [b, a]]){
+                    if(!neighbours.has(x)){
+                        neighbours.set(x, new Set());
+                    }
+                    neighbours.get(x).add(y);
+                }
+            };
+            for(let connection of mapData.connections){
+                link(connection.source.systemId, connection.target.systemId);
+            }
+            for(let [a, b] of this.getStargateLinks()){
+                link(a, b);
+            }
+            let isRegionSystem = id => {
+                let node = this._layout.nodes.get(id);
+                return !!node && !node.border;
+            };
+            let entries = [];
+            let seen = new Set([systemId]);
+            let queue = [[systemId, 0]];
+            while(queue.length){
+                let [id, jumps] = queue.shift();
+                for(let next of (neighbours.get(id) || [])){
+                    if(seen.has(next)){
+                        continue;
+                    }
+                    seen.add(next);
+                    if(isRegionSystem(next)){
+                        entries.push({node: this._layout.nodes.get(next), jumps: jumps + 1});
+                    }else{
+                        queue.push([next, jumps + 1]);
+                    }
+                }
+            }
+            return entries.sort((x, y) => x.jumps - y.jumps || x.node.system.name.localeCompare(y.node.system.name));
+        }
+
+        /**
+         * center the view on a system of the region map (zoom stays)
+         * @param systemId  CCP systemId
+         */
+        centerOnSystem(systemId){
+            let node = this._layout ? this._layout.nodes.get(systemId) : null;
+            let view = this._viewBox;
+            if(node && view){
+                this.setViewBox(node.x - view.w / 2, node.y - view.h / 2, view.w, view.h);
+            }
         }
 
         // view (pan/zoom) --------------------------------------------------------------------------------------------
