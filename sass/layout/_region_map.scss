@@ -485,6 +485,14 @@ $wh-gone:   #7a7a7a;
       stroke-dasharray: 4 3;
     }
 
+    // icons of an interesting ("wanted") wormhole at the middle of a line
+    .pf-region-map-wh-icons {
+      font-size: 10px;
+      stroke: none;
+      fill: colors.$gray-lightest;
+      pointer-events: none;
+    }
+
     // leaving the region: short line with the destination at its end
     &.pf-region-map-wh-stub {
       circle {
@@ -497,6 +505,18 @@ $wh-gone:   #7a7a7a;
         stroke: none;
         opacity: 0.35;
         pointer-events: none;
+      }
+
+      // interesting ("wanted") wormhole (drifter, frigate, Wolf-Rayet): icons in the tag, bold, thicker border
+      &.pf-region-map-wh-wanted {
+        text {
+          font-weight: bold;
+        }
+
+        .pf-region-map-wh-tag {
+          stroke-width: 2;
+          stroke-opacity: 1;
+        }
       }
 
       // label in a tag: dark box with a border in the wormhole color (system names are plain text)
