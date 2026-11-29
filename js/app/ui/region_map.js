@@ -2210,7 +2210,7 @@ define([
                 ['', `<svg width="230" height="48" viewBox="0 0 230 48">${RegionMap.newWormholeCard([
                     {label: 'C5 J115522', size: 'L', used: 0.1, mass: 'stable', state: 'new', text: '', to: '', name: 'abc-123', type: '', connectionId: 1},
                     {label: 'C2 J130709', size: 'M', used: 0.8, mass: 'critical', timeEol: true, eolMarked: true, stageType: 'wh_eol1', state: 'eol', text: '', to: '', name: 'xyz-789', type: '', connectionId: 1}
-                ], 'G-5EN2 wormholes').outerHTML}</svg>`, 'selected system: its wormholes with the signature ID on this side, size, time used, lifetime and mass. ' +
+                ], 'G-5EN2 wormholes').outerHTML}</svg>`, 'selected system: its wormholes with the signature ID on this side, size, time left, lifetime and mass. ' +
                     'Click S/M/L/XL, 1d/4h/1h or a mass bar to set it, copy: the wormholes as text for Discord', true],
                 ['', '<span class="pf-region-map-legend-size">1d 4h 1h</span>', 'lifetime seen in game (show info): under 1 day, 4 hours, 1 hour left. ' +
                     'The countdown is capped from when it was set, so set it again when it changes'],
@@ -2218,8 +2218,8 @@ define([
                 ['', `<svg class="pf-region-map-whcard" width="40" height="12" viewBox="-6 -6 40 12">${[[0.25, ''], [0.7, ''], [0.9, ' pf-region-map-time-eol']].map(([used, cls], i) => {
                     let angle = used * 2 * Math.PI;
                     return `<g class="${cls.trim()}" transform="translate(${i * 13},0)"><g class="pf-region-map-whrow-time"><circle r="4.5"/>` +
-                        `<path class="pf-region-map-whrow-used" d="M0,0 L0,-4.5 A4.5,4.5 0 ${used > 0.5 ? 1 : 0},1 ${(4.5 * Math.sin(angle)).toFixed(2)},${(-4.5 * Math.cos(angle)).toFixed(2)} Z"/></g></g>`;
-                }).join('')}</svg>`, `time used of its lifetime (red: under ${RegionMap.whEolTime / 3600}h left or marked 4h/1h)`],
+                        `<path class="pf-region-map-whrow-used" d="M0,0 L${(4.5 * Math.sin(angle)).toFixed(2)},${(-4.5 * Math.cos(angle)).toFixed(2)} A4.5,4.5 0 ${used < 0.5 ? 1 : 0},1 0,-4.5 Z"/></g></g>`;
+                }).join('')}</svg>`, `time left of its lifetime, also the colored fill of tags and card rows (red: under ${RegionMap.whEolTime / 3600}h left or marked 4h/1h)`],
                 ['', `<svg width="44" height="12" viewBox="0 -6 44 12">${['stable', 'reduced', 'critical'].map((mass, i) =>
                     `<g class="pf-region-map-whrow pf-region-map-mass-${mass}" transform="translate(${i * 16},-4)"><g class="pf-region-map-whrow-mass">` +
                     [0, 1, 2].map(bar => `<rect x="${bar * 4.5}" width="3" height="8" class="${bar < 3 - i ? 'pf-region-map-whrow-full' : ''}"/>`).join('') +
