@@ -175,6 +175,7 @@ class Signature extends AbstractRestController {
                     $signaturesData[] = $signature->getData();
 
                     $signature->systemId->updateSignaturesHistory($activeCharacter, 'edit');
+                    $signature->systemId->touchMap();
                 }
             }
         }
@@ -231,6 +232,7 @@ class Signature extends AbstractRestController {
 
                 if($updateSignaturesHistory){
                     $system->updateSignaturesHistory($activeCharacter, 'delete');
+                    $system->touchMap();
                 }
             }
         }
