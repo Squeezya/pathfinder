@@ -76,7 +76,7 @@ define([
 
             this._infoEl = Object.assign(document.createElement('div'), {className: 'pf-region-map-info'});
             // selected system (the one of the modules below the map), outside the region: how it connects to it
-            this._selectedEl = Object.assign(document.createElement('div'), {className: 'pf-region-map-selected'});
+            this._selectedEl = Object.assign(document.createElement('div'), {className: 'pf-region-map-selected hidden'});
             this._selectedEl.addEventListener('click', e => {
                 let nameEl = e.target.closest('[data-center-system-id]');
                 if(nameEl){
@@ -1702,24 +1702,13 @@ define([
          * bar with the selected system (the one of the system modules below the map)
          * -> outside the region (wormhole space, other regions, also border systems): the region systems it connects
          *    to on this map (wormholes, jump bridges, stargates), with the number of jumps
-         * -> only rebuilt when the selection or the map connections changed
+         * -> nothing selected: how to use it
          * @param mapData   getMapData()
          */
         drawSelected(mapData){
             let systemId = mapData.activeSystemId;
-            let key = `${systemId}|${mapData.systems.size}|${[...mapData.connectionsById.keys()].join(',')}`;
-            if(key === this._selectedKey){
-                return;
-            }
-            this._selectedKey = key;
-
             let node = systemId ? this._layout.nodes.get(systemId) : null;
             let systemData = systemId ? mapData.systems.get(systemId) : null;
-            this._selectedEl.replaceChildren();
-            this._selectedEl.classList.toggle('hidden', !node && !systemData);
-            if(!node && !systemData){
-                return;
-            }
             let regionName = this.regionName || 'this region';
             let span = (text, className = '') => Object.assign(document.createElement('span'), {className, textContent: text});
             // click: the map centers on it
@@ -1729,11 +1718,16 @@ define([
                 el.title = 'center the map on it';
                 return el;
             };
-            let parts = node ? [
-                systemEl(node.system, 'pf-region-map-selected-name'),
-                ` ${node.system.trueSec.toFixed(1)} · ${node.system.constellation.name}` + (node.border ? ` (${node.system.region.name})` : '')
-            ] : [span(RegionMap.getSystemLabel(systemData), 'pf-region-map-selected-name')];
-            if(!node || node.border){
+            let parts;
+            if(node){
+                parts = [systemEl(node.system, 'pf-region-map-selected-name'),
+                    ` ${node.system.trueSec.toFixed(1)} · ${node.system.constellation.name}` + (node.border ? ` (${node.system.region.name})` : '')];
+            }else if(systemData){
+                parts = [span(RegionMap.getSystemLabel(systemData), 'pf-region-map-selected-name')];
+            }else{
+                parts = [span('click a system: its details and wormholes are below the map', 'pf-region-map-selected-hint')];
+            }
+            if(systemData && (!node || node.border)){
                 let entries = this.getRegionEntries(systemId, mapData);
                 parts.push(` · outside ${regionName}`);
                 if(entries.length){
@@ -1745,7 +1739,13 @@ define([
                     parts.push(` · not connected to ${regionName} on this map`);
                 }
             }
-            this._selectedEl.append(...parts);
+            // only touch the DOM when the text changed (redrawn every few seconds)
+            let key = parts.map(part => typeof part === 'string' ? part : `${part.textContent}#${part.dataset.centerSystemId || ''}`).join('');
+            if(key !== this._selectedKey){
+                this._selectedKey = key;
+                this._selectedEl.replaceChildren(...parts);
+            }
+            this._selectedEl.classList.remove('hidden');
         }
 
         /**
@@ -1756,8 +1756,16 @@ define([
          * @returns {Array<{node: Object, jumps: number}>}  nearest first
          */
         getRegionEntries(systemId, mapData){
-            let mapNeighbours = RegionMap.addNeighbours(new Map(),
-                mapData.connections.map(connection => [connection.source.systemId, connection.target.systemId]));
+            // all map connections, also stargates (mapData.connections leaves them out)
+            let mapLinks = [];
+            for(let connection of mapData.connectionsById.values()){
+                let source = mapData.systemsById.get(connection.source);
+                let target = mapData.systemsById.get(connection.target);
+                if(source && target && source.systemId && target.systemId){
+                    mapLinks.push([source.systemId, target.systemId]);
+                }
+            }
+            let mapNeighbours = RegionMap.addNeighbours(new Map(), mapLinks);
             let stargateNeighbours = this.getStargateNeighbours();
             let isRegionSystem = id => {
                 let node = this._layout.nodes.get(id);
