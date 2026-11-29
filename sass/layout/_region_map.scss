@@ -212,8 +212,8 @@ $wh-gone:   #7a7a7a;
   );
   $scan-filters: (
     fresh: (brightness: 1.45, saturate: 1.35),
-    aging: (brightness: 0.9, saturate: 0.85),
-    old: (brightness: 0.58, saturate: 0.9),
+    aging: (brightness: 1, saturate: 1),
+    old: (brightness: 0.42, saturate: 0.8),
     never: (brightness: 0.62, saturate: 0.4, contrast: 0.8)
   );
 
