@@ -1386,7 +1386,10 @@ define([
                 }
                 rows.sort((x, y) => RegionMap.whStateOrder.indexOf(x.state) - RegionMap.whStateOrder.indexOf(y.state) ||
                     x.label.localeCompare(y.label));
-                let cardEl = RegionMap.newWormholeCard(rows, `${node.system.name} wormholes`, true);
+                // scan age like the hover text
+                let lastScanned = Util.getObjVal(mapData.systems.get(node.system.id) || {}, 'lastScanned') || 0;
+                let scanned = lastScanned ? `scanned ${RegionMap.formatAge(Math.max(0, Date.now() / 1000 - lastScanned))} ago` : 'not scanned';
+                let cardEl = RegionMap.newWormholeCard(rows, `${node.system.name} wormholes · ${scanned}`, true);
                 cardEl.pfSystemName = node.system.name;
                 cardEl.pfNode = node;
                 this._cardLayerEl.append(cardEl);
