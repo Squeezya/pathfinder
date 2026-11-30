@@ -60,13 +60,13 @@ define([
             let infoListEl = Object.assign(document.createElement('li'), {className: 'pf-region-map-tabtool pf-region-map-tabinfo'});
             this._infoEl = document.createElement('span');
             infoListEl.append(this._infoEl);
-            // map actions (also on the maximized map) ...
-            this._fitEl = newTool('fa-expand-arrows-alt', 'Fit the whole region');
+            // map actions (also on the maximized map), usual map control order: map type, home view, maximize, help
             this._toggleEl = newTool('fa-sitemap', 'Switch to the standard map (boxes and connections, read-only). Click again for the region view');
-            this._legendButtonEl = newTool('fa-question', 'Legend');
+            this._fitEl = newTool('fa-home', 'Fit the whole region');
             // maximize map (if available, see MapUtil.toggleMapMaximized())
             this._maximizeEl = typeof MapUtil.toggleMapMaximized === 'function' ? newTool('fa-expand', 'Maximize map (Esc: restore)') : null;
-            this._mapToolEls = [this._fitEl, this._toggleEl, this._legendButtonEl, this._maximizeEl].filter(el => el);
+            this._legendButtonEl = newTool('fa-question', 'Legend');
+            this._mapToolEls = [this._toggleEl, this._fitEl, this._maximizeEl, this._legendButtonEl].filter(el => el);
             // ... then (not on the maximized map) share and the pilots of the map
             this._shareEl = newTool('fa-share-alt', 'Share the interesting wormholes of the region (drifter space, small ship holes) as text for Discord (markdown)');
             this._shareEl.classList.add('pf-region-map-tabtool-group');
@@ -393,7 +393,7 @@ define([
         }
 
         /**
-         * tools next to the map tabs (info, share, fit, standard view, legend, maximize, share, pilots)
+         * tools next to the map tabs (info | standard view, fit, maximize, legend | share, pilots)
          * -> into the tab bar (before the "add" tab), or floating on the map while it is maximized (the tab bar is covered)
          * -> shown while the tab of this map is shown
          */
