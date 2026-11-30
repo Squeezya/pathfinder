@@ -101,6 +101,107 @@ $mapModuleGridRowMinHeight: 38px;
       }
     }
   }
+
+  // map width: how many module columns the map covers (js: map.js setMapWidthHandle()) -------------------------------
+  // -> .pf-map-span-1|2|4 on .pf-map-tab-content, no class: the default layouts above (3 columns)
+  // -> the columns the map does not cover move up beside it (in their order), the others stay below
+  // -> 3 columns from $screen-md (and "grid-2"), 4 columns from $screen-lg with "grid-3"
+  @media screen and (min-width: variables.$screen-md){
+    &:not(.left) .pf-map-tab-content {
+      &.pf-map-span-2 {
+        grid-template-areas:
+                "map   map   area2"
+                "area1 area1 area3"
+                "area1 area1 area3";
+        .pf-map-tab-content-area-b { margin-top: 0; }
+      }
+      &.pf-map-span-1 {
+        grid-template-areas:
+                "map area1 area2"
+                "map area1 area3"
+                "map area1 area3";
+        .pf-map-tab-content-area-a, .pf-map-tab-content-area-b { margin-top: 0; }
+      }
+    }
+
+    &.left .pf-map-tab-content {
+      &.pf-map-span-2 {
+        grid-template-areas:
+                "area2 map   map"
+                "area3 area1 area1"
+                "area3 area1 area1";
+        .pf-map-tab-content-area-b { margin-top: 0; }
+      }
+      &.pf-map-span-1 {
+        grid-template-areas:
+                "area2 area1 map"
+                "area3 area1 map"
+                "area3 area1 map";
+        .pf-map-tab-content-area-a, .pf-map-tab-content-area-b { margin-top: 0; }
+      }
+    }
+  }
+
+  @media screen and (min-width: variables.$screen-lg){
+    &.grid-3:not(.left) .pf-map-tab-content {
+      &.pf-map-span-4 {
+        grid-template-areas:
+                "map   map   map   map"
+                "area1 area1 area3 area2"
+                "area1 area1 area3 area2";
+        .pf-map-tab-content-area-b:not(:empty) { margin-top: $mapModuleGridGap !important; }
+      }
+      &.pf-map-span-2 {
+        grid-template-areas:
+                "map   map   area3 area2"
+                "area1 area1 area3 area2"
+                "area1 area1 area3 area2";
+        .pf-map-tab-content-area-c { margin-top: 0; }
+      }
+      &.pf-map-span-1 {
+        grid-template-areas:
+                "map area1 area3 area2"
+                "map area1 area3 area2"
+                "map area1 area3 area2";
+        .pf-map-tab-content-area-a, .pf-map-tab-content-area-c { margin-top: 0; }
+      }
+    }
+
+    &.left.grid-3 .pf-map-tab-content {
+      &.pf-map-span-4 {
+        grid-template-areas:
+                "map   map   map   map"
+                "area2 area1 area1 area3"
+                "area2 area1 area1 area3";
+        .pf-map-tab-content-area-b:not(:empty) { margin-top: $mapModuleGridGap !important; }
+      }
+      &.pf-map-span-2 {
+        grid-template-areas:
+                "area2 area3 map   map"
+                "area2 area3 area1 area1"
+                "area2 area3 area1 area1";
+        .pf-map-tab-content-area-c { margin-top: 0; }
+      }
+      &.pf-map-span-1 {
+        grid-template-areas:
+                "area2 area3 area1 map"
+                "area2 area3 area1 map"
+                "area2 area3 area1 map";
+        .pf-map-tab-content-area-a, .pf-map-tab-content-area-c { margin-top: 0; }
+      }
+    }
+  }
+
+  // maximized map (full window): no width handle
+  .pf-map-tab-content-area-maximized .pf-map-area-width-handle {
+    display: none;
+  }
+
+  // map on the right ("left" layout): its width handle on the left edge
+  &.left .pf-map-area-width-handle {
+    right: auto;
+    left: 0;
+  }
 }
 
 // Tabs (colored) =====================================================================================================
@@ -294,6 +395,23 @@ $mapModuleGridRowMinHeight: 38px;
         border-bottom-right-radius: 5px;
 
         @media (pointer: coarse) {
+      // map width handle (js: map.js setMapWidthHandle()): inner edge of the map, from 3 module columns up
+      .pf-map-area-width-handle {
+        display: none;
+        position: absolute;
+        top: 0;
+        bottom: 32px;  // clear of the height resize corner (and the 32px touch handle)
+        right: 0;
+        width: 8px;
+        z-index: 10002; // over map overlays and the region map toolbar
+        cursor: col-resize;
+        touch-action: none;
+
+        &:hover, &.pf-map-area-width-handle-active {
+          background: rgba(colors.$gray-light, 0.35);
+        }
+
+        @media screen and (min-width: variables.$screen-md){
           display: block;
         }
       }
