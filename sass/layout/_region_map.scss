@@ -111,6 +111,10 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
   50% { fill: #{colors.$green-light}; }
 }
 
+@keyframes pf-region-map-orbit {
+  100% { transform: rotate(360deg); }
+}
+
 @keyframes pf-region-map-selected-ring {
   50% { transform: scale(1.18); stroke-opacity: 0.6; }
 }
@@ -513,6 +517,61 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
         font-size: 8px;
         fill: colors.$white;
       }
+    }
+  }
+
+  // pilots: ships in space orbit the dot (like RIFT), docked pilots get a station badge --------------------------------
+  .pf-region-map-orbit {
+    transform-box: view-box;
+    transform-origin: 0 0;
+    animation: pf-region-map-orbit 24s linear infinite;
+
+    @media (prefers-reduced-motion: reduce) {
+      animation: none;
+    }
+  }
+
+  .pf-region-map-ship {
+    pointer-events: none;
+
+    path {
+      fill: none;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    .pf-region-map-ship-halo {
+      stroke: colors.$gray-darkest;
+      stroke-width: 2.4;
+    }
+
+    .pf-region-map-ship-shape {
+      stroke: colors.$gray-lightest;
+      stroke-width: 1;
+    }
+  }
+
+  .pf-region-map-ship-capsule,
+  .pf-region-map-ship-unknown {
+    .pf-region-map-ship-shape {
+      fill: colors.$gray-lightest;
+    }
+  }
+
+  .pf-region-map-docked {
+    rect {
+      fill: colors.$gray-darker;
+      stroke: colors.$teal-lightest;
+      stroke-width: 1;
+    }
+
+    .pf-region-map-docked-icon {
+      fill: colors.$teal-lightest;
+    }
+
+    text {
+      font-size: 8px;
+      fill: colors.$white;
     }
   }
 

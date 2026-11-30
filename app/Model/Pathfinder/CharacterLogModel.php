@@ -169,6 +169,31 @@ class CharacterLogModel extends AbstractPathfinderModel {
     }
 
     /**
+     * ship type -> ship group (hull class: Frigate, Cruiser, Carrier, ...), from the universe DB
+     * -> region maps draw a symbol for the hull class of each pilot in space
+     * @param int $typeId
+     * @return int  0 if unknown
+     */
+    protected static function getShipGroupId(int $typeId) : int {
+        static $groupIds = [];
+        if($typeId <= 0){
+            return 0;
+        }
+        if(!array_key_exists($typeId, $groupIds)){
+            $groupIds[$typeId] = 0;
+            try{
+                if($universeDB = \Base::instance()->DB->getDB('UNIVERSE')){
+                    $rows = $universeDB->exec('SELECT `groupId` FROM `type` WHERE `id` = :id', [':id' => $typeId], 60 * 60 * 12);
+                    $groupIds[$typeId] = (int)($rows[0]['groupId'] ?? 0);
+                }
+            }catch(\Throwable $e){
+                // no universe DB -> no hull class, the pilot is still shown
+            }
+        }
+        return $groupIds[$typeId];
+    }
+
+    /**
      * get character log data
      * @return \stdClass
      */
@@ -185,6 +210,7 @@ class CharacterLogModel extends AbstractPathfinderModel {
         $logData->ship->id              = $this->shipId;
         $logData->ship->name            = $this->shipName;
         $logData->ship->mass            = $this->shipMass;
+        $logData->ship->groupId         = self::getShipGroupId((int)$this->shipTypeId);
 
         $logData->station               = (object) [];
         $logData->station->id           = (int)$this->stationId;

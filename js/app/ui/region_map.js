@@ -671,6 +671,97 @@ define([
         }
 
         /**
+         * pilot marks of a system node
+         * -> in space: count badge (top right) and one ship symbol per pilot (hull class) orbiting the dot
+         * -> docked: station badge with the count (bottom right)
+         * -> rebuilt only on change (a rebuild restarts the orbit animation)
+         * @param el        node element
+         * @param hulls     hull classes of the pilots in space, see getHullClass()
+         * @param docked    docked pilots
+         */
+        drawPilotMarks(el, hulls, docked){
+            let key = `${hulls.join(',')}|${docked}`;
+            let marksEl = el.querySelector('.pf-region-map-pilots');
+            if(marksEl && marksEl.dataset.key === key){
+                return;
+            }
+            if(marksEl){
+                marksEl.remove();
+            }
+            if(!hulls.length && !docked){
+                return;
+            }
+            let r = RegionMap.dotRadius;
+            marksEl = svgEl('g', {class: 'pf-region-map-pilots', 'data-key': key});
+            if(hulls.length){
+                let orbitEl = svgEl('g', {class: 'pf-region-map-orbit'});
+                let shown = hulls.slice(0, RegionMap.maxOrbitShips);
+                shown.forEach((hull, i) => {
+                    let shipEl = svgEl('g', {
+                        class: `pf-region-map-ship pf-region-map-ship-${hull}`,
+                        transform: `rotate(${i * 360 / shown.length}) translate(0,${-(r + 10)}) scale(1.6)`
+                    });
+                    shipEl.innerHTML = RegionMap.getShipSvg(hull);
+                    orbitEl.append(shipEl);
+                });
+                let badgeEl = svgEl('g', {class: 'pf-region-map-badge', transform: `translate(${r + 1},${-r - 1})`});
+                let textEl = svgEl('text', {'text-anchor': 'middle', 'dominant-baseline': 'central'});
+                textEl.textContent = hulls.length;
+                badgeEl.append(svgEl('circle', {r: 7}), textEl);
+                marksEl.append(orbitEl, badgeEl);
+            }
+            if(docked){
+                let dockedEl = svgEl('g', {class: 'pf-region-map-docked', transform: `translate(${r + 3},${r - 1})`});
+                let textEl = svgEl('text', {x: 4, 'text-anchor': 'middle', 'dominant-baseline': 'central'});
+                textEl.textContent = docked;
+                dockedEl.append(svgEl('rect', {x: -10, y: -6.5, width: 20, height: 13, rx: 3}), textEl);
+                dockedEl.insertAdjacentHTML('beforeend', RegionMap.getStationSvg());
+                marksEl.append(dockedEl);
+            }
+            el.insertBefore(marksEl, el.querySelector('.pf-region-map-labelblock'));
+        }
+
+        /**
+         * hull class of a ship group (EVE groupId)
+         * @param groupId
+         * @returns {string}    frigate, destroyer, cruiser, battlecruiser, battleship, capital, industrial, capsule, unknown
+         */
+        static getHullClass(groupId){
+            groupId = parseInt(groupId) || 0;
+            return Object.keys(RegionMap.hullGroups).find(hull => RegionMap.hullGroups[hull].includes(groupId)) || 'unknown';
+        }
+
+        /**
+         * ship symbol of a hull class (like the in-game brackets: more chevrons for bigger hulls), pointing along the orbit
+         * @param hull
+         * @returns {string}    svg markup: dark outline below, light symbol on top
+         */
+        static getShipSvg(hull){
+            let chevron = dx => `M${dx - 1.5},-3 L${dx + 1.5},0 L${dx - 1.5},3`;
+            let bar = 'M-3.5,-3 V3';
+            let d = {
+                frigate: chevron(0),
+                destroyer: `${bar} ${chevron(0.5)}`,
+                cruiser: `${chevron(-1.5)} ${chevron(1.5)}`,
+                battlecruiser: `${bar} ${chevron(-0.5)} ${chevron(2.5)}`,
+                battleship: `${chevron(-3)} ${chevron(0)} ${chevron(3)}`,
+                capital: 'M-4.5,0 L0,-3.5 L4.5,0 L0,3.5 Z',
+                industrial: 'M-2.5,-2.5 H2.5 V2.5 H-2.5 Z',
+                capsule: 'M-1,0 A1,1 0 1,0 1,0 A1,1 0 1,0 -1,0 Z',
+                unknown: 'M-2,0 A2,2 0 1,0 2,0 A2,2 0 1,0 -2,0 Z'
+            }[hull] || '';
+            return `<path class="pf-region-map-ship-halo" d="${d}"/><path class="pf-region-map-ship-shape" d="${d}"/>`;
+        }
+
+        /**
+         * station symbol (docked pilots badge)
+         * @returns {string}
+         */
+        static getStationSvg(){
+            return '<path class="pf-region-map-docked-icon" d="M-7.5,3 V-0.5 L-5,-3.5 L-2.5,-0.5 V3 Z"/>';
+        }
+
+        /**
          * data of this map
          * -> systems by CCP systemId, wormhole connections, characters by CCP systemId, active system
          * @returns {{systems: Map, connections: Array, users: Map, activeSystemId: number}}
@@ -735,7 +826,9 @@ define([
                 users.set(systemUserData.id, (systemUserData.user || []).length);
                 pilots.set(systemUserData.id, (systemUserData.user || []).map(user => ({
                     name: user.name || '',
-                    ship: Util.getObjVal(user, 'log.ship.typeName') || ''
+                    ship: Util.getObjVal(user, 'log.ship.typeName') || '',
+                    hull: RegionMap.getHullClass(Util.getObjVal(user, 'log.ship.groupId')),
+                    docked: !!(Util.getObjVal(user, 'log.station.id') || Util.getObjVal(user, 'log.structure.id'))
                 })).sort((x, y) => x.name.localeCompare(y.name)));
             }
 
@@ -1593,22 +1686,14 @@ define([
                 let jove = !!Util.getObjVal(mapData.systems.get(systemId) || {}, 'jove');
                 el.classList.toggle('pf-region-map-node-jove', jove);
 
-                let badgeEl = el.querySelector('.pf-region-map-badge');
-                let userCount = mapData.users.get(systemId) || 0;
-                // your location: green circle around the pilots badge (at least you are there)
-                if(systemId === locationId){
-                    userCount = Math.max(userCount, 1);
+                // pilots: in space -> ship symbols orbiting the dot + count, docked -> station badge
+                let pilots = mapData.pilots.get(systemId) || [];
+                let hulls = pilots.filter(pilot => !pilot.docked).map(pilot => pilot.hull);
+                // your location: at least you are there (green circle around the count)
+                if(systemId === locationId && !pilots.length){
+                    hulls = ['unknown'];
                 }
-                if(userCount){
-                    if(!badgeEl){
-                        badgeEl = svgEl('g', {class: 'pf-region-map-badge', transform: `translate(${RegionMap.dotRadius + 1},${-RegionMap.dotRadius - 1})`});
-                        badgeEl.append(svgEl('circle', {r: 7}), svgEl('text', {'text-anchor': 'middle', 'dominant-baseline': 'central'}));
-                        el.append(badgeEl);
-                    }
-                    badgeEl.querySelector('text').textContent = userCount;
-                }else if(badgeEl){
-                    badgeEl.remove();
-                }
+                this.drawPilotMarks(el, hulls, pilots.length - pilots.filter(pilot => !pilot.docked).length);
             }
 
             // wormhole card: closed when another system gets selected (main map, modules, ...)
@@ -2588,7 +2673,12 @@ define([
                     `<circle cx="${-14 + i * 7}" cy="0" r="3" class="pf-region-map-sec-${level}" fill="currentColor"/>`).join('')),
                     'system color: 1.0 … 0.5 highsec, 0.4 … 0.1 lowsec, nullsec'],
                 ['Selected', svgIcon(dot('pf-region-map-sec-0 pf-region-map-node-active')), 'white pulsing ring: selected system (its details are below the map)'],
-                ['Pilots', svgIcon(dot('pf-region-map-sec-0', badge(2))), 'pilots with access to this map in that system'],
+                ['Pilots', svgIcon(dot('pf-region-map-sec-0', badge(2))), 'pilots with access to this map in space in that system'],
+                ['', svgIcon(['frigate', 'destroyer', 'cruiser', 'battlecruiser', 'battleship', 'capital', 'industrial'].map((hull, i) =>
+                    `<g class="pf-region-map-ship" transform="translate(${-14 + i * 4.7},0) scale(0.6)">${RegionMap.getShipSvg(hull)}</g>`).join('')),
+                    'their ships fly around the dot: frigate, destroyer, cruiser, battlecruiser, battleship (more chevrons, bigger hull), ◇ capital, □ industrial, · pod or shuttle'],
+                ['Docked', svgIcon('<g class="pf-region-map-docked" transform="translate(0,0)"><rect x="-10" y="-6.5" width="20" height="13" rx="3"/>' +
+                    `<text x="4" text-anchor="middle" dominant-baseline="central">2</text>${RegionMap.getStationSvg()}</g>`), 'pilots docked in a station or structure'],
                 ['Jove', svgIcon(dot('pf-region-map-sec-0 pf-region-map-node-jove',
                     `<g class="pf-region-map-jove" transform="translate(-6,-3) scale(0.7)">${RegionMap.getJoveSvg()}</g>`)),
                     'Jove Observatory (from the structures of the system, blue when zoomed in)'],
@@ -2711,6 +2801,17 @@ define([
         }
     };
 
+    RegionMap.maxOrbitShips = 8;                                    // ship symbols around a system dot (the badge has the count)
+    RegionMap.hullGroups = {                                        // hull class => ship groupIds (EVE SDE)
+        capsule: [29, 31, 237, 2001, 5087],
+        frigate: [25, 324, 830, 831, 834, 893, 1022, 1283, 1527],
+        destroyer: [420, 541, 1305, 1534],
+        cruiser: [26, 358, 832, 833, 894, 906, 963, 1972],
+        battlecruiser: [419, 540, 1201],
+        battleship: [27, 381, 898, 900],
+        capital: [30, 485, 513, 547, 659, 883, 902, 1538, 4594, 5120],
+        industrial: [28, 380, 463, 543, 941, 1202, 4902]
+    };
     RegionMap.systemSpacing = 70;                                   // px between neighbouring systems
     RegionMap.dotRadius = 14;                                       // base dot radius (drawing units), scaled by getNodeScale()
     RegionMap.labelMinSpacing = 60;                                 // screen px between systems to show labels

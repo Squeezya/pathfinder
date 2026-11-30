@@ -131,7 +131,7 @@ define([
                     let pilotEl = document.createElement('div');
                     pilotEl.append(
                         Object.assign(document.createElement('span'), {className: this._config.pilotNameClass, textContent: pilot.name}),
-                        Object.assign(document.createElement('span'), {className: 'txt-color txt-color-grayLight', textContent: pilot.ship})
+                        Object.assign(document.createElement('span'), {className: 'txt-color txt-color-grayLight', textContent: pilot.ship + (pilot.docked ? ' · docked' : '')})
                     );
                     pilotsEl.append(pilotEl);
                 }
