@@ -807,12 +807,25 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
     color: colors.$gray-light;
   }
 
+  // rows wrap in a narrow module: signature, destination and time on the first line, the buttons below
   .pf-system-scanning-table {
+    display: block;
     width: 100%;
     font-size: 11px;
 
-    td {
+    tr {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 2px 8px;
       padding: 2px 4px;
+
+      + tr {
+        border-top: 1px solid rgba(colors.$gray-light, 0.12);
+      }
+    }
+
+    td {
       vertical-align: middle;
       white-space: nowrap;
     }
@@ -856,7 +869,7 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
 
   // time left: bar of the whole lifetime, fill shrinking to the left
   .pf-system-scanning-time {
-    width: 30%;
+    flex: 1 1 70px;
     min-width: 70px;
   }
 
