@@ -383,6 +383,7 @@ define([
             if(this._areaObserver){
                 this._areaObserver.disconnect();
             }
+            document.removeEventListener('pointerdown', this._outsideListener, {capture: true});
             if(this._tabBarEl){
                 $(this._tabBarEl).off(`shown.bs.tab.pfRegionMap${this._mapId}`);
             }
@@ -476,10 +477,14 @@ define([
         }
 
         /**
-         * close the legend and the pilots list (tools hidden or moved)
+         * close the legend and the pilots list (tools hidden or moved, click outside)
+         * @param targetEl  clicked element: the dropdown of the tool that holds it stays open
          */
-        closeDropdowns(){
+        closeDropdowns(targetEl = null){
             for(let [listEl, toolEl] of [[this._legendEl, this._legendButtonEl], [this._pilotsListEl, this._pilotsEl]]){
+                if(targetEl && toolEl.contains(targetEl)){
+                    continue;
+                }
                 listEl.classList.remove('in');
                 toolEl.classList.remove(RegionMap.toolOnClass);
             }
@@ -2358,6 +2363,9 @@ define([
                 this._pilotsListKey = null;
                 this.updateTabTools();
             });
+            // dropdowns close on a click anywhere outside their tool (capture: tools and the map stop their clicks)
+            this._outsideListener = e => this.closeDropdowns(e.target);
+            document.addEventListener('pointerdown', this._outsideListener, {capture: true});
             // maximize/restore (also Esc, Alt+M): tools between tab bar and map
             this._areaObserver = new MutationObserver(() => this.attachTabTools());
             this._areaObserver.observe(this._areaEl, {attributes: true, attributeFilter: ['class']});
