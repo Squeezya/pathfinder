@@ -2038,7 +2038,23 @@ define([
             }
         }
 
-        // view (pan/zoom) --------------------------------------------------------------------------------------------
+        /**
+         * select a system of the region view and center on it (e.g. the current location in the header breadcrumb)
+         * @param systemId  CCP systemId
+         * @returns {boolean}   false: not in the region view, or the standard map is shown
+         */
+        focusSystem(systemId){
+            if(!this._layout || !this._layout.nodes.has(systemId) || !this.isVisible()){
+                return false;
+            }
+            if(systemId !== this.getActiveSystemId()){
+                this.onSystemClick(systemId);
+            }
+            this.centerOnSystem(systemId);
+            return true;
+        }
+
+                // view (pan/zoom) --------------------------------------------------------------------------------------------
 
         /**
          * @param x
