@@ -354,7 +354,8 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
 
     // your location: green circle around the pilots badge, green name
     &.pf-region-map-node-current {
-      .pf-region-map-badge circle {
+      .pf-region-map-badge circle,
+      .pf-region-map-docked rect {
         stroke: colors.$green-light;
         stroke-width: 2.5;
       }
