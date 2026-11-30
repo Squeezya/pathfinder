@@ -867,9 +867,9 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
   }
 
   // time left: bar of the whole lifetime, fill shrinking to the left
+  // same width in every row: the fill of the bars can be compared
   .pf-system-scanning-time {
-    flex: 1 1 70px;
-    min-width: 70px;
+    flex: 0 0 90px;
   }
 
   .pf-system-scanning-timebar {
