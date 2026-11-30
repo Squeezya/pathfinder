@@ -93,7 +93,7 @@ $wh-eol:    #ff4040;
 $wh-gone:   #7a7a7a;
 $wh-states: (new: $wh-new, normal: $wh-normal, reduced: $wh-reduced, eol: $wh-eol, gone: $wh-gone);
 
-// time fill levels by the share of the lifetime left (wormhole tags, card rows, Wormholes module)
+// time fill levels by the share of the lifetime left (wormhole tags, card rows, Scanning module)
 $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, eol: $wh-eol);
 
 // selected system: the dot's own color (no 0%/100% frames) -> white -> own color, the ring a bit wider
@@ -798,16 +798,16 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
   .pf-region-map-mass-critical .pf-region-map-whrow-mass .pf-region-map-whrow-full { fill: $wh-eol; }
 }
 
-// "Wormholes" module (js/app/ui/module/system_wormholes.js): wormholes of the selected system on a region map --------
+// "Scanning" module (js/app/ui/module/system_scanning.js): scan state and wormholes of the selected system ----------
 // -> same colors as the region map (wormhole state, time fill)
-.pf-system-wormholes-module {
-  .pf-system-wormholes-info {
+.pf-system-scanning-module {
+  .pf-system-scanning-info {
     margin-right: 6px;
     font-size: 11px;
     color: colors.$gray-light;
   }
 
-  .pf-system-wormholes-table {
+  .pf-system-scanning-table {
     width: 100%;
     font-size: 11px;
 
@@ -819,21 +819,21 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
   }
 
   @each $state, $color in $wh-states {
-    .pf-system-wormholes-row-#{$state} .pf-system-wormholes-dest {
+    .pf-system-scanning-row-#{$state} .pf-system-scanning-dest {
       color: $color;
     }
   }
 
-  .pf-system-wormholes-row-gone .pf-system-wormholes-dest {
+  .pf-system-scanning-row-gone .pf-system-scanning-dest {
     text-decoration: line-through;
   }
 
-  .pf-system-wormholes-sig {
+  .pf-system-scanning-sig {
     font-family: monospace;
     color: colors.$gray-lighter;
   }
 
-  .pf-system-wormholes-dest {
+  .pf-system-scanning-dest {
     margin-right: 5px;
 
     &[data-dest-system-id] {
@@ -845,7 +845,7 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
     }
   }
 
-  .pf-system-wormholes-type {
+  .pf-system-scanning-type {
     margin-left: 5px;
     color: colors.$gray-light;
   }
@@ -855,12 +855,12 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
   }
 
   // time left: bar of the whole lifetime, fill shrinking to the left
-  .pf-system-wormholes-time {
+  .pf-system-scanning-time {
     width: 30%;
     min-width: 70px;
   }
 
-  .pf-system-wormholes-timebar {
+  .pf-system-scanning-timebar {
     position: relative;
     height: 14px;
     border-radius: 2px;
@@ -876,7 +876,7 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
     }
   }
 
-  .pf-system-wormholes-timefill {
+  .pf-system-scanning-timefill {
     position: absolute;
     top: 0;
     bottom: 0;
@@ -886,18 +886,18 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
   }
 
   @each $level, $color in $time-levels {
-    .pf-system-wormholes-timefill-#{$level} {
+    .pf-system-scanning-timefill-#{$level} {
       background: $color;
     }
   }
 
   // button groups: size, lifetime stage, mass (active one highlighted)
-  .pf-system-wormholes-group {
+  .pf-system-scanning-group {
     display: inline-flex;
     gap: 1px;
   }
 
-  .pf-system-wormholes-button {
+  .pf-system-scanning-button {
     min-width: 20px;
     padding: 0 3px;
     border-radius: 2px;
@@ -920,12 +920,12 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
     }
   }
 
-  .pf-system-wormholes-row-static .pf-system-wormholes-button {
+  .pf-system-scanning-row-static .pf-system-scanning-button {
     cursor: default;
     opacity: 0.4;
   }
 
-  .pf-system-wormholes-row-eol [data-wh-action^="stage:"].active,
+  .pf-system-scanning-row-eol [data-wh-action^="stage:"].active,
   [data-wh-action="mass:wh_critical"].active {
     background: $wh-eol;
   }
@@ -934,15 +934,52 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
     background: $wh-reduced;
   }
 
+  // scan state: last scan (colored by age like the map dots), signature counts
+  .pf-system-scanning-summary {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-bottom: 8px;
+  }
+
+  .pf-system-scanning-stat {
+    padding: 1px 6px;
+    border-radius: 2px;
+    font-size: 11px;
+    color: colors.$gray-lighter;
+    background: rgba(colors.$gray-light, 0.12);
+  }
+
+  .pf-system-scanning-stat-scan-fresh { color: colors.$green-light; }
+  .pf-system-scanning-stat-scan-aging { color: colors.$yellow; }
+  .pf-system-scanning-stat-scan-old { color: colors.$orange; }
+  .pf-system-scanning-stat-scan-never { color: $wh-eol; }
+
+  .pf-system-scanning-stat-todo {
+    color: colors.$black;
+    background: colors.$orange;
+  }
+
+  .pf-system-scanning-stat-jove {
+    color: $jove;
+  }
+
+  .pf-system-scanning-subhead {
+    margin-bottom: 2px;
+    font-size: 10px;
+    text-transform: uppercase;
+    color: colors.$gray-light;
+  }
+
   // pilots in the system
-  .pf-system-wormholes-pilots {
+  .pf-system-scanning-pilots {
     margin-top: 8px;
     padding-top: 5px;
     border-top: 1px solid rgba(colors.$gray-light, 0.2);
     font-size: 11px;
   }
 
-  .pf-system-wormholes-pilot {
+  .pf-system-scanning-pilot {
     display: inline-block;
     min-width: 140px;
     color: colors.$gray-lighter;

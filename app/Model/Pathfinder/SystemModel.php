@@ -37,6 +37,11 @@ class SystemModel extends AbstractMapTrackingModel {
     const SIGNATURE_GROUP_WORMHOLE          = 5;
 
     /**
+     * signature groupIds of anomalies (no probes needed): combat, ore
+     */
+    const SIGNATURE_GROUPS_ANOMALY          = [1, 6];
+
+    /**
      * NPC corporation of the Jove Empire faction (owner of Jove Observatories)
      */
     const JOVE_CORPORATION_ID               = 1000149;
@@ -247,6 +252,7 @@ class SystemModel extends AbstractMapTrackingModel {
             $data->rallyPoke                = $this->rallyPoke;
             $data->lastScanned              = $this->lastScanned ? strtotime($this->lastScanned) : null;
             $data->wormholes                = $this->getWormholeSignaturesData();
+            $data->signatureSummary         = $this->getSignatureSummaryData();
             $data->jove                     = $this->hasJoveObservatory();
             $data->description              = $this->description ? : '';
 
@@ -1012,6 +1018,42 @@ class SystemModel extends AbstractMapTrackingModel {
                     'created'       => (int)$row['created']
                 ];
             }
+        }
+        return $data;
+    }
+
+    /**
+     * counts of the active signatures of this system and who changed them last ("Scanning" module)
+     * -> unknown: no group yet (needs probes to identify), anomalies: combat and ore sites
+     * @return array{total: int, unknown: int, wormholes: int, anomalies: int, lastBy: string}
+     */
+    public function getSignatureSummaryData() : array {
+        $data = ['total' => 0, 'unknown' => 0, 'wormholes' => 0, 'anomalies' => 0, 'lastBy' => ''];
+        if(!$this->dry()){
+            $rows = $this->db->exec(
+                'SELECT
+                    COUNT(*) AS `total`,
+                    COALESCE(SUM(`groupId` = 0), 0) AS `unknown`,
+                    COALESCE(SUM(`groupId` = :wormhole), 0) AS `wormholes`,
+                    COALESCE(SUM(`groupId` IN (' . implode(',', self::SIGNATURE_GROUPS_ANOMALY) . ')), 0) AS `anomalies`,
+                    (
+                        SELECT `c`.`name` FROM `system_signature` `last`
+                        INNER JOIN `character` `c` ON `c`.`id` = `last`.`updatedCharacterId`
+                        WHERE `last`.`systemId` = :systemIdLast AND `last`.`active` = 1
+                        ORDER BY `last`.`updated` DESC LIMIT 1
+                    ) AS `lastBy`
+                FROM `system_signature`
+                WHERE `systemId` = :systemId AND `active` = 1',
+                [':systemId' => $this->_id, ':systemIdLast' => $this->_id, ':wormhole' => self::SIGNATURE_GROUP_WORMHOLE]
+            );
+            $row = (array)($rows[0] ?? []);
+            $data = [
+                'total'     => (int)($row['total'] ?? 0),
+                'unknown'   => (int)($row['unknown'] ?? 0),
+                'wormholes' => (int)($row['wormholes'] ?? 0),
+                'anomalies' => (int)($row['anomalies'] ?? 0),
+                'lastBy'    => (string)($row['lastBy'] ?? '')
+            ];
         }
         return $data;
     }

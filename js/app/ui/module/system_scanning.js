@@ -5,13 +5,14 @@ define([
     'use strict';
 
     /**
-     * SystemWormholesModule class
-     * -> wormholes of the selected system on a region map: destination, size, time left, lifetime stage, mass
+     * SystemScanningModule class
+     * -> scan state of the selected system on a region map (last scan, by whom, signature counts) and its wormholes:
+     *    destination, size, time left, lifetime stage, mass
      *    (editable), pilots in the system. Data and actions come from the RegionMap of the map (RegionMap.getInstance(), onSystemWormholes())
      * -> not rendered on maps without a region view
-     * @type {SystemWormholesModule}
+     * @type {SystemScanningModule}
      */
-    let SystemWormholesModule = class SystemWormholesModule extends BaseModule {
+    let SystemScanningModule = class SystemScanningModule extends BaseModule {
         constructor(config = {}){
             super(Object.assign({}, new.target.defaultConfig, config));
         }
@@ -95,7 +96,7 @@ define([
                 row.text, row.state, row.timeEol, row.estimated, row.size, row.stageType, row.mass, row.connectionId,
                 row.destSystemId, row.destClass, row.destEffect,
                 row.used === null ? null : Math.round(row.used * 100), row.closes ? RegionMap.formatAge(Math.max(0, row.closes - Date.now() / 1000)) : '']),
-                systemWormholes.pilots, systemWormholes.jove, this._otherSystemName,
+                systemWormholes.pilots, systemWormholes.jove, systemWormholes.signatures, this._otherSystemName,
                 systemWormholes.lastScanned ? RegionMap.formatAge(Math.max(0, Date.now() / 1000 - systemWormholes.lastScanned)) : '']) : '';
             if(this._wormholes !== undefined && key === this._renderKey){
                 this._wormholes = systemWormholes;
@@ -110,14 +111,9 @@ define([
                 return;
             }
 
-            let scanAge = systemWormholes.lastScanned ? Math.max(0, Date.now() / 1000 - systemWormholes.lastScanned) : 0;
-            this._infoEl.textContent = [
-                this._otherSystemName ? `showing ${this._otherSystemName}` : '',
-                systemWormholes.jove ? 'Jove Observatory' : '',
-                scanAge ? `scanned ${RegionMap.formatAge(scanAge)} ago` : 'not scanned'
-            ].filter(Boolean).join(' · ');
+            this._infoEl.textContent = this._otherSystemName ? `showing ${this._otherSystemName}` : '';
 
-            let els = [];
+            let els = [this.newSummaryElement(systemWormholes)];
             if(systemWormholes.rows.length){
                 let tableEl = Object.assign(document.createElement('table'), {className: this._config.tableClass});
                 tableEl.append(...systemWormholes.rows.map(row => this.newRowElement(row)));
@@ -127,6 +123,10 @@ define([
             }
             if(systemWormholes.pilots.length){
                 let pilotsEl = Object.assign(document.createElement('div'), {className: this._config.pilotsClass});
+                pilotsEl.append(Object.assign(document.createElement('div'), {
+                    className: this._config.subheadClass,
+                    textContent: `${SystemScanningModule.plural(systemWormholes.pilots.length, 'pilot')} here`
+                }));
                 for(let pilot of systemWormholes.pilots){
                     let pilotEl = document.createElement('div');
                     pilotEl.append(
@@ -138,6 +138,40 @@ define([
                 els.push(pilotsEl);
             }
             this._bodyEl.replaceChildren(...els);
+        }
+
+        /**
+         * scan state of the system: last scan (age colored like the map dots, by whom), signature counts
+         * -> "to identify": signatures without a group yet, the system needs more probing
+         * @param systemWormholes   see RegionMap.setSystemWormholes()
+         * @returns {HTMLDivElement}
+         */
+        newSummaryElement(systemWormholes){
+            let summaryEl = Object.assign(document.createElement('div'), {className: this._config.summaryClass});
+            let stat = (text, className = '', title = '') => {
+                summaryEl.append(Object.assign(document.createElement('span'), {
+                    className: `${this._config.statClass} ${className}`.trim(), textContent: text, title
+                }));
+            };
+            let signatures = systemWormholes.signatures;
+            let scanAge = systemWormholes.lastScanned ? Math.max(0, Date.now() / 1000 - systemWormholes.lastScanned) : Infinity;
+            let scanLevel = scanAge < RegionMap.scanFreshAge ? 'fresh' : (scanAge < RegionMap.scanRecentAge ? 'aging' :
+                (scanAge < RegionMap.scanStaleAge ? 'old' : 'never'));
+            stat(scanAge === Infinity ? 'never scanned' :
+                `scanned ${RegionMap.formatAge(scanAge)} ago` + (signatures && signatures.lastBy ? ` by ${signatures.lastBy}` : ''),
+            `${this._config.statClass}-scan-${scanLevel}`, 'last signature paste or change in this system');
+            if(signatures){
+                stat(SystemScanningModule.plural(signatures.total, 'signature'));
+                if(signatures.unknown){
+                    stat(`${signatures.unknown} to identify`, `${this._config.statClass}-todo`, 'signatures without a group yet: probe them');
+                }
+                stat(SystemScanningModule.plural(signatures.wormholes, 'wormhole'));
+                stat(`${signatures.anomalies} ${signatures.anomalies === 1 ? 'anomaly' : 'anomalies'}`, '', 'combat and ore sites');
+            }
+            if(systemWormholes.jove){
+                stat('Jove Observatory', `${this._config.statClass}-jove`);
+            }
+            return summaryEl;
         }
 
         /**
@@ -279,31 +313,36 @@ define([
         }
     };
 
-    SystemWormholesModule.isPlugin = false;                                     // module is not defined as 'plugin'
-    SystemWormholesModule.scope = 'system';                                     // module scope controls how module gets updated and what type of data is injected
-    SystemWormholesModule.sortArea = 'a';                                       // default sortable area
-    SystemWormholesModule.position = 3.5;                                       // default sort/order position: between graphs (3) and signatures (4), not equal to another module (their order would flip)
-    SystemWormholesModule.label = 'Wormholes';                                  // static module label (e.g. description)
+    SystemScanningModule.plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;  // "1 pilot", "3 pilots"
 
-    SystemWormholesModule.defaultConfig = {
-        className: 'pf-system-wormholes-module',                                // class for module
+    SystemScanningModule.isPlugin = false;                                     // module is not defined as 'plugin'
+    SystemScanningModule.scope = 'system';                                     // module scope controls how module gets updated and what type of data is injected
+    SystemScanningModule.sortArea = 'a';                                       // default sortable area
+    SystemScanningModule.position = 3.5;                                       // default sort/order position: between graphs (3) and signatures (4), not equal to another module (their order would flip)
+    SystemScanningModule.label = 'Scanning';                                  // static module label (e.g. description)
+
+    SystemScanningModule.defaultConfig = {
+        className: 'pf-system-scanning-module',                                // class for module
         sortTargetAreas: ['a', 'b', 'c'],                                       // sortable areas where module can be dragged into
-        headline: 'Wormholes',
+        headline: 'Scanning',
 
-        infoClass: 'pf-system-wormholes-info',                                  // scan age, Jove (header)
-        tableClass: 'pf-system-wormholes-table',
-        rowClass: 'pf-system-wormholes-row',                                    // + -<state>, -eol, -static
-        sigClass: 'pf-system-wormholes-sig',
-        destClass: 'pf-system-wormholes-dest',
-        typeClass: 'pf-system-wormholes-type',
-        timeClass: 'pf-system-wormholes-time',
-        timeBarClass: 'pf-system-wormholes-timebar',
-        timeFillClass: 'pf-system-wormholes-timefill',                          // + -<level> (RegionMap.getTimeLevel())
-        groupClass: 'pf-system-wormholes-group',
-        buttonClass: 'pf-system-wormholes-button',
-        pilotsClass: 'pf-system-wormholes-pilots',
-        pilotNameClass: 'pf-system-wormholes-pilot'
+        infoClass: 'pf-system-scanning-info',                                  // scan age, Jove (header)
+        tableClass: 'pf-system-scanning-table',
+        rowClass: 'pf-system-scanning-row',                                    // + -<state>, -eol, -static
+        sigClass: 'pf-system-scanning-sig',
+        destClass: 'pf-system-scanning-dest',
+        typeClass: 'pf-system-scanning-type',
+        timeClass: 'pf-system-scanning-time',
+        timeBarClass: 'pf-system-scanning-timebar',
+        timeFillClass: 'pf-system-scanning-timefill',                          // + -<level> (RegionMap.getTimeLevel())
+        groupClass: 'pf-system-scanning-group',
+        buttonClass: 'pf-system-scanning-button',
+        pilotsClass: 'pf-system-scanning-pilots',
+        summaryClass: 'pf-system-scanning-summary',                             // scan age, signature counts
+        statClass: 'pf-system-scanning-stat',                                   // + -scan-<level>, -todo, -jove
+        subheadClass: 'pf-system-scanning-subhead',
+        pilotNameClass: 'pf-system-scanning-pilot'
     };
 
-    return SystemWormholesModule;
+    return SystemScanningModule;
 });
