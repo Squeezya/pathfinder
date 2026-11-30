@@ -230,7 +230,7 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
     pointer-events: none;
   }
 
-  // selected system (the one of the modules below the map), outside the region: the region systems it connects to
+  // selected system outside the region: the region systems it connects to
   .pf-region-map-selected {
     position: absolute;
     left: 10px;
@@ -248,16 +248,6 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
 
     &:before {
       content: '◉ ';
-      color: colors.$gray-lightest;
-    }
-
-    .pf-region-map-selected-hint {
-      font-style: italic;
-      color: colors.$gray-light;
-    }
-
-    .pf-region-map-selected-name {
-      font-weight: bold;
       color: colors.$gray-lightest;
     }
 
