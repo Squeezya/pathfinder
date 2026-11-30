@@ -103,9 +103,28 @@ $mapModuleGridRowMinHeight: 38px;
   }
 
   // map width: how many module columns the map covers (js: map.js setMapWidthHandle()) -------------------------------
-  // -> .pf-map-span-1|2|4 on .pf-map-tab-content, no class: the default layouts above (3 columns)
+  // -> .pf-map-span-1|2|4 on .pf-map-tab-content, no class: the default layouts (map over all columns but the last
+  //    from $screen-lg, else over all)
   // -> the columns the map does not cover move up beside it (in their order), the others stay below
-  // -> 3 columns from $screen-md (and "grid-2"), 4 columns from $screen-lg with "grid-3"
+  // -> 2 columns from $screen-sm, 3 from $screen-md (and "grid-2"), 4 from $screen-lg with "grid-3"
+  @media screen and (min-width: variables.$screen-sm){
+    &:not(.left) .pf-map-tab-content.pf-map-span-1 {
+      grid-template-areas:
+              "map   area2"
+              "map   area3"
+              "area1 area1";
+      .pf-map-tab-content-area-b { margin-top: 0; }
+    }
+
+    &.left .pf-map-tab-content.pf-map-span-1 {
+      grid-template-areas:
+              "area2 map"
+              "area3 map"
+              "area1 area1";
+      .pf-map-tab-content-area-b { margin-top: 0; }
+    }
+  }
+
   @media screen and (min-width: variables.$screen-md){
     &:not(.left) .pf-map-tab-content {
       &.pf-map-span-2 {
@@ -372,11 +391,28 @@ $mapModuleGridRowMinHeight: 38px;
         cursor: col-resize;
         touch-action: none;
 
-        &:hover, &.pf-map-area-width-handle-active {
-          background: rgba(colors.$gray-light, 0.35);
+        // grip: a short line in the middle of the edge, always visible
+        &:after {
+          content: '';
+          position: absolute;
+          top: 50%;
+          left: 3px;
+          width: 2px;
+          height: 40px;
+          margin-top: -20px;
+          border-radius: 1px;
+          background: rgba(colors.$gray-light, 0.6);
         }
 
-        @media screen and (min-width: variables.$screen-md){
+        &:hover, &.pf-map-area-width-handle-active {
+          background: rgba(colors.$gray-light, 0.35);
+
+          &:after {
+            background: colors.$gray-lightest;
+          }
+        }
+
+        @media screen and (min-width: variables.$screen-sm){
           display: block;
         }
       }
