@@ -82,6 +82,30 @@
   }
 }
 
+// ship and station outlines (like the in-game brackets): light line on a dark outline. Pilot lists
+.pf-region-map-shape-halo,
+.pf-region-map-shape {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.pf-region-map-shape-halo {
+  stroke: colors.$gray-darkest;
+  stroke-width: 2.6;
+}
+
+.pf-region-map-shape {
+  stroke: colors.$gray-lightest;
+  stroke-width: 1.1;
+}
+
+.pf-region-map-shape-icon {
+  margin-right: 4px;
+  vertical-align: -3px;
+  overflow: visible;
+}
+
 // Jove Observatory beacon
 $jove: #7fd4ff;
 
@@ -109,10 +133,6 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
 
 @keyframes pf-region-map-location-dot {
   50% { fill: #{colors.$green-light}; }
-}
-
-@keyframes pf-region-map-orbit {
-  100% { transform: rotate(360deg); }
 }
 
 @keyframes pf-region-map-selected-ring {
@@ -354,8 +374,7 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
 
     // your location: green circle around the pilots badge, green name
     &.pf-region-map-node-current {
-      .pf-region-map-badge circle,
-      .pf-region-map-docked rect {
+      .pf-region-map-badge circle {
         stroke: colors.$green-light;
         stroke-width: 2.5;
       }
@@ -518,61 +537,6 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
         font-size: 8px;
         fill: colors.$white;
       }
-    }
-  }
-
-  // pilots: ships in space orbit the dot (like RIFT), docked pilots get a station badge --------------------------------
-  .pf-region-map-orbit {
-    transform-box: view-box;
-    transform-origin: 0 0;
-    animation: pf-region-map-orbit 24s linear infinite;
-
-    @media (prefers-reduced-motion: reduce) {
-      animation: none;
-    }
-  }
-
-  // brackets stay upright: they turn back while the orbit turns
-  .pf-region-map-ship {
-    pointer-events: none;
-    transform-box: view-box;
-    transform-origin: 0 0;
-    animation: pf-region-map-orbit 24s linear infinite reverse;
-
-    @media (prefers-reduced-motion: reduce) {
-      animation: none;
-    }
-
-  }
-
-  // ship and station outlines (like the in-game brackets): light line on a dark outline
-  .pf-region-map-shape-halo,
-  .pf-region-map-shape {
-    fill: none;
-    stroke-linecap: round;
-    stroke-linejoin: round;
-  }
-
-  .pf-region-map-shape-halo {
-    stroke: colors.$gray-darkest;
-    stroke-width: 2.6;
-  }
-
-  .pf-region-map-shape {
-    stroke: colors.$gray-lightest;
-    stroke-width: 1.1;
-  }
-
-  .pf-region-map-docked {
-    rect {
-      fill: colors.$gray-darker;
-      stroke: colors.$teal-lightest;
-      stroke-width: 1;
-    }
-
-    text {
-      font-size: 8px;
-      fill: colors.$white;
     }
   }
 

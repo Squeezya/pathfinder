@@ -671,51 +671,6 @@ define([
         }
 
         /**
-         * pilot marks of a system node
-         * -> in space: count badge (top right) and one ship symbol per pilot (hull class) orbiting the dot
-         * -> docked: station badge with the count (bottom right)
-         * -> rebuilt only on change (a rebuild restarts the orbit animation)
-         * @param el        node element
-         * @param hulls     hull classes of the pilots in space, see getHullClass()
-         * @param docked    docked pilots
-         * @param stationKind station kind of the (first) docked pilot, see getStationKind()
-         */
-        drawPilotMarks(el, hulls, docked, stationKind){
-            let key = `${hulls.join(',')}|${docked}|${stationKind}`;
-            let marksEl = el.querySelector('.pf-region-map-pilots');
-            if(marksEl && marksEl.dataset.key === key){
-                return;
-            }
-            if(marksEl){
-                marksEl.remove();
-            }
-            if(!hulls.length && !docked){
-                return;
-            }
-            let r = RegionMap.dotRadius;
-            marksEl = svgEl('g', {class: 'pf-region-map-pilots', 'data-key': key});
-            if(hulls.length){
-                let orbitEl = svgEl('g', {class: 'pf-region-map-orbit'});
-                let shown = hulls.slice(0, RegionMap.maxOrbitShips);
-                shown.forEach((hull, i) => {
-                    // place on the orbit, upright (the bracket counter-rotates while the orbit turns)
-                    let angle = i * 360 / shown.length;
-                    let shipEl = svgEl('g', {transform: `rotate(${angle}) translate(0,${-(r + 10)}) rotate(${-angle})`});
-                    let uprightEl = svgEl('g', {class: `pf-region-map-ship pf-region-map-ship-${hull}`});
-                    uprightEl.innerHTML = RegionMap.getShipSvg(hull);
-                    shipEl.append(uprightEl);
-                    orbitEl.append(shipEl);
-                });
-                marksEl.append(orbitEl);
-                marksEl.insertAdjacentHTML('beforeend', RegionMap.getCountBadgeSvg(hulls.length, r + 1, -r - 1, 7));
-            }
-            if(docked){
-                marksEl.insertAdjacentHTML('beforeend', RegionMap.getDockedSvg(docked, r + 5, r - 1, stationKind));
-            }
-            el.insertBefore(marksEl, el.querySelector('.pf-region-map-labelblock'));
-        }
-
-        /**
          * hull class of a ship type
          * -> ship groups of the types: Init.universeCategories (ships category, sent with the map init data)
          * @param typeId
@@ -740,7 +695,7 @@ define([
 
         /**
          * outline of a hull class or station kind, like the in-game overview brackets (light line, dark outline)
-         * -> drawn in a 12x12 box around 0,0, upright (see RegionMap.shapes)
+         * -> drawn in a 12x12 box around 0,0, upright (see RegionMap.shapes). Pilot lists (Scanning module, map pilots)
          * @param shape     hull class (getHullClass()) or station kind (getStationKind())
          * @param size      drawing units
          * @returns {string}
@@ -749,6 +704,16 @@ define([
             let d = RegionMap.shapes[shape] || RegionMap.shapes.unknown;
             let scale = size === 12 ? '' : ` transform="scale(${size / 12})"`;
             return `<g${scale}><path class="pf-region-map-shape-halo" d="${d}"/><path class="pf-region-map-shape" d="${d}"/></g>`;
+        }
+
+        /**
+         * small inline icon of a pilot for lists: the ship outline, or the station outline if docked
+         * @param pilot {hull, docked, stationKind}, see getMapData()
+         * @returns {string}
+         */
+        static getShapeIconSvg(pilot){
+            let shape = pilot.docked ? pilot.stationKind : pilot.hull;
+            return `<svg class="pf-region-map-shape-icon" width="14" height="14" viewBox="-7 -7 14 14">${RegionMap.getShipSvg(shape)}</svg>`;
         }
 
         /**
@@ -766,7 +731,7 @@ define([
         }
 
         /**
-         * pilots in space count badge (map and legend)
+         * pilots count badge (map and legend)
          * @param count
          * @param x
          * @param y
@@ -776,20 +741,6 @@ define([
         static getCountBadgeSvg(count, x, y, radius){
             return `<g class="pf-region-map-badge" transform="translate(${x},${y})"><circle r="${radius}"/>` +
                 `<text text-anchor="middle" dominant-baseline="central">${parseInt(count) || 0}</text></g>`;
-        }
-
-        /**
-         * docked pilots badge: outline of the station kind + count (map and legend)
-         * @param count
-         * @param x
-         * @param y
-         * @param stationKind   see getStationKind()
-         * @returns {string}
-         */
-        static getDockedSvg(count, x, y, stationKind = 'station'){
-            return `<g class="pf-region-map-docked" transform="translate(${x},${y})"><rect x="-12" y="-7" width="24" height="14" rx="3"/>` +
-                `<g transform="translate(-5,0)">${RegionMap.getShipSvg(stationKind, 10)}</g>` +
-                `<text x="6" text-anchor="middle" dominant-baseline="central">${parseInt(count) || 0}</text></g>`;
         }
 
         /**
@@ -1716,16 +1667,21 @@ define([
                 let jove = !!Util.getObjVal(mapData.systems.get(systemId) || {}, 'jove');
                 el.classList.toggle('pf-region-map-node-jove', jove);
 
-                // pilots: in space -> ship symbols orbiting the dot + count, docked -> station badge
-                let pilots = mapData.pilots.get(systemId) || [];
-                let hulls = pilots.filter(pilot => !pilot.docked).map(pilot => pilot.hull);
-                let firstDocked = pilots.find(pilot => pilot.docked);
-                let docked = pilots.length - hulls.length;
-                // your location: at least you are there (green circle around the count)
-                if(systemId === locationId && !pilots.length){
-                    hulls = ['unknown'];
+                let badgeEl = el.querySelector('.pf-region-map-badge');
+                let userCount = (mapData.pilots.get(systemId) || []).length;
+                // your location: green circle around the pilots badge (at least you are there)
+                if(systemId === locationId){
+                    userCount = Math.max(userCount, 1);
                 }
-                this.drawPilotMarks(el, hulls, docked, firstDocked ? firstDocked.stationKind : '');
+                if(userCount){
+                    if(!badgeEl){
+                        el.insertAdjacentHTML('beforeend', RegionMap.getCountBadgeSvg(0, RegionMap.dotRadius + 1, -RegionMap.dotRadius - 1, 7));
+                        badgeEl = el.querySelector('.pf-region-map-badge');
+                    }
+                    badgeEl.querySelector('text').textContent = userCount;
+                }else if(badgeEl){
+                    badgeEl.remove();
+                }
             }
 
             // wormhole card: closed when another system gets selected (main map, modules, ...)
@@ -2705,15 +2661,11 @@ define([
                     `<circle cx="${-14 + i * 7}" cy="0" r="3" class="pf-region-map-sec-${level}" fill="currentColor"/>`).join('')),
                     'system color: 1.0 … 0.5 highsec, 0.4 … 0.1 lowsec, nullsec'],
                 ['Selected', svgIcon(dot('pf-region-map-sec-0 pf-region-map-node-active')), 'white pulsing ring: selected system (its details are below the map)'],
-                ['Pilots', svgIcon(dot('pf-region-map-sec-0', badge(2))), 'pilots with access to this map in space in that system'],
-                ['', svgIcon(['frigate', 'cruiser', 'battleship', 'carrier', 'industrial'].map((hull, i) =>
-                    `<g transform="translate(${-13 + i * 6.5},0)">${RegionMap.getShipSvg(hull, 7)}</g>`).join('')),
-                    'their ships fly around the dot, drawn like the in-game brackets of the hull class (frigate, cruiser, battleship, carrier, industrial, ...)'],
-                ['Docked', svgIcon(RegionMap.getDockedSvg(2, 0, 0)), 'pilots docked: shape of the station (square) or Upwell structure (hexagon, bigger for bigger ones) and the count'],
+                ['Pilots', svgIcon(dot('pf-region-map-sec-0', badge(2))), 'pilots with access to this map in that system'],
                 ['Jove', svgIcon(dot('pf-region-map-sec-0 pf-region-map-node-jove',
                     `<g class="pf-region-map-jove" transform="translate(-6,-3) scale(0.7)">${RegionMap.getJoveSvg()}</g>`)),
                     'Jove Observatory (from the structures of the system, blue when zoomed in)'],
-                ['You', svgIcon(dot('pf-region-map-sec-0 pf-region-map-node-current', badge(3))), 'you are there: green rings go out from the dot, green outline on the pilots count (or docked badge), name in green'],
+                ['You', svgIcon(dot('pf-region-map-sec-0 pf-region-map-node-current', badge(3))), 'you are there: green rings go out from the dot, green circle around the pilots count, name in green'],
                 // scans
                 ['Scanned', svgIcon(iconDot('pf-region-map-scan-fresh', 'scan')), `bright: signatures pasted in the last ${RegionMap.scanFreshAge / 3600}h`],
                 ['', svgIcon(iconDot('pf-region-map-scan-aging', 'scan')), `slightly dimmed: scanned in the last ${RegionMap.scanRecentAge / 3600}h`],
@@ -2832,7 +2784,6 @@ define([
         }
     };
 
-    RegionMap.maxOrbitShips = 8;                                    // ship symbols around a system dot (the badge has the count)
     RegionMap.shipCategoryId = 6;                                   // EVE category of ships
     RegionMap.hullGroups = {                                        // hull class (bracket name) => ship groupIds (EVE SDE)
         capsule: [29],
