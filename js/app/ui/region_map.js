@@ -75,7 +75,7 @@ define([
             this._svgEl.append(this._linkLayerEl, this._whLayerEl, this._leaderLayerEl, this._nodeLayerEl, this._cardLayerEl);
 
             this._infoEl = Object.assign(document.createElement('div'), {className: 'pf-region-map-info'});
-            // selected system (the one of the modules below the map), outside the region: how it connects to it
+            // selected system outside the region: how it connects to the region
             this._selectedEl = Object.assign(document.createElement('div'), {className: 'pf-region-map-selected hidden'});
             this._selectedEl.addEventListener('click', e => {
                 let nameEl = e.target.closest('[data-center-system-id]');
@@ -1699,53 +1699,44 @@ define([
         }
 
         /**
-         * bar with the selected system (the one of the system modules below the map)
-         * -> outside the region (wormhole space, other regions, also border systems): the region systems it connects
-         *    to on this map (wormholes, jump bridges, stargates), with the number of jumps
-         * -> nothing selected: how to use it
+         * bar for a selected system outside the region (wormhole space, other regions, also border systems): the region
+         * systems it connects to on this map (wormholes, jump bridges, stargates), with the number of jumps
+         * -> hidden for systems in the region and when nothing is selected (the system modules below the map name it)
          * @param mapData   getMapData()
          */
         drawSelected(mapData){
             let systemId = mapData.activeSystemId;
             let node = systemId ? this._layout.nodes.get(systemId) : null;
             let systemData = systemId ? mapData.systems.get(systemId) : null;
-            let regionName = this.regionName || 'this region';
-            let span = (text, className = '') => Object.assign(document.createElement('span'), {className, textContent: text});
-            // click: the map centers on it
-            let systemEl = (system, className) => {
-                let el = span(system.name, className);
-                el.dataset.centerSystemId = system.id;
-                el.title = 'center the map on it';
-                return el;
-            };
-            let parts;
-            if(node){
-                parts = [systemEl(node.system, 'pf-region-map-selected-name'),
-                    ` ${node.system.trueSec.toFixed(1)} · ${node.system.constellation.name}` + (node.border ? ` (${node.system.region.name})` : '')];
-            }else if(systemData){
-                parts = [span(RegionMap.getSystemLabel(systemData), 'pf-region-map-selected-name')];
-            }else{
-                parts = [span('click a system: its details and wormholes are below the map', 'pf-region-map-selected-hint')];
+            let outside = !!systemData && (!node || node.border);
+            this._selectedEl.classList.toggle('hidden', !outside);
+            if(!outside){
+                return;
             }
-            if(systemData && (!node || node.border)){
-                let entries = this.getRegionEntries(systemId, mapData);
-                parts.push(` · outside ${regionName}`);
-                if(entries.length){
-                    parts.push(' · via ');
-                    entries.forEach(({node: entryNode, jumps}, i) => {
-                        parts.push(i ? ', ' : '', systemEl(entryNode.system, 'pf-region-map-selected-entry'), ` (${RegionMap.plural(jumps, 'jump')})`);
+            let regionName = this.regionName || 'this region';
+            let entries = this.getRegionEntries(systemId, mapData);
+            let parts = [`outside ${regionName}`];
+            if(entries.length){
+                parts.push(' · via ');
+                entries.forEach(({node: entryNode, jumps}, i) => {
+                    // click: the map centers on it
+                    let el = Object.assign(document.createElement('span'), {
+                        className: 'pf-region-map-selected-entry',
+                        textContent: entryNode.system.name,
+                        title: 'center the map on it'
                     });
-                }else{
-                    parts.push(` · not connected to ${regionName} on this map`);
-                }
+                    el.dataset.centerSystemId = entryNode.system.id;
+                    parts.push(i ? ', ' : '', el, ` (${RegionMap.plural(jumps, 'jump')})`);
+                });
+            }else{
+                parts.push(` · not connected to ${regionName} on this map`);
             }
             // only touch the DOM when the text changed (redrawn every few seconds)
-            let key = parts.map(part => typeof part === 'string' ? part : `${part.textContent}#${part.dataset.centerSystemId || ''}`).join('');
+            let key = parts.map(part => typeof part === 'string' ? part : `${part.textContent}#${part.dataset.centerSystemId}`).join('');
             if(key !== this._selectedKey){
                 this._selectedKey = key;
                 this._selectedEl.replaceChildren(...parts);
             }
-            this._selectedEl.classList.remove('hidden');
         }
 
         /**
