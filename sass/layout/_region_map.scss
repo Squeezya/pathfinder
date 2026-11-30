@@ -41,7 +41,6 @@
   }
 }
 
-// toolbar: sibling of .pf-region-map -> stays visible while the standard map is shown
 // tools of a region map next to the map tabs (tab style), see RegionMap.attachTabTools()
 .pf-region-map-tabtool {
   flex: 0 0 auto;
@@ -54,9 +53,10 @@
       background-color: colors.$gray-darker;
     }
 
-    &.pf-region-map-tabtool-on {
-      color: colors.$teal-lightest;
-    }
+  }
+
+  &.pf-region-map-tabtool-on > a {
+    color: colors.$teal-lightest;
   }
 
   &.pf-region-map-tabinfo {
@@ -214,7 +214,7 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
     }
   }
 
-  // legend: below the toolbar (top left), toggled with the "?" button
+  // legend: top left, toggled with the "?" tool next to the map tabs
   .pf-region-map-legend {
     display: none;
     position: absolute;
