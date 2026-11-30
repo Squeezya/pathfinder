@@ -105,22 +105,31 @@ $mapModuleGridRowMinHeight: 38px;
   // map width: how many module columns the map covers (js: map.js setMapWidthHandle()) -------------------------------
   // -> .pf-map-span-1|2|4 on .pf-map-tab-content, no class: the default layouts (map over all columns but the last
   //    from $screen-lg, else over all)
-  // -> the columns the map does not cover move up beside it (in their order), the others stay below
+  // -> a column beside the map holds one area from top to bottom. The areas the map pushes out of the side columns
+  //    stack right below the map (a, then c), so there is no gap under it and modules can be dropped there
+  // -> the map is alone in the first row (as tall as the map), the last row is flexible: areas next to the map that
+  //    are taller than the map + the areas below it grow into that row, not the first one
   // -> 2 columns from $screen-sm, 3 from $screen-md (and "grid-2"), 4 from $screen-lg with "grid-3"
+  .pf-map-tab-content.pf-map-span-1, .pf-map-tab-content.pf-map-span-2 {
+    @media screen and (min-width: variables.$screen-sm){
+      grid-template-rows: max-content minmax(0, max-content) minmax(0, 1fr);
+    }
+  }
+
   @media screen and (min-width: variables.$screen-sm){
     &:not(.left) .pf-map-tab-content.pf-map-span-1 {
       grid-template-areas:
               "map   area2"
-              "map   area3"
-              "area1 area1";
+              "area1 area2"
+              "area3 area2";
       .pf-map-tab-content-area-b { margin-top: 0; }
     }
 
     &.left .pf-map-tab-content.pf-map-span-1 {
       grid-template-areas:
               "area2 map"
-              "area3 map"
-              "area1 area1";
+              "area2 area1"
+              "area2 area3";
       .pf-map-tab-content-area-b { margin-top: 0; }
     }
   }
@@ -130,15 +139,15 @@ $mapModuleGridRowMinHeight: 38px;
       &.pf-map-span-2 {
         grid-template-areas:
                 "map   map   area2"
-                "area1 area1 area3"
-                "area1 area1 area3";
+                "area1 area1 area2"
+                "area3 area3 area2";
         .pf-map-tab-content-area-b { margin-top: 0; }
       }
       &.pf-map-span-1 {
         grid-template-areas:
-                "map area1 area2"
-                "map area1 area3"
-                "map area1 area3";
+                "map   area1 area2"
+                "area3 area1 area2"
+                "area3 area1 area2";
         .pf-map-tab-content-area-a, .pf-map-tab-content-area-b { margin-top: 0; }
       }
     }
@@ -147,15 +156,15 @@ $mapModuleGridRowMinHeight: 38px;
       &.pf-map-span-2 {
         grid-template-areas:
                 "area2 map   map"
-                "area3 area1 area1"
-                "area3 area1 area1";
+                "area2 area1 area1"
+                "area2 area3 area3";
         .pf-map-tab-content-area-b { margin-top: 0; }
       }
       &.pf-map-span-1 {
         grid-template-areas:
                 "area2 area1 map"
-                "area3 area1 map"
-                "area3 area1 map";
+                "area2 area1 area3"
+                "area2 area1 area3";
         .pf-map-tab-content-area-a, .pf-map-tab-content-area-b { margin-top: 0; }
       }
     }
@@ -179,10 +188,10 @@ $mapModuleGridRowMinHeight: 38px;
       }
       &.pf-map-span-1 {
         grid-template-areas:
-                "map area1 area3 area2"
-                "map area1 area3 area2"
-                "map area1 area3 area2";
-        .pf-map-tab-content-area-a, .pf-map-tab-content-area-c { margin-top: 0; }
+                "map   area1 area1 area2"
+                "area3 area1 area1 area2"
+                "area3 area1 area1 area2";
+        .pf-map-tab-content-area-a { margin-top: 0; }
       }
     }
 
@@ -203,10 +212,10 @@ $mapModuleGridRowMinHeight: 38px;
       }
       &.pf-map-span-1 {
         grid-template-areas:
-                "area2 area3 area1 map"
-                "area2 area3 area1 map"
-                "area2 area3 area1 map";
-        .pf-map-tab-content-area-a, .pf-map-tab-content-area-c { margin-top: 0; }
+                "area2 area1 area1 map"
+                "area2 area1 area1 area3"
+                "area2 area1 area1 area3";
+        .pf-map-tab-content-area-a { margin-top: 0; }
       }
     }
   }
