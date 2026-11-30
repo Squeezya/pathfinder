@@ -708,15 +708,16 @@ define([
          * pilot of the map user data (pilot lists: Scanning module, map pilots)
          * @param user      character data with log (map user data)
          * @param systemId  CCP systemId
-         * @returns {{name, ship, hull, docked, stationKind, station, systemId, systemName}}
+         * @returns {{id, name, ship, hull, docked, stationKind, station, systemId, systemName}}
          */
         static newPilot(user, systemId){
             return {
+                id: parseInt(user.id) || 0,
                 name: user.name || '',
                 ship: Util.getObjVal(user, 'log.ship.typeName') || '',
                 hull: RegionMap.getHullClass(Util.getObjVal(user, 'log.ship.typeId')),
                 docked: !!(Util.getObjVal(user, 'log.station.id') || Util.getObjVal(user, 'log.structure.id')),
-                stationKind: RegionMap.getStationKind(Util.getObjVal(user, 'log.structure.type.id')),
+                stationKind: RegionMap.getStationKind(Util.getObjVal(user, 'log.structure.type.id'), !!Util.getObjVal(user, 'log.structure.id')),
                 station: Util.getObjVal(user, 'log.structure.name') || Util.getObjVal(user, 'log.station.name') || '',
                 systemId: systemId,
                 systemName: Util.getObjVal(user, 'log.system.name') || ''
@@ -724,12 +725,12 @@ define([
         }
 
         /**
-         * ship of a pilot, or where the pilot is docked (pilot lists)
+         * ship of a pilot, and where the pilot is docked (pilot lists)
          * @param pilot see newPilot()
          * @returns {string}
          */
         static getPilotShipText(pilot){
-            return pilot.docked ? `docked${pilot.station ? ' · ' + pilot.station : ''}` : pilot.ship;
+            return pilot.docked ? [pilot.ship, 'docked', pilot.station].filter(Boolean).join(' · ') : pilot.ship;
         }
 
         /**
@@ -745,12 +746,13 @@ define([
         /**
          * station kind of a docked pilot: NPC station, or the Upwell structure by its type (size and kind)
          * @param structureTypeId
+         * @param inStructure   docked in a structure (its type may be unknown)
          * @returns {string}    station, citadelM|L|XL, engineeringM|L|XL, refineryM|L
          */
-        static getStationKind(structureTypeId){
+        static getStationKind(structureTypeId, inStructure = false){
             structureTypeId = parseInt(structureTypeId) || 0;
             if(!structureTypeId){
-                return 'station';
+                return inStructure ? 'citadelM' : 'station';
             }
             return Object.keys(RegionMap.structureTypes).find(kind => RegionMap.structureTypes[kind].includes(structureTypeId)) ||
                 'citadelM';
