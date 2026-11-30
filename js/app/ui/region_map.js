@@ -27,7 +27,7 @@ define([
      * -> view of a "region map" (map with a regionId): the k-space region in CCP's in-game 2D layout (stargates),
      *    with the systems, wormhole connections and characters of that map on top of it
      * -> drawn over the (hidden) standard map in the map tab. The standard map keeps working underneath
-     *    (map updates, location tracking, system modules) and can be shown with a toolbar button
+     *    (map updates, location tracking, system modules) and can be shown with a tool next to the map tabs
      * @type {RegionMap}
      */
     let RegionMap = class RegionMap {
@@ -49,19 +49,31 @@ define([
 
             this._wrapperEl = Object.assign(document.createElement('div'), {className: 'pf-region-map'});
 
-            // toolbar
-            let toolbarEl = Object.assign(document.createElement('div'), {className: 'pf-region-map-toolbar'});
-            let newButton = (icon, title) => {
-                let buttonEl = Object.assign(document.createElement('span'), {className: 'pf-region-map-button', title: title});
-                buttonEl.append(Object.assign(document.createElement('i'), {className: `fas fa-fw ${icon}`}));
-                return buttonEl;
+            // tools next to the map tabs (styled like the tabs), shown while this map's tab is shown. See attachTabTools()
+            let newTool = (icon, title) => {
+                let listEl = Object.assign(document.createElement('li'), {className: 'pf-region-map-tabtool pf-map-type-tab-default'});
+                let linkEl = Object.assign(document.createElement('a'), {href: '#', title: title});
+                linkEl.append(Object.assign(document.createElement('i'), {className: `fas fa-fw ${icon}`}));
+                listEl.append(linkEl);
+                return listEl;
             };
-            this._fitEl = newButton('fa-expand-arrows-alt', 'Fit the whole region');
-            this._toggleEl = newButton('fa-sitemap', 'Switch to the standard map (boxes and connections, read-only). Click again for the region view');
-            this._legendButtonEl = newButton('fa-question', 'Legend');
-            this._shareEl = newButton('fa-share-alt', 'Share the interesting wormholes of the region (drifter space, small ship holes) as text for Discord (markdown)');
-            this._titleEl = Object.assign(document.createElement('span'), {className: 'pf-region-map-title'});
-            toolbarEl.append(this._titleEl, this._shareEl, this._fitEl, this._toggleEl, this._legendButtonEl);
+            let infoListEl = Object.assign(document.createElement('li'), {className: 'pf-region-map-tabtool pf-region-map-tabinfo'});
+            this._infoEl = document.createElement('span');
+            infoListEl.append(this._infoEl);
+            this._shareEl = newTool('fa-share-alt', 'Share the interesting wormholes of the region (drifter space, small ship holes) as text for Discord (markdown)');
+            this._fitEl = newTool('fa-expand-arrows-alt', 'Fit the whole region');
+            this._toggleEl = newTool('fa-sitemap', 'Switch to the standard map (boxes and connections, read-only). Click again for the region view');
+            this._legendButtonEl = newTool('fa-question', 'Legend');
+            // maximize map (if available, see MapUtil.toggleMapMaximized())
+            this._maximizeEl = typeof MapUtil.toggleMapMaximized === 'function' ? newTool('fa-expand', 'Maximize map (Esc: restore)') : null;
+            // "Nearby" pilots: opens the local overlay of the map (its own handle is hidden on region maps)
+            this._nearbyEl = newTool('fa-users', 'Nearby: pilots around your location');
+            this._nearbyCountEl = Object.assign(document.createElement('span'), {className: 'badge'});
+            this._nearbyEl.firstChild.append(this._nearbyCountEl);
+            this._tabToolEls = [infoListEl, this._shareEl, this._fitEl, this._toggleEl, this._legendButtonEl, this._maximizeEl, this._nearbyEl]
+                .filter(el => el);
+            // maximized map: the tab bar is covered -> the tools float on the map
+            this._floatingToolsEl = Object.assign(document.createElement('ul'), {className: 'nav nav-tabs pf-region-map-tabtools-floating'});
 
             // legend (hidden until the "?" button is clicked)
             this._legendEl = RegionMap.newLegendElement();
@@ -74,7 +86,6 @@ define([
             this._cardLayerEl = svgEl('g', {class: 'pf-region-map-whcards'});
             this._svgEl.append(this._linkLayerEl, this._whLayerEl, this._leaderLayerEl, this._nodeLayerEl, this._cardLayerEl);
 
-            this._infoEl = Object.assign(document.createElement('div'), {className: 'pf-region-map-info'});
             // selected system outside the region: how it connects to the region
             this._selectedEl = Object.assign(document.createElement('div'), {className: 'pf-region-map-selected hidden'});
             this._selectedEl.addEventListener('click', e => {
@@ -84,15 +95,14 @@ define([
                 }
             });
 
-            this._wrapperEl.append(this._svgEl, this._infoEl, this._selectedEl, this._legendEl);
-            // toolbar outside the region view -> stays visible while the standard map is shown
-            this._toolbarEl = toolbarEl;
-            areaEl.append(this._wrapperEl, toolbarEl);
+            this._wrapperEl.append(this._svgEl, this._selectedEl, this._legendEl);
+            areaEl.append(this._wrapperEl, this._floatingToolsEl);
+            this.attachTabTools();
 
             this.setObserver();
             this.setReadOnlyGuard();
 
-            this._titleEl.textContent = 'loading region…';
+            this._infoEl.textContent = 'loading region…';
             let extraIds = this.getExtraIds(this.getMapData());
             this._extraKey = extraIds.join(',');
             this._loadPromise = RegionMap.getRegionData(this._regionId, 0, extraIds).then(regionData => {
@@ -101,15 +111,18 @@ define([
                 }
                 if(regionData && regionData.id){
                     this._regionData = regionData;
-                    this._titleEl.textContent = regionData.name;
                     this.drawRegion();
                 }else{
-                    this._titleEl.textContent = 'region not found';
+                    this._infoEl.textContent = 'region not found';
                 }
             });
 
             // location and map users change between map updates -> redraw dynamic data regularly (only if visible)
             this._interval = setInterval(() => {
+                if(!this._tabToolEls[0].isConnected){
+                    this.attachTabTools();
+                }
+                this.updateTabTools();
                 if(this.isVisible()){
                     this.drawOverlays();
                 }
@@ -352,8 +365,68 @@ define([
             for(let [type, listener] of Object.entries(this._guardListeners || {})){
                 this._areaEl.removeEventListener(type, listener, {capture: true});
             }
+            if(this._areaObserver){
+                this._areaObserver.disconnect();
+            }
+            if(this._tabBarEl){
+                $(this._tabBarEl).off(`shown.bs.tab.pfRegionMap${this._mapId}`);
+            }
+            this._tabToolEls.forEach(el => el.remove());
             this._wrapperEl.remove();
-            this._toolbarEl.remove();
+            this._floatingToolsEl.remove();
+        }
+
+        /**
+         * tools next to the map tabs (info, share, fit, standard view, legend, maximize, nearby)
+         * -> into the tab bar (before the "add" tab), or floating on the map while it is maximized (the tab bar is covered)
+         * -> shown while the tab of this map is shown
+         */
+        attachTabTools(){
+            let tabBarEl = document.querySelector('.' + Util.config.mapTabBarClass);
+            if(tabBarEl && tabBarEl !== this._tabBarEl){
+                if(this._tabBarEl){
+                    $(this._tabBarEl).off(`shown.bs.tab.pfRegionMap${this._mapId}`);
+                }
+                this._tabBarEl = tabBarEl;
+                $(tabBarEl).on(`shown.bs.tab.pfRegionMap${this._mapId}`, () => this.updateTabTools());
+            }
+            let maximized = this.isMaximized();
+            let parentEl = maximized ? this._floatingToolsEl : this._tabBarEl;
+            if(parentEl && this._tabToolEls[0].parentNode !== parentEl){
+                let beforeEl = maximized ? null : parentEl.querySelector(':scope > .noSort');
+                this._tabToolEls.forEach(el => parentEl.insertBefore(el, beforeEl));
+            }
+            this.updateTabTools();
+        }
+
+        /**
+         * @returns {boolean}   map area expanded to the browser window (see MapUtil.toggleMapMaximized())
+         */
+        isMaximized(){
+            return !!MapUtil.config.mapAreaMaximizedClass && this._areaEl.classList.contains(MapUtil.config.mapAreaMaximizedClass);
+        }
+
+        /**
+         * tab tools: shown with this map's tab, state of maximize and nearby
+         */
+        updateTabTools(){
+            let paneEl = this._areaEl.closest('.' + Util.config.mapTabContentClass);
+            let shown = !!paneEl && paneEl.classList.contains('active');
+            this._tabToolEls.forEach(el => el.classList.toggle('hidden', !shown));
+
+            let maximized = this.isMaximized();
+            if(this._maximizeEl){
+                let iconEl = this._maximizeEl.querySelector('i');
+                iconEl.classList.toggle('fa-expand', !maximized);
+                iconEl.classList.toggle('fa-compress', maximized);
+            }
+
+            let local = RegionMap.localOverlay;
+            let overlayEl = this._areaEl.querySelector('.' + local.overlayClass);
+            let usersEl = overlayEl ? overlayEl.querySelector('.' + local.usersClass) : null;
+            this._nearbyEl.classList.toggle('hidden', !shown || !overlayEl);
+            this._nearbyCountEl.textContent = usersEl ? usersEl.textContent : '';
+            this._nearbyEl.classList.toggle(RegionMap.toolOnClass, !!overlayEl && overlayEl.classList.contains(local.openClass));
         }
 
         // layout -----------------------------------------------------------------------------------------------------
@@ -678,9 +751,10 @@ define([
          * @param el        node element
          * @param hulls     hull classes of the pilots in space, see getHullClass()
          * @param docked    docked pilots
+         * @param stationTypeId station or structure type of the (first) docked pilot, 0: unknown
          */
-        drawPilotMarks(el, hulls, docked){
-            let key = `${hulls.join(',')}|${docked}`;
+        drawPilotMarks(el, hulls, docked, stationTypeId){
+            let key = `${hulls.join(',')}|${docked}|${stationTypeId}`;
             let marksEl = el.querySelector('.pf-region-map-pilots');
             if(marksEl && marksEl.dataset.key === key){
                 return;
@@ -697,18 +771,19 @@ define([
                 let orbitEl = svgEl('g', {class: 'pf-region-map-orbit'});
                 let shown = hulls.slice(0, RegionMap.maxOrbitShips);
                 shown.forEach((hull, i) => {
-                    let shipEl = svgEl('g', {
-                        class: `pf-region-map-ship pf-region-map-ship-${hull}`,
-                        transform: `rotate(${i * 360 / shown.length}) translate(0,${-(r + 10)}) scale(1.6)`
-                    });
-                    shipEl.innerHTML = RegionMap.getShipSvg(hull);
+                    // place on the orbit, upright (the bracket counter-rotates while the orbit turns)
+                    let angle = i * 360 / shown.length;
+                    let shipEl = svgEl('g', {transform: `rotate(${angle}) translate(0,${-(r + 10)}) rotate(${-angle})`});
+                    let uprightEl = svgEl('g', {class: `pf-region-map-ship pf-region-map-ship-${hull}`});
+                    uprightEl.innerHTML = RegionMap.getShipSvg(hull);
+                    shipEl.append(uprightEl);
                     orbitEl.append(shipEl);
                 });
                 marksEl.append(orbitEl);
                 marksEl.insertAdjacentHTML('beforeend', RegionMap.getCountBadgeSvg(hulls.length, r + 1, -r - 1, 7));
             }
             if(docked){
-                marksEl.insertAdjacentHTML('beforeend', RegionMap.getDockedSvg(docked, r + 3, r - 1));
+                marksEl.insertAdjacentHTML('beforeend', RegionMap.getDockedSvg(docked, r + 5, r - 1, stationTypeId));
             }
             el.insertBefore(marksEl, el.querySelector('.pf-region-map-labelblock'));
         }
@@ -717,7 +792,7 @@ define([
          * hull class of a ship type
          * -> ship groups of the types: Init.universeCategories (ships category, sent with the map init data)
          * @param typeId
-         * @returns {string}    frigate, destroyer, cruiser, battlecruiser, battleship, capital, industrial, capsule, unknown
+         * @returns {string}    bracket name (see RegionMap.brackets), unknown
          */
         static getHullClass(typeId){
             if(!RegionMap._hullByTypeId){
@@ -737,25 +812,34 @@ define([
         }
 
         /**
-         * ship symbol of a hull class (like the in-game brackets: more chevrons for bigger hulls), pointing along the orbit
+         * in-game bracket of a hull class (white with a dark outline, CCP's overview/space brackets)
          * @param hull
-         * @returns {string}    svg markup: dark outline below, light symbol on top
+         * @param size  drawing units
+         * @returns {string}
          */
-        static getShipSvg(hull){
-            let chevron = dx => `M${dx - 1.5},-3 L${dx + 1.5},0 L${dx - 1.5},3`;
-            let bar = 'M-3.5,-3 V3';
-            let d = {
-                frigate: chevron(0),
-                destroyer: `${bar} ${chevron(0.5)}`,
-                cruiser: `${chevron(-1.5)} ${chevron(1.5)}`,
-                battlecruiser: `${bar} ${chevron(-0.5)} ${chevron(2.5)}`,
-                battleship: `${chevron(-3)} ${chevron(0)} ${chevron(3)}`,
-                capital: 'M-4.5,0 L0,-3.5 L4.5,0 L0,3.5 Z',
-                industrial: 'M-2.5,-2.5 H2.5 V2.5 H-2.5 Z',
-                capsule: 'M-1,0 A1,1 0 1,0 1,0 A1,1 0 1,0 -1,0 Z',
-                unknown: 'M-2,0 A2,2 0 1,0 2,0 A2,2 0 1,0 -2,0 Z'
-            }[hull] || '';
-            return `<path class="pf-region-map-ship-halo" d="${d}"/><path class="pf-region-map-ship-shape" d="${d}"/>`;
+        static getShipSvg(hull, size = 12){
+            if(!RegionMap.brackets[hull]){
+                return '<circle class="pf-region-map-ship-unknown" r="2.2"/>';
+            }
+            RegionMap.addBracketDefs();
+            return `<use href="#pf-region-map-bracket-${hull}" transform="scale(${size / 12})"/>`;
+        }
+
+        /**
+         * bracket images, once per page (<use> refers to them by id): 12x12 drawing units, centered
+         */
+        static addBracketDefs(){
+            if(document.getElementById('pf-region-map-brackets')){
+                return;
+            }
+            let defsSvgEl = svgEl('svg', {id: 'pf-region-map-brackets', width: 0, height: 0, 'aria-hidden': 'true'});
+            defsSvgEl.style.position = 'absolute';
+            let defsEl = svgEl('defs', {});
+            for(let [name, src] of Object.entries(RegionMap.brackets)){
+                defsEl.append(svgEl('image', {id: `pf-region-map-bracket-${name}`, href: src, x: -6, y: -6, width: 12, height: 12}));
+            }
+            defsSvgEl.append(defsEl);
+            document.body.append(defsSvgEl);
         }
 
         /**
@@ -772,16 +856,20 @@ define([
         }
 
         /**
-         * docked pilots badge: station symbol + count (map and legend)
+         * docked pilots badge: icon of the station/structure type (CCP image server) + count (map and legend)
          * @param count
          * @param x
          * @param y
+         * @param typeId    station or structure type, 0: station bracket
          * @returns {string}
          */
-        static getDockedSvg(count, x, y){
-            return `<g class="pf-region-map-docked" transform="translate(${x},${y})"><rect x="-10" y="-6.5" width="20" height="13" rx="3"/>` +
-                `<text x="4" text-anchor="middle" dominant-baseline="central">${parseInt(count) || 0}</text>` +
-                '<path class="pf-region-map-docked-icon" d="M-7.5,3 V-0.5 L-5,-3.5 L-2.5,-0.5 V3 Z"/></g>';
+        static getDockedSvg(count, x, y, typeId = 0){
+            let iconSvg = parseInt(typeId) ?
+                `<image href="${Util.eveImageUrl('types', parseInt(typeId), 32)}" x="-11" y="-6" width="12" height="12"/>` :
+                `<g transform="translate(-5,0)">${RegionMap.getShipSvg('station')}</g>`;
+            return `<g class="pf-region-map-docked" transform="translate(${x},${y})"><rect x="-12" y="-7" width="24" height="14" rx="3"/>` +
+                iconSvg +
+                `<text x="6" text-anchor="middle" dominant-baseline="central">${parseInt(count) || 0}</text></g>`;
         }
 
         /**
@@ -849,7 +937,8 @@ define([
                     name: user.name || '',
                     ship: Util.getObjVal(user, 'log.ship.typeName') || '',
                     hull: RegionMap.getHullClass(Util.getObjVal(user, 'log.ship.typeId')),
-                    docked: !!(Util.getObjVal(user, 'log.station.id') || Util.getObjVal(user, 'log.structure.id'))
+                    docked: !!(Util.getObjVal(user, 'log.station.id') || Util.getObjVal(user, 'log.structure.id')),
+                    stationTypeId: parseInt(Util.getObjVal(user, 'log.structure.type.id') || Util.getObjVal(user, 'log.station.typeId')) || 0
                 })).sort((x, y) => x.name.localeCompare(y.name)));
             }
 
@@ -1710,12 +1799,13 @@ define([
                 // pilots: in space -> ship symbols orbiting the dot + count, docked -> station badge
                 let pilots = mapData.pilots.get(systemId) || [];
                 let hulls = pilots.filter(pilot => !pilot.docked).map(pilot => pilot.hull);
+                let firstDocked = pilots.find(pilot => pilot.docked);
                 let docked = pilots.length - hulls.length;
                 // your location: at least you are there (green circle around the count)
                 if(systemId === locationId && !pilots.length){
                     hulls = ['unknown'];
                 }
-                this.drawPilotMarks(el, hulls, docked);
+                this.drawPilotMarks(el, hulls, docked, firstDocked ? firstDocked.stationTypeId : 0);
             }
 
             // wormhole card: closed when another system gets selected (main map, modules, ...)
@@ -1920,7 +2010,7 @@ define([
             this.placeWormholeCards();
             this.placeLabels();
 
-            this._infoEl.textContent = `${RegionMap.plural(whCount, 'wormhole connection')} in this region`;
+            this._infoEl.textContent = `${this._regionData.name} · ${RegionMap.plural(whCount, 'wormhole connection')} in this region`;
             this.drawSelected(mapData);
         }
 
@@ -2184,27 +2274,42 @@ define([
         }
 
         /**
-         * set observer (toolbar, pan/zoom, click, resize)
+         * set observer (tab tools, pan/zoom, click, resize)
          */
         setObserver(){
-            this._fitEl.addEventListener('click', () => this.fitView());
-            this._shareEl.addEventListener('click', () => this.shareRegionReport());
-
-            this._legendButtonEl.addEventListener('click', () => {
-                let show = this._legendEl.classList.toggle('in');
-                this._legendButtonEl.classList.toggle('active', show);
+            // stop like the add/settings tabs: the tab bar's own click handler only knows map tabs
+            let onTool = (el, callback) => el.addEventListener('click', e => {
+                e.preventDefault();
+                e.stopPropagation();
+                callback();
             });
+            onTool(this._fitEl, () => this.fitView());
+            onTool(this._shareEl, () => this.shareRegionReport());
+            onTool(this._legendButtonEl, () => {
+                let show = this._legendEl.classList.toggle('in');
+                this._legendButtonEl.classList.toggle(RegionMap.toolOnClass, show);
+            });
+            if(this._maximizeEl){
+                onTool(this._maximizeEl, () => MapUtil.toggleMapMaximized($(this._areaEl)));
+            }
+            onTool(this._nearbyEl, () => {
+                $(this._areaEl).find('.' + RegionMap.localOverlay.toggleClass).trigger('click');
+                this.updateTabTools();
+            });
+            // maximize/restore (also Esc, Alt+M): tools between tab bar and map
+            this._areaObserver = new MutationObserver(() => this.attachTabTools());
+            this._areaObserver.observe(this._areaEl, {attributes: true, attributeFilter: ['class']});
 
             // keep mouse events away from the standard map underneath (drag select, scroll)
-            for(let el of [this._wrapperEl, this._toolbarEl]){
+            for(let el of [this._wrapperEl, this._floatingToolsEl]){
                 el.addEventListener('mousedown', e => e.stopPropagation());
                 el.addEventListener('contextmenu', e => e.stopPropagation());
             }
 
             // switch between region view and the standard map
-            this._toggleEl.addEventListener('click', () => {
+            onTool(this._toggleEl, () => {
                 let standard = this._areaEl.classList.toggle(RegionMap.standardViewClass);
-                this._toggleEl.classList.toggle('active', standard);
+                this._toggleEl.classList.toggle(RegionMap.toolOnClass, standard);
                 if(!standard){
                     this.drawOverlays();
                 }
@@ -2712,10 +2817,10 @@ define([
                     'system color: 1.0 … 0.5 highsec, 0.4 … 0.1 lowsec, nullsec'],
                 ['Selected', svgIcon(dot('pf-region-map-sec-0 pf-region-map-node-active')), 'white pulsing ring: selected system (its details are below the map)'],
                 ['Pilots', svgIcon(dot('pf-region-map-sec-0', badge(2))), 'pilots with access to this map in space in that system'],
-                ['', svgIcon(['frigate', 'destroyer', 'cruiser', 'battlecruiser', 'battleship', 'capital', 'industrial'].map((hull, i) =>
-                    `<g class="pf-region-map-ship" transform="translate(${-14 + i * 4.7},0) scale(0.6)">${RegionMap.getShipSvg(hull)}</g>`).join('')),
-                    'their ships fly around the dot: frigate, destroyer, cruiser, battlecruiser, battleship (more chevrons, bigger hull), ◇ capital, □ industrial, · pod or shuttle'],
-                ['Docked', svgIcon(RegionMap.getDockedSvg(2, 0, 0)), 'pilots docked in a station or structure'],
+                ['', svgIcon(['frigate', 'cruiser', 'battleship', 'carrier', 'industrial'].map((hull, i) =>
+                    `<g transform="translate(${-13 + i * 6.5},0)">${RegionMap.getShipSvg(hull, 7)}</g>`).join('')),
+                    'their ships fly around the dot, with the in-game bracket of the hull class (frigate, cruiser, battleship, carrier, industrial, ...)'],
+                ['Docked', svgIcon(RegionMap.getDockedSvg(2, 0, 0)), 'pilots docked: icon of the station or structure (the first one) and the count'],
                 ['Jove', svgIcon(dot('pf-region-map-sec-0 pf-region-map-node-jove',
                     `<g class="pf-region-map-jove" transform="translate(-6,-3) scale(0.7)">${RegionMap.getJoveSvg()}</g>`)),
                     'Jove Observatory (from the structures of the system, blue when zoomed in)'],
@@ -2840,15 +2945,47 @@ define([
 
     RegionMap.maxOrbitShips = 8;                                    // ship symbols around a system dot (the badge has the count)
     RegionMap.shipCategoryId = 6;                                   // EVE category of ships
-    RegionMap.hullGroups = {                                        // hull class => ship groupIds (EVE SDE)
-        capsule: [29, 31],
-        frigate: [25, 237, 2001, 324, 830, 831, 834, 893, 1022, 1283, 1527],
+    RegionMap.hullGroups = {                                        // hull class (bracket name) => ship groupIds (EVE SDE)
+        capsule: [29],
+        shuttle: [31],
+        rookie: [237, 2001],
+        frigate: [25, 324, 830, 831, 834, 893, 1022, 1527, 5087],
+        miningfrigate: [1283],
         destroyer: [420, 541, 1305, 1534],
         cruiser: [26, 358, 832, 833, 894, 906, 963, 1972],
         battlecruiser: [419, 540, 1201],
         battleship: [27, 381, 898, 900],
-        capital: [30, 485, 513, 547, 659, 883, 902, 1538, 4594, 5120],
-        industrial: [28, 380, 463, 543, 941, 1202, 4902]
+        carrier: [547, 5120],
+        dreadnought: [485, 4594],
+        forceauxiliary: [1538],
+        supercarrier: [659],
+        titan: [30],
+        freighter: [513, 902],
+        industrial: [28, 380, 1202],
+        industrialcommand: [883, 941, 4902],
+        miningbarge: [463, 543]
+    };
+    // in-game brackets (CCP, EVE client res:/ui/texture/shared/brackets/<name>_32.png, station.png)
+    RegionMap.brackets = {
+        battlecruiser: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAGXRFWHRTb2Z0d2FyZQBBZG9iZSBJbWFnZVJlYWR5ccllPAAAAOFJREFUeNpiYBgFo2AUUAD+//8/H4QH0nIYmD8glj99+vQ5CNPVEciWy8nJdaioqBQAuefp4gh0y4FCGUDMARQSoLkjcFmOJE87RxCynKaOINZymjiCVMup7ghyLMfmCCA3AJc6JkIGHT169OajR48eAJkLgPgHsQ5gZGT8AKQ2QrkGZDsACm6QYjkpgIlhgMGoA1gIKTAwMJA/c+ZMgrGxsQMZ5ttT7ABVVVUFIKUwICEAzEqMQKphWLeqGAmUZvupYgkjoyPZaeD27dvUiP8EaElKchpwhGoeBaOAZgAgwADRIPnv6gjUcQAAAABJRU5ErkJggg==',
+        battleship: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAGXRFWHRTb2Z0d2FyZQBBZG9iZSBJbWFnZVJlYWR5ccllPAAAATVJREFUeNpiYBgFo4AC8P////kgPJCWw8D8AbH86dOnz0GYro5AtlxOTq5DRUWlAMg9TxdHoFsOFMoAYg6gkADNHYHLciR52jmCkOU0dQSxltPEEaRaTnVHELIcapEAIUcAuQG47GAi5IijR4/efPTo0QMgcwEQ/0C2AEjtB2FsjmBkZPwApDZCuQZkOwAKbuCw3ACK9+MKCUKAiYxogVsODJ0LIEyJI1gosdzGxgYUxBeA4v5AOgHqCEdo8FM3BHBZDsQbgBYmQtMIySFBlAOMjY1xWo6U6Mh2BN5suH379uOwGu/IkSPngcIN+LIVUjUNyoL90GzYQLYDYIAYy3G0FSh3ACmWY3MERQ4gx3J0R+BzACMhA4CJ6yF6giPVEVAzGshNiwEMlANqmDEKRsEwBQABBgAOibaZR7OUTgAAAABJRU5ErkJggg==',
+        capsule: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAGXRFWHRTb2Z0d2FyZQBBZG9iZSBJbWFnZVJlYWR5ccllPAAAAMFJREFUeNpiYBgFo2AUjIJRQAH4////fBAeSMthYP6AWP706dPnIExXRyBbLicn16GiolIA5J6niyPQLQcKZQAxB1BIgC6OwGY5khzcEUBuALFmMpHqiKNHj9589OjRAyBzARD/gIkzMjJ+AFIboVwDmjkACm4gW04JYCFHk7GxscCZM2ca0IQn0CMHoGc9ZHAeKQ000LzwOXLkyHmoRQ0gNhZx2mVFJEsCCInTCgTgsCSAHpaPglEwCkYBVQFAgAEAyDfZ9XmvBuIAAAAASUVORK5CYII=',
+        carrier: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAGXRFWHRTb2Z0d2FyZQBBZG9iZSBJbWFnZVJlYWR5ccllPAAAAPZJREFUeNpiYBgFFID////PB+GBtBwG5g+I5U+fPn0OwnR1BLLlcnJyHSoqKgVA7nm6OALdcqBQBhBzAIUEaO4IXJYjydPOEYQsp6kjiLWcJo4g1XKqOoJcy6niCEotp9gR1LAcmyOA3AB0eSZcGo8ePXrz0aNHD4DMBUD8g1wHMDIyfgBSG6FcA6IdAAU3KLGcGIDTAdbW1uoWFhYcVMjGAkDKn9ya7jzUAIrj/8iRI+eBQg10cwQOywPoEhJUsZxcR1DVclIdQRPLiXUETS0n5Ai6WI7LEXS1HIcj6Gs5tmY53S1HdsSAWY4EAgbS8lFAMQAIMACyRj6cz5mg0AAAAABJRU5ErkJggg==',
+        cruiser: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAGXRFWHRTb2Z0d2FyZQBBZG9iZSBJbWFnZVJlYWR5ccllPAAAAMVJREFUeNpiYBgFo2AUUAD+//8/H4QH0nIYmD8glj99+vQ5CNPVEciWy8nJdaioqBQAuefp4gh0y4FCGUDMARQSoLkjcFmOJE87RxCynKaOINZymjiCVMup7ghyLMfmCCA3AJc6JkIGHT169OajR48eAJkLgPgHsQ5gZGT8AKQ2QrkGZDsACm6QYjkpgIlhgMGoA1gIKTAwMJA/c+ZMgrGxsQMZ5ttT7ABVVVUFIKUwICEAzEqMQKphtOk1CkbBKKAlAAgwADz48ZFJ3SP6AAAAAElFTkSuQmCC',
+        destroyer: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAGXRFWHRTb2Z0d2FyZQBBZG9iZSBJbWFnZVJlYWR5ccllPAAAAL1JREFUeNpiYBgFo2AUjIKhDP7//z8fhAfSchiYPyCWP3369DkI09URyJbLycl1qKioFAC55+niCHTLgUIZQMwBFBKguSNwWY4kTztHELKcEkcwEmM5kEoAsXfs2HHi8+fPP93c3E7w8/P/wKGFH4gLoOwFjIyMidTKauSC+RSFABAEALEBhbF4AYg3DMrSlJFAFOyniiWMjI645FgIab59+7YCFdwASsQLSHYA1OUJo9XuKBgFo2BYA4AAAwDuOPZAKdxOvgAAAABJRU5ErkJggg==',
+        dreadnought: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAGXRFWHRTb2Z0d2FyZQBBZG9iZSBJbWFnZVJlYWR5ccllPAAAARxJREFUeNpiYBgFo4AC8P////kgPJCWw8D8AbH86dOnz0GYro5AtlxOTq5DRUWlAMg9TxdHoFsOFMoAYg6gkADNHYHLciR52jmCkOU0dQSxltPEEaRaTlVHkGs5VRxBqeUUO4IalmNzBJAbgC7PhEvj0aNHbz569OgBkLkAiH+Q6wBGRsYPQGojlGtAtAOg4AYllhMDmBgGGIw6gAWXhIGBgfyZM2cSjI2NHdCkJkATFtYUD6QKsEjZk5p18IHzUIvw5XmsAKisgagQAPqQEZviI0eO+FtbW4Oy0n6geY6wkIA6aD8o4IDZ94KNjc1GejTFzkN9Dfc50IHnoQ4PoFd78DzdLcfWKKW75ciOGDDLkUDAQFo+CigGAAEGAKzczqNJim5wAAAAAElFTkSuQmCC',
+        forceauxiliary: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAGXRFWHRTb2Z0d2FyZQBBZG9iZSBJbWFnZVJlYWR5ccllPAAAARtJREFUeNpiYBgFRIL////P/088mE+suSzEWg6kEp49e/bi6NGjN/Gptba2VpeSkkoA6mFgZGRMpJrPnz59+lxOTq4DKJQBxA64sIWFhQdQ+XlSQ4IUyzmI0CdAsSPItZwqjqDUcoocQS3LiXUEEz7NbGxsL4DUAiD+QY2sDMxBBkAqgJQ8D3K5ADV8f+TIkfNAoQaiHEANR1BkOaWOoIrl5DqCqpaT6ghyLGcixSHAukBCVVU1gYRseQGIN9C1OKZKMTxaF4z4usBgQOsCNBcPTF1ADUdQXCJS4giqFcfkOIJUyxmJMRBI7YcmTlDRupGAFn+QWmCCu2BjY7ORWsUxckgQBKQEOyMJ7gCVBaCKSIJuFdEooAcACDAAVWOwQScYFDwAAAAASUVORK5CYII=',
+        freighter: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAGXRFWHRTb2Z0d2FyZQBBZG9iZSBJbWFnZVJlYWR5ccllPAAAAZ9JREFUeNrsV7FugzAQhQihjJkZWLtGYgHB0G7dwifQrWM/IVu7tX9A+gfNxJgFxBjGdKuQoBk7dqPn1qmQhWufTduFkyzHoNx7tu/eHYYxmcC6rks7dUtF/i0ROExJ27bHoiieMcTDMDxzHCcBH4ZpmldoAn3wIAge67p+gfVBloDv+/OyLG+JDxEJ7rE3TfPquu4dPLqGMVe4vgWMvex1jAquTGJM8CESsIz772ZDfyABR+98A+NdlwDc/xtMW7pcCglQO4wBLrLZf+vMRMCSiWCYbhT9P9AAVJZiAr5jIxdhK/Bx8RMJLgHP877BIS2rKIq2GOQ8z1dQDwjxHSGBEY0uy7KSiBH5DY728HjNCgiykhIRuqdCtBYSOJkOOK+cSxNgwZF9QcojwRKwOFJ8uvMKxhOmLxjqA8j8hW0kUkc2tHOmQJ3zBvQBl7zq1/MttFinNAtKcIwKHtXSLNsHSEmxbdtHndIMcbNUyiQmjxcqu9dOZSwJLLgpS4KmUNXrbLj6z8j3Zyr/6QcK5thNJI8YURnH2flkv20fAgwA/mRRRowKgjEAAAAASUVORK5CYII=',
+        frigate: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAGXRFWHRTb2Z0d2FyZQBBZG9iZSBJbWFnZVJlYWR5ccllPAAAAJxJREFUeNpiYBgFo2AUjIKhDP7//z8fhAfSchiYPyCWP3369DkI09URyJbLycl1qKioFAC55+niCHTLgUIZQMwBFBKguSNwWY4kTztHELKcEkcwEmM5kEoAsXfs2HHi8+fPP93c3E7w8/P/wKGFH4gLoOwFjIyMidTKauSC+RSFABAEALEBhbF4AYg3jBbdo2AUjIJRMAoGJQAIMABD/+3i1WyW1AAAAABJRU5ErkJggg==',
+        industrial: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAGXRFWHRTb2Z0d2FyZQBBZG9iZSBJbWFnZVJlYWR5ccllPAAAAPhJREFUeNpiYBgFo2AUEAn+//8//z/xYD6x5rIQazmQSnj27NmLo0eP3sSn1traWl1KSioBqIeBkZExkWo+f/r06XM5ObkOoFAGEDvgwhYWFh5A5edJDQlSLOcgQp8AxY4g13KqOYISy7E5AsgNwKaGCZ8BoAT36NGjB0DmAiD+QaoDgInwA5DaCOUakOwAKLhBjuXEAqaBLl9GHTDgDmDElw3fv3//4e/fvw9EREQ+UGCHAggDc0QjkG4gqS4QFBQUwJV9qAVY8ORhRmwuHnYAXxrYT1WLGBkdSW4P3L59W4GKbkiAFulEpwFHqKZRMApGwfAGAAEGAJy+xoU1pcSFAAAAAElFTkSuQmCC',
+        industrialcommand: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAGXRFWHRTb2Z0d2FyZQBBZG9iZSBJbWFnZVJlYWR5ccllPAAAAUhJREFUeNpiYBgFo2AUEAD///+f/598MJ+Q+SyELAdSCc+ePXtx9OjRm6Q43NraWl1KSioBaAYDIyNjIskOQLbc0tJy4aNHjx4A+TeIdYCFhQXH8ePH20FmEHIEzmB/+vTpczk5uQ6gUAYQc5ARfQJAfJ7Y6KCq5WQ7gpqWY3MEkBuALMeETQMowUHjfAEQ/6DUAcD4/wCkNkK5BgQdAAU3qGE5IcA00OXMqANYiEnBQKqATPMnQBMg2UUxyPL96CmXBOAPNMMRnyNwOsDY2BhuOTBbXrCxsdlIis1HjhzxB9YHIIfvBzmClELj//bt24+DCiMQG2jQeaBwA3oBQmJNCiqE+qEFUQNBB8AAJZbjqs6JdgA1LMfmCKIcQE3L0R2B7gBGbAqBqfYhkHkBiDdQu3UFNbuBkNoAGpY9AQyjYBSMAiQAEGAA489NnZ/6iiAAAAAASUVORK5CYII=',
+        miningbarge: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAGXRFWHRTb2Z0d2FyZQBBZG9iZSBJbWFnZVJlYWR5ccllPAAAANxJREFUeNpiYBgFo2AUjAIiwf///+f/Jx7MJ9ZcFmItB1IJz549e3H06NGb+NRaW1urS0lJJQD1MDAyMiZSzedPnz59Licn1wEUygBiB1zYwsLCA6j8PKkhQYrlHEToE6DYEeRaTjVHUGI5NkcAuQHY1DDhMwCU4B49evQAyFwAxD9IdQAwEX4AUhuhXAOSHQAFN8ixnFjANNDly6gDBtwBjPiy4fv37z/8/fv3gYiIyAcK7FAAYWCOaATSDSTVBYKCggK4sg+1AAuePMyIzcWjYBSMglEw7ABAgAEAnPm+J1RtnyoAAAAASUVORK5CYII=',
+        miningfrigate: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAGXRFWHRTb2Z0d2FyZQBBZG9iZSBJbWFnZVJlYWR5ccllPAAAAMtJREFUeNpiYBgFo2AUjIJRQCT4/////P/Eg/nEmstCrOVAKuHZs2cvjh49ehOfWmtra3UpKakEoB4GRkbGRKr5/OnTp8/l5OQ6gEIZQOyAC1tYWHgAlZ8nNSTwOQDdcg4i9AjAHAHkBuBTy0SMI0DB/ujRowdA5gIg/kFIPTDoPwCpjVCuAcUOgIIbxFhOKmAa6Nw14A4gKhsaGBjInzlzJsHY2NiBBLPtqeYAVVVVBSClMCAhAEzRjECqYbQuGAWjYBSMgmELAAIMAMbUfwsvSTooAAAAAElFTkSuQmCC',
+        rookie: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAGXRFWHRTb2Z0d2FyZQBBZG9iZSBJbWFnZVJlYWR5ccllPAAAAIZJREFUeNpiYBgFo2AUjIJRQAH4//+/AAgPpOXnoVhgoCyHAfo5Atnyp0+fPgdhujkC3XI5ObkOFRWVAqTQoJ0jsFkOFM4AYg60KKG+I/BZjiNdUNcRhCzH5QhsatABIwnuAFkqAcQvgHgBEP/AoQ5kaQKS2hmjJeYoGAWjYBSMgkENAAIMAKsZyEeNPeIsAAAAAElFTkSuQmCC',
+        shuttle: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAGXRFWHRTb2Z0d2FyZQBBZG9iZSBJbWFnZVJlYWR5ccllPAAAALRJREFUeNpiYBgFo2AUjIJRMArIBP///08A4vtQnDAQFqMD2joE3eIjR46ct7CwmADCIDbNHILLYqBUAxAHALEACIeGhiZQ1SFEWowOqOcQoKb5MBMCAgJmELAYwyG5ubkFyI4HihlgU8hIyBFAKuHZs2cv/v37t1JGRuYDCX7wB1l69OjRCzY2NhuB7AtAvIGikCAVQH0OCzkGkkMACQTgCkIiAHk+HwWjYBSMglFALwAQYAA9xBOB4bIR6wAAAABJRU5ErkJggg==',
+        station: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAGXRFWHRTb2Z0d2FyZQBBZG9iZSBJbWFnZVJlYWR5ccllPAAAAFJJREFUeNpiYBhowAhj3LlzexMpGlVUVP1ANAuyYHd3zytiNJeWlogBqUggXs6CLsnKyvqLFJcwURoGowYMCwNYsKQw8vICFESSqH85xbkRIMAAapkMnFmMXocAAAAASUVORK5CYII=',
+        supercarrier: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAGXRFWHRTb2Z0d2FyZQBBZG9iZSBJbWFnZVJlYWR5ccllPAAAAXlJREFUeNrsl7FugzAQQKMOKGPGTigDH+CxY8aO/gQm1DFjNjpWYsjYbskndOMHQF2QMlZiyYTSCSQG2o2eJbuyEOCYs8PSk04oPuT3wBgui8V/IKJt2wPLOeEiDrPAi6K4sLyphAx3XffF87wt/DzdRKILh6EnyCUMraxLDMGluj0JFdyqxLVwKxK6cKMSU+FGJLBwHYk71SSO43zB4Qj5g1nONE0JHOiUVy27ghXm6pMkOcHQs5YARsIIfKqEUbiuhDF4H0glMQYXNR2BVkfiGjir8e2sdcvPkGRMQgEnfA65pr3ulUJiDF6hnoe6rl8lic1QS9YD3wh4HMcfqJ2QZdlO6v38rkQP3BcnR1H0zmuP2G3oD0lw8BicGOkL4E7Qbwg+/75Hcs8K7JwgCI5G4SLyPH8Qayt/3cTzwOCU0jcY2kGubfWGpGmav1ZcwMuyrCT4vdXuOAzDNUh8ivWW+oatdXj37YdtWtAS7I/JLHAplhj4rwADAAc8Lmsu6N7iAAAAAElFTkSuQmCC',
+        titan: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAGXRFWHRTb2Z0d2FyZQBBZG9iZSBJbWFnZVJlYWR5ccllPAAAAUhJREFUeNrslz0OgjAYhqmTo6MTEwcwYeUOduEAbo4egdHNI+DMpFNHHSCOcAUHorfArwlNKukP9gcXvuSLUJs+T4q+QBDMZVFd1+W0/wlnlf8F3rbti/akEjw8DMNjFEUHOK0nkRjCYWgPvYShlXcJEbwoijWF99/7k1DA6779SWjgrPxI6OBlWda0vUno4DCWQWMuE4QSdI6xAEDvKrggmHiJrBfIZIzFGJE4jt9pmhI43FRV1SRJcoXjBtbesi1GCO3g40znQN+YhO1voCOEPFjaSbb96zoPduKk2wGtACsRXBbFAzl7ARlcFcW8hJWACq6LYjbfRiBXwcdEMbeGcWEHUYznKJ6j2EoAohir4DIJJwKyKB7xtOwvin98ZHcbxSbvDc6i2PRvrBJAugXgPv+k937oi2mW9GsYxzEO7MvFGn7qI8AAjvv49jSDa0QAAAAASUVORK5CYII='
     };
     RegionMap.systemSpacing = 70;                                   // px between neighbouring systems
     RegionMap.dotRadius = 14;                                       // base dot radius (drawing units), scaled by getNodeScale()
@@ -2889,6 +3026,13 @@ define([
     RegionMap.dotSpacingRatio = 0.2;                                // dot radius / px between neighbouring systems
     RegionMap.dotRadiusMin = 4;                                     // px, zoomed out
     RegionMap.dotRadiusMax = 22;                                    // px, zoomed in
+    RegionMap.toolOnClass = 'pf-region-map-tabtool-on';            // tab tool (legend, standard view, nearby) is on
+    RegionMap.localOverlay = {                                      // "Nearby" overlay of the map (see app/map/local.js)
+        overlayClass: 'pf-map-overlay-local',
+        toggleClass: 'pf-map-overlay-local-main',
+        openClass: 'pf-map-overlay-local-open',
+        usersClass: 'pf-map-overlay-local-users'
+    };
     RegionMap.updateInterval = 3000;                                // ms between redraws of dynamic data
     RegionMap.standardViewClass = 'pf-map-area-region-standard';    // map area class: standard map shown
     RegionMap._regionCache = new Map();
