@@ -27,7 +27,7 @@ define([
      * -> view of a "region map" (map with a regionId): the k-space region in CCP's in-game 2D layout (stargates),
      *    with the systems, wormhole connections and characters of that map on top of it
      * -> drawn over the (hidden) standard map in the map tab. The standard map keeps working underneath
-     *    (map updates, location tracking, system modules) and can be shown with a toolbar button
+     *    (map updates, location tracking, system modules) and can be shown with a tool next to the map tabs
      * @type {RegionMap}
      */
     let RegionMap = class RegionMap {
@@ -58,7 +58,7 @@ define([
                 return listEl;
             };
             let infoListEl = Object.assign(document.createElement('li'), {className: 'pf-region-map-tabtool pf-region-map-tabinfo'});
-            this._infoEl = Object.assign(document.createElement('span'), {className: 'pf-region-map-info'});
+            this._infoEl = document.createElement('span');
             infoListEl.append(this._infoEl);
             this._shareEl = newTool('fa-share-alt', 'Share the interesting wormholes of the region (drifter space, small ship holes) as text for Discord (markdown)');
             this._fitEl = newTool('fa-expand-arrows-alt', 'Fit the whole region');
@@ -119,8 +119,11 @@ define([
 
             // location and map users change between map updates -> redraw dynamic data regularly (only if visible)
             this._interval = setInterval(() => {
-                this.attachTabTools();
+                if(!this._tabToolEls[0].isConnected){
+                    this.attachTabTools();
+                }
                 if(this.isVisible()){
+                    this.updateTabTools();
                     this.drawOverlays();
                 }
             }, RegionMap.updateInterval);
@@ -387,13 +390,20 @@ define([
                 this._tabBarEl = tabBarEl;
                 $(tabBarEl).on(`shown.bs.tab.pfRegionMap${this._mapId}`, () => this.updateTabTools());
             }
-            let maximized = !!MapUtil.config.mapAreaMaximizedClass && this._areaEl.classList.contains(MapUtil.config.mapAreaMaximizedClass);
+            let maximized = this.isMaximized();
             let parentEl = maximized ? this._floatingToolsEl : this._tabBarEl;
             if(parentEl && this._tabToolEls[0].parentNode !== parentEl){
                 let beforeEl = maximized ? null : parentEl.querySelector(':scope > .noSort');
                 this._tabToolEls.forEach(el => parentEl.insertBefore(el, beforeEl));
             }
             this.updateTabTools();
+        }
+
+        /**
+         * @returns {boolean}   map area expanded to the browser window (see MapUtil.toggleMapMaximized())
+         */
+        isMaximized(){
+            return !!MapUtil.config.mapAreaMaximizedClass && this._areaEl.classList.contains(MapUtil.config.mapAreaMaximizedClass);
         }
 
         /**
@@ -404,18 +414,19 @@ define([
             let shown = !!paneEl && paneEl.classList.contains('active');
             this._tabToolEls.forEach(el => el.classList.toggle('hidden', !shown));
 
-            let maximized = !!MapUtil.config.mapAreaMaximizedClass && this._areaEl.classList.contains(MapUtil.config.mapAreaMaximizedClass);
+            let maximized = this.isMaximized();
             if(this._maximizeEl){
                 let iconEl = this._maximizeEl.querySelector('i');
                 iconEl.classList.toggle('fa-expand', !maximized);
                 iconEl.classList.toggle('fa-compress', maximized);
             }
 
-            let overlayEl = this._areaEl.querySelector('.pf-map-overlay-local');
-            let usersEl = overlayEl ? overlayEl.querySelector('.pf-map-overlay-local-users') : null;
+            let local = RegionMap.localOverlay;
+            let overlayEl = this._areaEl.querySelector('.' + local.overlayClass);
+            let usersEl = overlayEl ? overlayEl.querySelector('.' + local.usersClass) : null;
             this._nearbyEl.classList.toggle('hidden', !shown || !overlayEl);
             this._nearbyCountEl.textContent = usersEl ? usersEl.textContent : '';
-            this._nearbyEl.firstChild.classList.toggle(RegionMap.toolOnClass, !!overlayEl && overlayEl.classList.contains('pf-map-overlay-local-open'));
+            this._nearbyEl.classList.toggle(RegionMap.toolOnClass, !!overlayEl && overlayEl.classList.contains(local.openClass));
         }
 
         // layout -----------------------------------------------------------------------------------------------------
@@ -1999,7 +2010,7 @@ define([
             this.placeWormholeCards();
             this.placeLabels();
 
-            this._infoEl.textContent = `${RegionMap.plural(whCount, 'wormhole connection')} in this region`;
+            this._infoEl.textContent = `${this._regionData.name} · ${RegionMap.plural(whCount, 'wormhole connection')} in this region`;
             this.drawSelected(mapData);
         }
 
@@ -2263,7 +2274,7 @@ define([
         }
 
         /**
-         * set observer (toolbar, pan/zoom, click, resize)
+         * set observer (tab tools, pan/zoom, click, resize)
          */
         setObserver(){
             let onTool = (el, callback) => el.addEventListener('click', e => {
@@ -2274,13 +2285,13 @@ define([
             onTool(this._shareEl, () => this.shareRegionReport());
             onTool(this._legendButtonEl, () => {
                 let show = this._legendEl.classList.toggle('in');
-                this._legendButtonEl.firstChild.classList.toggle(RegionMap.toolOnClass, show);
+                this._legendButtonEl.classList.toggle(RegionMap.toolOnClass, show);
             });
             if(this._maximizeEl){
                 onTool(this._maximizeEl, () => MapUtil.toggleMapMaximized($(this._areaEl)));
             }
             onTool(this._nearbyEl, () => {
-                $(this._areaEl).find('.pf-map-overlay-local-main').trigger('click');
+                $(this._areaEl).find('.' + RegionMap.localOverlay.toggleClass).trigger('click');
                 this.updateTabTools();
             });
             // maximize/restore (also Esc, Alt+M): tools between tab bar and map
@@ -2296,7 +2307,7 @@ define([
             // switch between region view and the standard map
             onTool(this._toggleEl, () => {
                 let standard = this._areaEl.classList.toggle(RegionMap.standardViewClass);
-                this._toggleEl.firstChild.classList.toggle(RegionMap.toolOnClass, standard);
+                this._toggleEl.classList.toggle(RegionMap.toolOnClass, standard);
                 if(!standard){
                     this.drawOverlays();
                 }
@@ -3014,6 +3025,12 @@ define([
     RegionMap.dotRadiusMin = 4;                                     // px, zoomed out
     RegionMap.dotRadiusMax = 22;                                    // px, zoomed in
     RegionMap.toolOnClass = 'pf-region-map-tabtool-on';            // tab tool (legend, standard view, nearby) is on
+    RegionMap.localOverlay = {                                      // "Nearby" overlay of the map (see app/map/local.js)
+        overlayClass: 'pf-map-overlay-local',
+        toggleClass: 'pf-map-overlay-local-main',
+        openClass: 'pf-map-overlay-local-open',
+        usersClass: 'pf-map-overlay-local-users'
+    };
     RegionMap.updateInterval = 3000;                                // ms between redraws of dynamic data
     RegionMap.standardViewClass = 'pf-map-area-region-standard';    // map area class: standard map shown
     RegionMap._regionCache = new Map();
