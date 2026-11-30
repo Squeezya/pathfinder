@@ -93,7 +93,8 @@ define([
             this.setReadOnlyGuard();
 
             this._titleEl.textContent = 'loading region…';
-            this._loadPromise = RegionMap.getRegionData(this._regionId).then(regionData => {
+            this._extraKey = this.getExtraIds().join(',');
+            this._loadPromise = RegionMap.getRegionData(this._regionId, 0, this.getExtraIds()).then(regionData => {
                 if(this._destroyed){
                     return;
                 }
@@ -258,6 +259,49 @@ define([
         }
 
         /**
+         * k-space systems of the map in other regions (e.g. allied space)
+         * -> requested with the region: the server keeps those that stargates connect to the region
+         * @returns {number[]}  sorted
+         */
+        getExtraIds(){
+            let ids = [];
+            for(let systemData of (Util.getObjVal(Util.getCurrentMapData(this._mapId) || {}, 'data.systems') || [])){
+                let systemId = systemData.systemId;
+                if(
+                    systemId >= 30000000 && systemId < 31000000 &&
+                    parseInt(Util.getObjVal(systemData, 'region.id')) !== parseInt(this._regionId)
+                ){
+                    ids.push(systemId);
+                }
+            }
+            return [...new Set(ids)].sort((a, b) => a - b);
+        }
+
+        /**
+         * map systems in other regions changed -> reload the region with them, redraw if the drawn systems change
+         */
+        updateExtraSystems(){
+            let extraIds = this.getExtraIds();
+            let key = extraIds.join(',');
+            if(key === this._extraKey){
+                return;
+            }
+            this._extraKey = key;
+            RegionMap.getRegionData(this._regionId, 0, extraIds).then(regionData => {
+                if(this._destroyed || key !== this._extraKey || !regionData || !regionData.id){
+                    return;
+                }
+                let drawnKey = data => data.systems.filter(system => system.extra).map(system => system.id).sort().join(',');
+                let changed = !this._regionData || drawnKey(regionData) !== drawnKey(this._regionData);
+                this._regionData = regionData;
+                if(changed){
+                    this._stargateNeighbours = null;
+                    this.drawRegion();
+                }
+            });
+        }
+
+        /**
          * @returns {boolean}
          */
         isVisible(){
@@ -276,6 +320,7 @@ define([
         update(map){
             this._map = map || this._map;
             if(this._layout){
+                this.updateExtraSystems();
                 this.drawOverlays();
             }
         }
@@ -312,7 +357,7 @@ define([
          */
         static getLayout(regionData){
             let nodes = new Map();
-            let inner = regionData.systems.filter(s => !s.border);
+            let inner = regionData.systems.filter(s => !s.border && !s.extra);
             let use2d = inner.every(s => typeof s.x2d === 'number' && typeof s.y2d === 'number');
             let posX = s => use2d ? s.x2d : s.x;
             let posY = s => use2d ? -s.y2d : -s.z;
@@ -340,6 +385,37 @@ define([
                 addNode(system, (posX(system) - minX) * scale, (posY(system) - minY) * scale);
             }
 
+            // extra systems (other regions, e.g. allied space): the 2D layout is one map of all regions -> their real
+            // spot next to the region, each region moved closer as one block (in-game gaps between regions are wide)
+            // -> before the border systems, so those make room for them
+            let extraRest = [];
+            let extraGroups = new Map();    // regionId => systems
+            for(let system of regionData.systems.filter(s => s.extra)){
+                if(use2d && typeof system.x2d === 'number' && typeof system.y2d === 'number'){
+                    extraGroups.set(system.region.id, [...(extraGroups.get(system.region.id) || []), system]);
+                }else{
+                    extraRest.push(system);
+                }
+            }
+            let innerNodes = [...nodes.values()];
+            let mean = values => values.reduce((sum, value) => sum + value, 0) / values.length;
+            let centerX = mean(innerNodes.map(node => node.x0));
+            let centerY = mean(innerNodes.map(node => node.y0));
+            for(let group of extraGroups.values()){
+                let points = group.map(system => [(posX(system) - minX) * scale, (posY(system) - minY) * scale]);
+                let dirX = centerX - mean(points.map(point => point[0]));
+                let dirY = centerY - mean(points.map(point => point[1]));
+                let dirLength = Math.hypot(dirX, dirY) || 1;
+                let isClear = (tx, ty) => points.every(([x, y]) => [...nodes.values()].every(node =>
+                    Math.hypot(x + tx - node.x0, y + ty - node.y0) >= RegionMap.systemSpacing * 1.2));
+                let shift = 0;
+                while(shift < dirLength && isClear((shift + 10) * dirX / dirLength, (shift + 10) * dirY / dirLength)){
+                    shift += 10;
+                }
+                group.forEach((system, i) => addNode(system,
+                    points[i][0] + shift * dirX / dirLength, points[i][1] + shift * dirY / dirLength));
+            }
+
             // border systems (other regions): short step from their gate system, in their real direction
             // -> if that spot is crowded (near other systems or on top of stargate lines), try nearby angles
             //    and longer steps, pick the closest free spot (like RIFT)
@@ -354,15 +430,11 @@ define([
                 return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
             };
 
-            for(let system of regionData.systems.filter(s => s.border)){
+            let getGate = system => {
                 let link = regionData.links.find(([a, b]) => (a === system.id && nodes.has(b)) || (b === system.id && nodes.has(a)));
-                let gate = link ? nodes.get(link[0] === system.id ? link[1] : link[0]) : null;
-                if(!gate){
-                    continue;
-                }
-                let hasPos = typeof system.x2d === 'number' || !use2d;
-                let dx = hasPos ? posX(system) - posX(gate.system) : 0;
-                let dy = hasPos ? posY(system) - posY(gate.system) : -1;
+                return link ? nodes.get(link[0] === system.id ? link[1] : link[0]) : null;
+            };
+            let place = (system, gate, dx, dy) => {
                 let baseAngle = Math.atan2(dy, dx);
 
                 let best = null;
@@ -407,6 +479,25 @@ define([
                 }
                 addNode(system, best.x, best.y);
                 segments.push([gate, nodes.get(system.id)]);
+            };
+
+            for(let system of regionData.systems.filter(s => s.border)){
+                let gate = getGate(system);
+                if(gate){
+                    let hasPos = typeof system.x2d === 'number' || !use2d;
+                    place(system, gate, hasPos ? posX(system) - posX(gate.system) : 0, hasPos ? posY(system) - posY(gate.system) : -1);
+                }
+            }
+
+            // extra systems without a 2D position: one by one from a placed neighbour, in their real direction
+            while(extraRest.length){
+                let index = extraRest.findIndex(system => getGate(system));
+                if(index < 0){
+                    break;
+                }
+                let system = extraRest.splice(index, 1)[0];
+                let gate = getGate(system);
+                place(system, gate, system.x - gate.system.x, gate.system.z - system.z);
             }
 
             // overlap removal (+ weak pull back to the original position)
@@ -518,7 +609,7 @@ define([
                 let labelEl = svgEl('text', {class: 'pf-region-map-label', y: RegionMap.dotRadius + 14, 'text-anchor': 'middle'});
                 labelEl.textContent = system.name;
                 labelBlockEl.append(labelEl);
-                if(node.border){
+                if(node.border || system.extra){
                     let regionEl = svgEl('text', {class: 'pf-region-map-label pf-region-map-label-region', y: RegionMap.dotRadius + 25, 'text-anchor': 'middle'});
                     regionEl.textContent = system.region.name;
                     labelBlockEl.append(regionEl);
@@ -2559,23 +2650,25 @@ define([
          * @param systemId
          * @returns {Promise<Object|null>}
          */
-        static getRegionData(regionId = 0, systemId = 0){
+        static getRegionData(regionId = 0, systemId = 0, extraIds = []){
             let cache = RegionMap._regionCache;
-            if(regionId && cache.has(regionId)){
-                return Promise.resolve(cache.get(regionId));
+            let cacheKey = id => extraIds.length ? `${id}:${extraIds.join(',')}` : id;
+            if(regionId && cache.has(cacheKey(regionId))){
+                return Promise.resolve(cache.get(cacheKey(regionId)));
             }
             if(!regionId && systemId){
                 for(let regionData of cache.values()){
-                    if(regionData.systems.some(system => system.id === systemId && !system.border)){
+                    if(regionData.systems.some(system => system.id === systemId && !system.border && !system.extra)){
                         return Promise.resolve(regionData);
                     }
                 }
             }
-            return Util.request('GET', 'Region', regionId, regionId ? {} : {systemId: systemId})
+            let query = regionId ? (extraIds.length ? {extraIds: extraIds.join(',')} : {}) : {systemId: systemId};
+            return Util.request('GET', 'Region', regionId, query)
                 .then(payload => {
                     let regionData = payload.data;
                     if(regionData && regionData.id){
-                        cache.set(regionData.id, regionData);
+                        cache.set(cacheKey(regionData.id), regionData);
                         return regionData;
                     }
                     return null;

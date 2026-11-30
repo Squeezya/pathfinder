@@ -11,6 +11,11 @@ class Region extends AbstractRestController {
     const CACHE_TTL = 60 * 60 * 12;
 
     /**
+     * max extra systems (other regions) per region request
+     */
+    const MAX_EXTRA_SYSTEMS = 300;
+
+    /**
      * get region data for the "region map" module
      * -> GET /api/rest/Region            list of all k-space regions
      * -> GET /api/rest/Region/{id}       systems + stargate links of a region
@@ -43,7 +48,12 @@ class Region extends AbstractRestController {
             }
 
             if($regionId){
-                $data = $this->getRegionData($universeDB, $regionId);
+                // map systems in other regions (e.g. allied space): drawn if stargates connect them to the region
+                $extraIds = array_slice(array_values(array_unique(array_filter(
+                    array_map(intval(...), explode(',', (string)($requestData['extraIds'] ?? ''))),
+                    fn(int $id) : bool => $id >= 30000000 && $id < 31000000
+                ))), 0, self::MAX_EXTRA_SYSTEMS);
+                $data = $this->getRegionData($universeDB, $regionId, $extraIds);
             }elseif(!$systemId){
                 $data->regions = array_map(fn(array $row) : array => [
                     'id' => (int)$row['id'],
@@ -64,9 +74,10 @@ class Region extends AbstractRestController {
     /**
      * @param \DB\SQL $universeDB
      * @param int $regionId
+     * @param int[] $extraIds   systems of other regions to add (with their stargate links), if connected to the region
      * @return \stdClass
      */
-    protected function getRegionData(\DB\SQL $universeDB, int $regionId) : \stdClass {
+    protected function getRegionData(\DB\SQL $universeDB, int $regionId, array $extraIds = []) : \stdClass {
         $data = (object)[];
 
         $regionRows = $universeDB->exec(
@@ -130,6 +141,41 @@ class Region extends AbstractRestController {
                 $system['border'] = true;
                 $systems[$system['id']] = $system;
             }
+        }
+
+        // extra systems (other regions): only those connected by stargates to the region (also through each other)
+        $extraIds = array_values(array_filter($extraIds, fn(int $id) : bool => empty($systems[$id]) || !empty($systems[$id]['border'])));
+        if(!empty($extraIds)){
+            $placeholders = [];
+            $args = [];
+            foreach($extraIds as $i => $extraId){
+                $placeholders[] = ':id' . $i;
+                $args[':id' . $i] = $extraId;
+            }
+            $extraRows = [];
+            foreach($universeDB->exec(
+                "SELECT $columns FROM `system_neighbour` `sn` $joins WHERE `sn`.`systemId` IN (" . implode(',', $placeholders) . ")",
+                $args,
+                self::CACHE_TTL
+            ) as $row){
+                $extraRows[(int)$row['systemId']] = [$row, array_filter(array_map(intval(...), explode(':', (string)$row['jumpNodes'])))];
+            }
+            do{
+                $added = false;
+                foreach($extraRows as $extraId => [$row, $targetIds]){
+                    if(array_filter($targetIds, fn(int $targetId) : bool => isset($systems[$targetId]) && empty($systems[$targetId]['border']))){
+                        $system = $this->formatSystemRow($row);
+                        $system['extra'] = true;
+                        $systems[$extraId] = $system;
+                        foreach($targetIds as $targetId){
+                            $key = min($extraId, $targetId) . '_' . max($extraId, $targetId);
+                            $links[$key] = [min($extraId, $targetId), max($extraId, $targetId)];
+                        }
+                        unset($extraRows[$extraId]);
+                        $added = true;
+                    }
+                }
+            }while($added);
         }
 
         // schematic 2D positions (layout of the in-game 2D map, from CCP's SDE)
