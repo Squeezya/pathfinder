@@ -288,7 +288,11 @@ define([
             let outside = new Set(this._regionData.systems.filter(system => system.border || system.extra).map(system => system.id));
             let requestIds = extraIds.some(id => outside.has(id)) ? extraIds : [];
             RegionMap.getRegionData(this._regionId, 0, requestIds).then(regionData => {
-                if(this._destroyed || key !== this._extraKey || !regionData || !regionData.id){
+                if(this._destroyed || key !== this._extraKey){
+                    return;
+                }
+                if(!regionData || !regionData.id){
+                    this._extraKey = null;  // request failed -> try again with the next draw
                     return;
                 }
                 let drawnKey = RegionMap.getExtraKey(regionData);
@@ -580,6 +584,7 @@ define([
          */
         drawRegion(){
             let regionData = this._regionData;
+            let oldLayout = this._layout;
             this._layout = RegionMap.getLayout(regionData);
             this._drawnExtraKey = RegionMap.getExtraKey(regionData);
             let nodes = this._layout.nodes;
@@ -652,7 +657,16 @@ define([
                 this._nodeLayerEl.append(groupEl);
             }
 
-            this.fitView();
+            // redraw (extra systems changed): keep the view on the same systems (the layout origin can move)
+            let refId = (oldLayout && this._viewBox) ? [...oldLayout.nodes.keys()].find(id => nodes.has(id)) : 0;
+            if(refId){
+                let shiftX = nodes.get(refId).x - oldLayout.nodes.get(refId).x;
+                let shiftY = nodes.get(refId).y - oldLayout.nodes.get(refId).y;
+                let view = this._viewBox;
+                this.setViewBox(view.x + shiftX, view.y + shiftY, view.w, view.h);
+            }else{
+                this.fitView();
+            }
             this.drawOverlays();
         }
 
