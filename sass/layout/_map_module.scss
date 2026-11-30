@@ -395,6 +395,10 @@ $mapModuleGridRowMinHeight: 38px;
         border-bottom-right-radius: 5px;
 
         @media (pointer: coarse) {
+          display: block;
+        }
+      }
+
       // map width handle (js: map.js setMapWidthHandle()): inner edge of the map, from 3 module columns up
       .pf-map-area-width-handle {
         display: none;
