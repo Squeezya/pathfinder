@@ -111,32 +111,26 @@ class Region extends AbstractRestController {
             $systems[(int)$row['systemId']] = $this->formatSystemRow($row);
         }
 
+        // each stargate link once
+        $addLinks = function(int $sourceId, array $targetIds) use (&$links) : void {
+            foreach($targetIds as $targetId){
+                $links[min($sourceId, $targetId) . '_' . max($sourceId, $targetId)] = [min($sourceId, $targetId), max($sourceId, $targetId)];
+            }
+        };
+
         foreach($rows as $row){
-            $sourceId = (int)$row['systemId'];
-            foreach(array_filter(array_map(intval(...), explode(':', (string)$row['jumpNodes']))) as $targetId){
+            $targetIds = self::getJumpNodeIds($row);
+            foreach($targetIds as $targetId){
                 if(!isset($systems[$targetId])){
                     $borderIds[$targetId] = $targetId;
                 }
-                // each stargate link once
-                $key = min($sourceId, $targetId) . '_' . max($sourceId, $targetId);
-                $links[$key] = [min($sourceId, $targetId), max($sourceId, $targetId)];
             }
+            $addLinks((int)$row['systemId'], $targetIds);
         }
 
         // systems in other regions that are one jump away (region "border")
         if(!empty($borderIds)){
-            $placeholders = [];
-            $args = [];
-            foreach(array_values($borderIds) as $i => $borderId){
-                $placeholders[] = ':id' . $i;
-                $args[':id' . $i] = $borderId;
-            }
-            $borderRows = $universeDB->exec(
-                "SELECT $columns FROM `system_neighbour` `sn` $joins WHERE `sn`.`systemId` IN (" . implode(',', $placeholders) . ")",
-                $args,
-                self::CACHE_TTL
-            );
-            foreach($borderRows as $row){
+            foreach($this->getSystemRows($universeDB, $columns, $joins, array_values($borderIds), self::CACHE_TTL) as $row){
                 $system = $this->formatSystemRow($row);
                 $system['border'] = true;
                 $systems[$system['id']] = $system;
@@ -144,21 +138,13 @@ class Region extends AbstractRestController {
         }
 
         // extra systems (other regions): only those connected by stargates to the region (also through each other)
+        // -> a chain starts at a border system (next to the region), nothing to add without one
         $extraIds = array_values(array_filter($extraIds, fn(int $id) : bool => empty($systems[$id]) || !empty($systems[$id]['border'])));
-        if(!empty($extraIds)){
-            $placeholders = [];
-            $args = [];
-            foreach($extraIds as $i => $extraId){
-                $placeholders[] = ':id' . $i;
-                $args[':id' . $i] = $extraId;
-            }
+        if(array_filter($extraIds, fn(int $id) : bool => !empty($systems[$id]['border']))){
             // not cached: the id list comes from the request (any combination would get its own cache entry)
             $extraRows = [];
-            foreach($universeDB->exec(
-                "SELECT $columns FROM `system_neighbour` `sn` $joins WHERE `sn`.`systemId` IN (" . implode(',', $placeholders) . ")",
-                $args
-            ) as $row){
-                $extraRows[(int)$row['systemId']] = [$row, array_filter(array_map(intval(...), explode(':', (string)$row['jumpNodes'])))];
+            foreach($this->getSystemRows($universeDB, $columns, $joins, $extraIds) as $row){
+                $extraRows[(int)$row['systemId']] = [$row, self::getJumpNodeIds($row)];
             }
             do{
                 $added = false;
@@ -167,10 +153,7 @@ class Region extends AbstractRestController {
                         $system = $this->formatSystemRow($row);
                         $system['extra'] = true;
                         $systems[$extraId] = $system;
-                        foreach($targetIds as $targetId){
-                            $key = min($extraId, $targetId) . '_' . max($extraId, $targetId);
-                            $links[$key] = [min($extraId, $targetId), max($extraId, $targetId)];
-                        }
+                        $addLinks($extraId, $targetIds);
                         unset($extraRows[$extraId]);
                         $added = true;
                     }
@@ -346,6 +329,38 @@ class Region extends AbstractRestController {
             fclose($handle);
         }
         return $positions;
+    }
+
+    /**
+     * system_neighbour rows (with system, constellation, region columns) for systemIds
+     * @param \DB\SQL $universeDB
+     * @param string $columns
+     * @param string $joins
+     * @param int[] $systemIds
+     * @param int $ttl  query cache, 0: not cached
+     * @return array
+     */
+    protected function getSystemRows(\DB\SQL $universeDB, string $columns, string $joins, array $systemIds, int $ttl = 0) : array {
+        $placeholders = [];
+        $args = [];
+        foreach(array_values($systemIds) as $i => $systemId){
+            $placeholders[] = ':id' . $i;
+            $args[':id' . $i] = $systemId;
+        }
+        return $universeDB->exec(
+            "SELECT $columns FROM `system_neighbour` `sn` $joins WHERE `sn`.`systemId` IN (" . implode(',', $placeholders) . ")",
+            $args,
+            $ttl
+        );
+    }
+
+    /**
+     * stargate neighbours of a system_neighbour row
+     * @param array $row
+     * @return int[]
+     */
+    protected static function getJumpNodeIds(array $row) : array {
+        return array_values(array_filter(array_map(intval(...), explode(':', (string)$row['jumpNodes']))));
     }
 
     /**
