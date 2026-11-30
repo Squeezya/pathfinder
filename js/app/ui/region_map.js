@@ -392,7 +392,7 @@ define([
         }
 
         /**
-         * tools next to the map tabs (info, share, fit, standard view, legend, maximize, nearby)
+         * tools next to the map tabs (info, share, fit, standard view, legend, maximize, share, pilots)
          * -> into the tab bar (before the "add" tab), or floating on the map while it is maximized (the tab bar is covered)
          * -> shown while the tab of this map is shown
          */
@@ -427,12 +427,15 @@ define([
         }
 
         /**
-         * tab tools: shown with this map's tab, state of maximize and nearby
+         * tab tools: shown with this map's tab, state of maximize and the map pilots
          */
         updateTabTools(){
             let paneEl = this._areaEl.closest('.' + Util.config.mapTabContentClass);
             let shown = !!paneEl && paneEl.classList.contains('active');
             this._tabToolEls.forEach(el => el.classList.toggle('hidden', !shown));
+            if(!shown){
+                return;
+            }
 
             let maximized = this.isMaximized();
             if(this._maximizeEl){
@@ -455,26 +458,11 @@ define([
 
         /**
          * pilots of this map (map user data): all systems, also outside the region
-         * @returns {Array}  [{name, ship, hull, docked, stationKind, station, systemId, systemName}] by system, name
+         * @returns {Array}  see RegionMap.newPilot(), by system and name
          */
         getMapPilots(){
-            let pilots = [];
-            for(let systemUserData of (Util.getObjVal(Util.getCurrentMapUserData(this._mapId) || {}, 'data.systems') || [])){
-                for(let user of (systemUserData.user || [])){
-                    let structureName = Util.getObjVal(user, 'log.structure.name');
-                    pilots.push({
-                        name: user.name || '',
-                        ship: Util.getObjVal(user, 'log.ship.typeName') || '',
-                        hull: RegionMap.getHullClass(Util.getObjVal(user, 'log.ship.typeId')),
-                        docked: !!(Util.getObjVal(user, 'log.station.id') || Util.getObjVal(user, 'log.structure.id')),
-                        stationKind: RegionMap.getStationKind(Util.getObjVal(user, 'log.structure.type.id')),
-                        station: structureName || Util.getObjVal(user, 'log.station.name') || '',
-                        systemId: systemUserData.id,
-                        systemName: Util.getObjVal(user, 'log.system.name') || ''
-                    });
-                }
-            }
-            return pilots.sort((a, b) => a.systemName.localeCompare(b.systemName) || a.name.localeCompare(b.name));
+            return [].concat(...this.getMapData().pilots.values())
+                .sort((a, b) => a.systemName.localeCompare(b.systemName) || a.name.localeCompare(b.name));
         }
 
         /**
@@ -495,10 +483,7 @@ define([
                 rowEl.append(
                     Object.assign(document.createElement('span'), {className: 'pf-region-map-pilots-name', textContent: pilot.name}),
                     Object.assign(document.createElement('span'), {className: 'pf-region-map-pilots-system', textContent: pilot.systemName}),
-                    Object.assign(document.createElement('span'), {
-                        className: 'pf-region-map-pilots-ship',
-                        textContent: pilot.docked ? `docked${pilot.station ? ' · ' + pilot.station : ''}` : pilot.ship
-                    })
+                    Object.assign(document.createElement('span'), {className: 'pf-region-map-pilots-ship', textContent: RegionMap.getPilotShipText(pilot)})
                 );
                 return rowEl;
             });
@@ -2849,7 +2834,7 @@ define([
          * @returns {HTMLDivElement}
          */
         static newLegendElement(){
-            let legendEl = Object.assign(document.createElement('div'), {className: 'pf-region-map-legend'});
+            let legendEl = Object.assign(document.createElement('div'), {className: 'pf-region-map-legend pf-region-map-dropdown'});
             let svgIcon = content => `<svg width="34" height="18" viewBox="-17 -9 34 18">${content}</svg>`;
             let dot = (cls, extra = '') => `<g class="pf-region-map-node ${cls}">` +
                 `<circle class="pf-region-map-ring" r="8"/><circle class="pf-region-map-locator" r="6"/><circle class="pf-region-map-dot" r="5"/>${extra}</g>`;
@@ -3092,7 +3077,7 @@ define([
     RegionMap.dotSpacingRatio = 0.2;                                // dot radius / px between neighbouring systems
     RegionMap.dotRadiusMin = 4;                                     // px, zoomed out
     RegionMap.dotRadiusMax = 22;                                    // px, zoomed in
-    RegionMap.toolOnClass = 'pf-region-map-tabtool-on';            // tab tool (legend, standard view, nearby) is on
+    RegionMap.toolOnClass = 'pf-region-map-tabtool-on';            // tab tool (legend, standard view, pilots) is on
     RegionMap.updateInterval = 3000;                                // ms between redraws of dynamic data
     RegionMap.standardViewClass = 'pf-map-area-region-standard';    // map area class: standard map shown
     RegionMap._regionCache = new Map();

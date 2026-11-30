@@ -43,6 +43,7 @@
 
 // tools of a region map next to the map tabs (tab style), see RegionMap.attachTabTools()
 .pf-region-map-tabtool {
+  position: relative;   // dropdowns (legend, pilots)
   flex: 0 0 auto;
   z-index: 10;
 
@@ -52,7 +53,6 @@
       font-family: Arial, sans-serif;
       background-color: colors.$gray-darker;
     }
-
   }
 
   &.pf-region-map-tabtool-on > a {
@@ -65,10 +65,6 @@
   }
 
   // pilots of the map: green when you are alone, orange when others are on the map
-  &.pf-region-map-tabtool-pilots > a {
-    color: colors.$teal-lightest;
-  }
-
   &.pf-region-map-pilots-alone > a {
     color: colors.$green;
   }
@@ -203,7 +199,6 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
 }
 
 // legend and pilots list: drop down from their tools next to the map tabs (outside the map, sized to the window)
-.pf-region-map-legend,
 .pf-region-map-dropdown {
   display: none;
   position: absolute;
@@ -307,13 +302,8 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
 }
 
 // the tab bar is below the map tab content (z-index): above it while a dropdown is open
-.pf-map-tab-bar:has(.pf-region-map-legend.in),
 .pf-map-tab-bar:has(.pf-region-map-dropdown.in) {
   z-index: 101;
-}
-
-.pf-region-map-tabtool {
-  position: relative;
 }
 
 // region view and its legend (same symbols)
