@@ -93,7 +93,9 @@ define([
             this.setReadOnlyGuard();
 
             this._titleEl.textContent = 'loading region…';
-            this._loadPromise = RegionMap.getRegionData(this._regionId).then(regionData => {
+            let extraIds = this.getExtraIds(this.getMapData());
+            this._extraKey = extraIds.join(',');
+            this._loadPromise = RegionMap.getRegionData(this._regionId, 0, extraIds).then(regionData => {
                 if(this._destroyed){
                     return;
                 }
@@ -258,6 +260,59 @@ define([
         }
 
         /**
+         * k-space systems of the map in other regions (e.g. allied space)
+         * -> requested with the region: the server keeps those that stargates connect to the region
+         * @param mapData   see getMapData()
+         * @returns {number[]}  sorted
+         */
+        getExtraIds(mapData){
+            return [...mapData.systems.entries()]
+                .filter(([systemId, systemData]) => systemId >= 30000000 && systemId < 31000000 &&
+                    parseInt(Util.getObjVal(systemData, 'region.id')) !== parseInt(this._regionId))
+                .map(([systemId]) => systemId)
+                .sort((a, b) => a - b);
+        }
+
+        /**
+         * map systems in other regions changed -> reload the region with them, redraw if the drawn systems change
+         * -> a chain of extra systems starts at a border system: without one, the region alone (cached) is enough
+         * @param mapData   see getMapData()
+         */
+        updateExtraSystems(mapData){
+            let extraIds = this.getExtraIds(mapData);
+            let key = extraIds.join(',');
+            if(key === this._extraKey){
+                return;
+            }
+            this._extraKey = key;
+            let outside = new Set(this._regionData.systems.filter(system => system.border || system.extra).map(system => system.id));
+            let requestIds = extraIds.some(id => outside.has(id)) ? extraIds : [];
+            RegionMap.getRegionData(this._regionId, 0, requestIds).then(regionData => {
+                if(this._destroyed || key !== this._extraKey){
+                    return;
+                }
+                if(!regionData || !regionData.id){
+                    this._extraKey = null;  // request failed -> try again with the next draw
+                    return;
+                }
+                let drawnKey = RegionMap.getExtraKey(regionData);
+                this._regionData = regionData;
+                if(drawnKey !== this._drawnExtraKey){
+                    this._stargateNeighbours = null;
+                    this.drawRegion();
+                }
+            });
+        }
+
+        /**
+         * @param regionData
+         * @returns {string}    drawn extra systems (other regions)
+         */
+        static getExtraKey(regionData){
+            return regionData.systems.filter(system => system.extra).map(system => system.id).join(',');
+        }
+
+        /**
          * @returns {boolean}
          */
         isVisible(){
@@ -312,7 +367,7 @@ define([
          */
         static getLayout(regionData){
             let nodes = new Map();
-            let inner = regionData.systems.filter(s => !s.border);
+            let inner = regionData.systems.filter(s => !s.border && !s.extra);
             let use2d = inner.every(s => typeof s.x2d === 'number' && typeof s.y2d === 'number');
             let posX = s => use2d ? s.x2d : s.x;
             let posY = s => use2d ? -s.y2d : -s.z;
@@ -340,6 +395,41 @@ define([
                 addNode(system, (posX(system) - minX) * scale, (posY(system) - minY) * scale);
             }
 
+            // extra systems (other regions, e.g. allied space): the 2D layout is one map of all regions -> their real
+            // spot next to the region, each region moved closer as one block (in-game gaps between regions are wide)
+            // -> before the border systems, so those make room for them
+            let extraRest = [];
+            let extraGroups = new Map();    // regionId => systems
+            for(let system of regionData.systems.filter(s => s.extra)){
+                if(use2d && typeof system.x2d === 'number' && typeof system.y2d === 'number'){
+                    if(!extraGroups.has(system.region.id)){
+                        extraGroups.set(system.region.id, []);
+                    }
+                    extraGroups.get(system.region.id).push(system);
+                }else{
+                    extraRest.push(system);
+                }
+            }
+            let innerNodes = [...nodes.values()];
+            let mean = values => values.reduce((sum, value) => sum + value, 0) / values.length;
+            let centerX = mean(innerNodes.map(node => node.x0));
+            let centerY = mean(innerNodes.map(node => node.y0));
+            for(let group of extraGroups.values()){
+                let points = group.map(system => [(posX(system) - minX) * scale, (posY(system) - minY) * scale]);
+                let dirX = centerX - mean(points.map(point => point[0]));
+                let dirY = centerY - mean(points.map(point => point[1]));
+                let dirLength = Math.hypot(dirX, dirY) || 1;
+                let placed = [...nodes.values()];
+                let isClear = (tx, ty) => points.every(([x, y]) => placed.every(node =>
+                    Math.hypot(x + tx - node.x0, y + ty - node.y0) >= RegionMap.systemSpacing * 1.2));
+                let shift = 0;
+                while(shift < dirLength && isClear((shift + 10) * dirX / dirLength, (shift + 10) * dirY / dirLength)){
+                    shift += 10;
+                }
+                group.forEach((system, i) => addNode(system,
+                    points[i][0] + shift * dirX / dirLength, points[i][1] + shift * dirY / dirLength));
+            }
+
             // border systems (other regions): short step from their gate system, in their real direction
             // -> if that spot is crowded (near other systems or on top of stargate lines), try nearby angles
             //    and longer steps, pick the closest free spot (like RIFT)
@@ -354,15 +444,11 @@ define([
                 return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
             };
 
-            for(let system of regionData.systems.filter(s => s.border)){
+            let getGate = system => {
                 let link = regionData.links.find(([a, b]) => (a === system.id && nodes.has(b)) || (b === system.id && nodes.has(a)));
-                let gate = link ? nodes.get(link[0] === system.id ? link[1] : link[0]) : null;
-                if(!gate){
-                    continue;
-                }
-                let hasPos = typeof system.x2d === 'number' || !use2d;
-                let dx = hasPos ? posX(system) - posX(gate.system) : 0;
-                let dy = hasPos ? posY(system) - posY(gate.system) : -1;
+                return link ? nodes.get(link[0] === system.id ? link[1] : link[0]) : null;
+            };
+            let place = (system, gate, dx, dy) => {
                 let baseAngle = Math.atan2(dy, dx);
 
                 let best = null;
@@ -407,6 +493,27 @@ define([
                 }
                 addNode(system, best.x, best.y);
                 segments.push([gate, nodes.get(system.id)]);
+            };
+
+            for(let system of regionData.systems.filter(s => s.border)){
+                let gate = getGate(system);
+                if(gate){
+                    let hasPos = typeof system.x2d === 'number' || !use2d;
+                    place(system, gate, hasPos ? posX(system) - posX(gate.system) : 0, hasPos ? posY(system) - posY(gate.system) : -1);
+                }
+            }
+
+            // extra systems without a 2D position: one by one from a placed neighbour, in their real direction
+            for(let placedAny = true; placedAny;){
+                placedAny = false;
+                extraRest = extraRest.filter(system => {
+                    let gate = getGate(system);
+                    if(gate){
+                        place(system, gate, system.x - gate.system.x, gate.system.z - system.z);
+                        placedAny = true;
+                    }
+                    return !gate;
+                });
             }
 
             // overlap removal (+ weak pull back to the original position)
@@ -477,7 +584,9 @@ define([
          */
         drawRegion(){
             let regionData = this._regionData;
+            let oldLayout = this._layout;
             this._layout = RegionMap.getLayout(regionData);
+            this._drawnExtraKey = RegionMap.getExtraKey(regionData);
             let nodes = this._layout.nodes;
 
             this._linkLayerEl.replaceChildren();
@@ -518,7 +627,7 @@ define([
                 let labelEl = svgEl('text', {class: 'pf-region-map-label', y: RegionMap.dotRadius + 14, 'text-anchor': 'middle'});
                 labelEl.textContent = system.name;
                 labelBlockEl.append(labelEl);
-                if(node.border){
+                if(node.border || system.extra){
                     let regionEl = svgEl('text', {class: 'pf-region-map-label pf-region-map-label-region', y: RegionMap.dotRadius + 25, 'text-anchor': 'middle'});
                     regionEl.textContent = system.region.name;
                     labelBlockEl.append(regionEl);
@@ -548,19 +657,141 @@ define([
                 this._nodeLayerEl.append(groupEl);
             }
 
-            this.fitView();
+            // redraw (extra systems changed): keep the view on the same systems (the layout origin can move)
+            let refId = (oldLayout && this._viewBox) ? [...oldLayout.nodes.keys()].find(id => nodes.has(id)) : 0;
+            if(refId){
+                let shiftX = nodes.get(refId).x - oldLayout.nodes.get(refId).x;
+                let shiftY = nodes.get(refId).y - oldLayout.nodes.get(refId).y;
+                let view = this._viewBox;
+                this.setViewBox(view.x + shiftX, view.y + shiftY, view.w, view.h);
+            }else{
+                this.fitView();
+            }
             this.drawOverlays();
+        }
+
+        /**
+         * pilot marks of a system node
+         * -> in space: count badge (top right) and one ship symbol per pilot (hull class) orbiting the dot
+         * -> docked: station badge with the count (bottom right)
+         * -> rebuilt only on change (a rebuild restarts the orbit animation)
+         * @param el        node element
+         * @param hulls     hull classes of the pilots in space, see getHullClass()
+         * @param docked    docked pilots
+         */
+        drawPilotMarks(el, hulls, docked){
+            let key = `${hulls.join(',')}|${docked}`;
+            let marksEl = el.querySelector('.pf-region-map-pilots');
+            if(marksEl && marksEl.dataset.key === key){
+                return;
+            }
+            if(marksEl){
+                marksEl.remove();
+            }
+            if(!hulls.length && !docked){
+                return;
+            }
+            let r = RegionMap.dotRadius;
+            marksEl = svgEl('g', {class: 'pf-region-map-pilots', 'data-key': key});
+            if(hulls.length){
+                let orbitEl = svgEl('g', {class: 'pf-region-map-orbit'});
+                let shown = hulls.slice(0, RegionMap.maxOrbitShips);
+                shown.forEach((hull, i) => {
+                    let shipEl = svgEl('g', {
+                        class: `pf-region-map-ship pf-region-map-ship-${hull}`,
+                        transform: `rotate(${i * 360 / shown.length}) translate(0,${-(r + 10)}) scale(1.6)`
+                    });
+                    shipEl.innerHTML = RegionMap.getShipSvg(hull);
+                    orbitEl.append(shipEl);
+                });
+                marksEl.append(orbitEl);
+                marksEl.insertAdjacentHTML('beforeend', RegionMap.getCountBadgeSvg(hulls.length, r + 1, -r - 1, 7));
+            }
+            if(docked){
+                marksEl.insertAdjacentHTML('beforeend', RegionMap.getDockedSvg(docked, r + 3, r - 1));
+            }
+            el.insertBefore(marksEl, el.querySelector('.pf-region-map-labelblock'));
+        }
+
+        /**
+         * hull class of a ship type
+         * -> ship groups of the types: Init.universeCategories (ships category, sent with the map init data)
+         * @param typeId
+         * @returns {string}    frigate, destroyer, cruiser, battlecruiser, battleship, capital, industrial, capsule, unknown
+         */
+        static getHullClass(typeId){
+            if(!RegionMap._hullByTypeId){
+                RegionMap._hullByTypeId = new Map();
+                let hullByGroupId = new Map();
+                for(let [hull, groupIds] of Object.entries(RegionMap.hullGroups)){
+                    groupIds.forEach(groupId => hullByGroupId.set(groupId, hull));
+                }
+                for(let groupData of (Util.getObjVal(Init, `universeCategories.${RegionMap.shipCategoryId}.groups`) || [])){
+                    let hull = hullByGroupId.get(groupData.id);
+                    if(hull){
+                        (groupData.types || []).forEach(type => RegionMap._hullByTypeId.set(type.id, hull));
+                    }
+                }
+            }
+            return RegionMap._hullByTypeId.get(parseInt(typeId)) || 'unknown';
+        }
+
+        /**
+         * ship symbol of a hull class (like the in-game brackets: more chevrons for bigger hulls), pointing along the orbit
+         * @param hull
+         * @returns {string}    svg markup: dark outline below, light symbol on top
+         */
+        static getShipSvg(hull){
+            let chevron = dx => `M${dx - 1.5},-3 L${dx + 1.5},0 L${dx - 1.5},3`;
+            let bar = 'M-3.5,-3 V3';
+            let d = {
+                frigate: chevron(0),
+                destroyer: `${bar} ${chevron(0.5)}`,
+                cruiser: `${chevron(-1.5)} ${chevron(1.5)}`,
+                battlecruiser: `${bar} ${chevron(-0.5)} ${chevron(2.5)}`,
+                battleship: `${chevron(-3)} ${chevron(0)} ${chevron(3)}`,
+                capital: 'M-4.5,0 L0,-3.5 L4.5,0 L0,3.5 Z',
+                industrial: 'M-2.5,-2.5 H2.5 V2.5 H-2.5 Z',
+                capsule: 'M-1,0 A1,1 0 1,0 1,0 A1,1 0 1,0 -1,0 Z',
+                unknown: 'M-2,0 A2,2 0 1,0 2,0 A2,2 0 1,0 -2,0 Z'
+            }[hull] || '';
+            return `<path class="pf-region-map-ship-halo" d="${d}"/><path class="pf-region-map-ship-shape" d="${d}"/>`;
+        }
+
+        /**
+         * pilots in space count badge (map and legend)
+         * @param count
+         * @param x
+         * @param y
+         * @param radius
+         * @returns {string}
+         */
+        static getCountBadgeSvg(count, x, y, radius){
+            return `<g class="pf-region-map-badge" transform="translate(${x},${y})"><circle r="${radius}"/>` +
+                `<text text-anchor="middle" dominant-baseline="central">${parseInt(count) || 0}</text></g>`;
+        }
+
+        /**
+         * docked pilots badge: station symbol + count (map and legend)
+         * @param count
+         * @param x
+         * @param y
+         * @returns {string}
+         */
+        static getDockedSvg(count, x, y){
+            return `<g class="pf-region-map-docked" transform="translate(${x},${y})"><rect x="-10" y="-6.5" width="20" height="13" rx="3"/>` +
+                `<text x="4" text-anchor="middle" dominant-baseline="central">${parseInt(count) || 0}</text>` +
+                '<path class="pf-region-map-docked-icon" d="M-7.5,3 V-0.5 L-5,-3.5 L-2.5,-0.5 V3 Z"/></g>';
         }
 
         /**
          * data of this map
          * -> systems by CCP systemId, wormhole connections, characters by CCP systemId, active system
-         * @returns {{systems: Map, connections: Array, users: Map, activeSystemId: number}}
+         * @returns {{systems: Map, connections: Array, pilots: Map, activeSystemId: number}}
          */
         getMapData(){
             let systems = new Map();        // CCP systemId => system data
             let connections = [];
-            let users = new Map();          // CCP systemId => character count
             let pilots = new Map();         // CCP systemId => [{name, ship}]
 
             let mapData = Util.getCurrentMapData(this._mapId) || {};
@@ -614,10 +845,11 @@ define([
 
             let mapUserData = Util.getCurrentMapUserData(this._mapId) || {};
             for(let systemUserData of (Util.getObjVal(mapUserData, 'data.systems') || [])){
-                users.set(systemUserData.id, (systemUserData.user || []).length);
                 pilots.set(systemUserData.id, (systemUserData.user || []).map(user => ({
                     name: user.name || '',
-                    ship: Util.getObjVal(user, 'log.ship.typeName') || ''
+                    ship: Util.getObjVal(user, 'log.ship.typeName') || '',
+                    hull: RegionMap.getHullClass(Util.getObjVal(user, 'log.ship.typeId')),
+                    docked: !!(Util.getObjVal(user, 'log.station.id') || Util.getObjVal(user, 'log.structure.id'))
                 })).sort((x, y) => x.name.localeCompare(y.name)));
             }
 
@@ -628,7 +860,7 @@ define([
             let drawnSystemIds = new Set(mapEl ?
                 [...mapEl.querySelectorAll(`.${MapUtil.config.systemClass}`)].map(el => $(el).data('systemId')) : []);
 
-            return {systems, systemsById, connections, connectionsById, users, pilots, activeSystemId, drawnSystemIds};
+            return {systems, systemsById, connections, connectionsById, pilots, activeSystemId, drawnSystemIds};
         }
 
         /**
@@ -1427,6 +1659,7 @@ define([
 
             let nodes = this._layout.nodes;
             let mapData = this.getMapData();
+            this.updateExtraSystems(mapData);
             let locationId = Util.getCurrentLocationData().id || 0;
             // wormhole state of linked signatures -> lines and cards use the same color as the icon
             let whStateByConnection = new Map();
@@ -1474,22 +1707,15 @@ define([
                 let jove = !!Util.getObjVal(mapData.systems.get(systemId) || {}, 'jove');
                 el.classList.toggle('pf-region-map-node-jove', jove);
 
-                let badgeEl = el.querySelector('.pf-region-map-badge');
-                let userCount = mapData.users.get(systemId) || 0;
-                // your location: green circle around the pilots badge (at least you are there)
-                if(systemId === locationId){
-                    userCount = Math.max(userCount, 1);
+                // pilots: in space -> ship symbols orbiting the dot + count, docked -> station badge
+                let pilots = mapData.pilots.get(systemId) || [];
+                let hulls = pilots.filter(pilot => !pilot.docked).map(pilot => pilot.hull);
+                let docked = pilots.length - hulls.length;
+                // your location: at least you are there (green circle around the count)
+                if(systemId === locationId && !pilots.length){
+                    hulls = ['unknown'];
                 }
-                if(userCount){
-                    if(!badgeEl){
-                        badgeEl = svgEl('g', {class: 'pf-region-map-badge', transform: `translate(${RegionMap.dotRadius + 1},${-RegionMap.dotRadius - 1})`});
-                        badgeEl.append(svgEl('circle', {r: 7}), svgEl('text', {'text-anchor': 'middle', 'dominant-baseline': 'central'}));
-                        el.append(badgeEl);
-                    }
-                    badgeEl.querySelector('text').textContent = userCount;
-                }else if(badgeEl){
-                    badgeEl.remove();
-                }
+                this.drawPilotMarks(el, hulls, docked);
             }
 
             // wormhole card: closed when another system gets selected (main map, modules, ...)
@@ -1812,7 +2038,23 @@ define([
             }
         }
 
-        // view (pan/zoom) --------------------------------------------------------------------------------------------
+        /**
+         * select a system of the region view and center on it (e.g. the current location in the header breadcrumb)
+         * @param systemId  CCP systemId
+         * @returns {boolean}   false: not in the region view, or the standard map is shown
+         */
+        focusSystem(systemId){
+            if(!this._layout || !this._layout.nodes.has(systemId) || !this.isVisible()){
+                return false;
+            }
+            if(systemId !== this.getActiveSystemId()){
+                this.onSystemClick(systemId);
+            }
+            this.centerOnSystem(systemId);
+            return true;
+        }
+
+                // view (pan/zoom) --------------------------------------------------------------------------------------------
 
         /**
          * @param x
@@ -2462,18 +2704,22 @@ define([
             let line = (cls, tag = 'line') => tag === 'line' ?
                 `<line x1="-15" y1="0" x2="15" y2="0" class="${cls}"/>` :
                 `<path d="M-15,4 Q0,-8 15,4" class="${cls}"/>`;
-            let badge = count => `<g class="pf-region-map-badge" transform="translate(7,-3)"><circle r="6"/><text text-anchor="middle" dominant-baseline="central">${count}</text></g>`;
+            let badge = count => RegionMap.getCountBadgeSvg(count, 7, -3, 6);
             let rows = [
                 // systems
                 ['Security', svgIcon([10, 5, 4, 1, 0].map((level, i) =>
                     `<circle cx="${-14 + i * 7}" cy="0" r="3" class="pf-region-map-sec-${level}" fill="currentColor"/>`).join('')),
                     'system color: 1.0 … 0.5 highsec, 0.4 … 0.1 lowsec, nullsec'],
                 ['Selected', svgIcon(dot('pf-region-map-sec-0 pf-region-map-node-active')), 'white pulsing ring: selected system (its details are below the map)'],
-                ['Pilots', svgIcon(dot('pf-region-map-sec-0', badge(2))), 'pilots with access to this map in that system'],
+                ['Pilots', svgIcon(dot('pf-region-map-sec-0', badge(2))), 'pilots with access to this map in space in that system'],
+                ['', svgIcon(['frigate', 'destroyer', 'cruiser', 'battlecruiser', 'battleship', 'capital', 'industrial'].map((hull, i) =>
+                    `<g class="pf-region-map-ship" transform="translate(${-14 + i * 4.7},0) scale(0.6)">${RegionMap.getShipSvg(hull)}</g>`).join('')),
+                    'their ships fly around the dot: frigate, destroyer, cruiser, battlecruiser, battleship (more chevrons, bigger hull), ◇ capital, □ industrial, · pod or shuttle'],
+                ['Docked', svgIcon(RegionMap.getDockedSvg(2, 0, 0)), 'pilots docked in a station or structure'],
                 ['Jove', svgIcon(dot('pf-region-map-sec-0 pf-region-map-node-jove',
                     `<g class="pf-region-map-jove" transform="translate(-6,-3) scale(0.7)">${RegionMap.getJoveSvg()}</g>`)),
                     'Jove Observatory (from the structures of the system, blue when zoomed in)'],
-                ['You', svgIcon(dot('pf-region-map-sec-0 pf-region-map-node-current', badge(3))), 'you are there: green rings go out from the dot, green circle around the pilots count, name in green'],
+                ['You', svgIcon(dot('pf-region-map-sec-0 pf-region-map-node-current', badge(3))), 'you are there: green rings go out from the dot, green outline on the pilots count (or docked badge), name in green'],
                 // scans
                 ['Scanned', svgIcon(iconDot('pf-region-map-scan-fresh', 'scan')), `bright: signatures pasted in the last ${RegionMap.scanFreshAge / 3600}h`],
                 ['', svgIcon(iconDot('pf-region-map-scan-aging', 'scan')), `slightly dimmed: scanned in the last ${RegionMap.scanRecentAge / 3600}h`],
@@ -2559,23 +2805,31 @@ define([
          * @param systemId
          * @returns {Promise<Object|null>}
          */
-        static getRegionData(regionId = 0, systemId = 0){
+        static getRegionData(regionId = 0, systemId = 0, extraIds = []){
             let cache = RegionMap._regionCache;
-            if(regionId && cache.has(regionId)){
-                return Promise.resolve(cache.get(regionId));
+            let cacheKey = id => extraIds.length ? `${id}:${extraIds.join(',')}` : id;
+            if(regionId && cache.has(cacheKey(regionId))){
+                return Promise.resolve(cache.get(cacheKey(regionId)));
             }
             if(!regionId && systemId){
                 for(let regionData of cache.values()){
-                    if(regionData.systems.some(system => system.id === systemId && !system.border)){
+                    if(regionData.systems.some(system => system.id === systemId && !system.border && !system.extra)){
                         return Promise.resolve(regionData);
                     }
                 }
             }
-            return Util.request('GET', 'Region', regionId, regionId ? {} : {systemId: systemId})
+            let query = regionId ? (extraIds.length ? {extraIds: extraIds.join(',')} : {}) : {systemId: systemId};
+            return Util.request('GET', 'Region', regionId, query)
                 .then(payload => {
                     let regionData = payload.data;
                     if(regionData && regionData.id){
-                        cache.set(regionData.id, regionData);
+                        // one extras combination per region (the map's systems change over time)
+                        for(let key of [...cache.keys()]){
+                            if(String(key).startsWith(`${regionData.id}:`)){
+                                cache.delete(key);
+                            }
+                        }
+                        cache.set(cacheKey(regionData.id), regionData);
                         return regionData;
                     }
                     return null;
@@ -2584,6 +2838,18 @@ define([
         }
     };
 
+    RegionMap.maxOrbitShips = 8;                                    // ship symbols around a system dot (the badge has the count)
+    RegionMap.shipCategoryId = 6;                                   // EVE category of ships
+    RegionMap.hullGroups = {                                        // hull class => ship groupIds (EVE SDE)
+        capsule: [29, 31],
+        frigate: [25, 237, 2001, 324, 830, 831, 834, 893, 1022, 1283, 1527],
+        destroyer: [420, 541, 1305, 1534],
+        cruiser: [26, 358, 832, 833, 894, 906, 963, 1972],
+        battlecruiser: [419, 540, 1201],
+        battleship: [27, 381, 898, 900],
+        capital: [30, 485, 513, 547, 659, 883, 902, 1538, 4594, 5120],
+        industrial: [28, 380, 463, 543, 941, 1202, 4902]
+    };
     RegionMap.systemSpacing = 70;                                   // px between neighbouring systems
     RegionMap.dotRadius = 14;                                       // base dot radius (drawing units), scaled by getNodeScale()
     RegionMap.labelMinSpacing = 60;                                 // screen px between systems to show labels
