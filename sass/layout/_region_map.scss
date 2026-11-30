@@ -43,6 +43,7 @@
 
 // tools of a region map next to the map tabs (tab style), see RegionMap.attachTabTools()
 .pf-region-map-tabtool {
+  position: relative;   // dropdowns (legend, pilots)
   flex: 0 0 auto;
   z-index: 10;
 
@@ -52,11 +53,29 @@
       font-family: Arial, sans-serif;
       background-color: colors.$gray-darker;
     }
-
   }
 
   &.pf-region-map-tabtool-on > a {
     color: colors.$teal-lightest;
+  }
+
+  // share and pilots: after the map actions, a bit apart
+  &.pf-region-map-tabtool-group {
+    margin-left: 12px;
+  }
+
+  // pilots of the map: green when you are alone, orange when others are on the map
+  &.pf-region-map-pilots-alone > a {
+    color: colors.$green;
+  }
+
+  &.pf-region-map-pilots-others > a {
+    color: colors.$orange;
+
+    .badge {
+      color: colors.$gray-darkest;
+      background-color: colors.$orange;
+    }
   }
 
   &.pf-region-map-tabinfo {
@@ -99,34 +118,36 @@
   }
 }
 
-// region maps: the "Nearby" overlay opens from its tab tool -> no handle on the map, hidden when closed
-// -> region view: top right (no other overlays there). Maximized: below the floating tools
+// region maps: the map pilots list (tab tool) replaces the "Nearby" overlay, maximize is a tab tool
 .pf-map-area-region {
-  &:not(.pf-map-area-region-standard) .pf-map-overlay-local {
-    top: 6px;
-  }
-
-  &.pf-map-tab-content-area-maximized .pf-map-overlay-local {
-    top: 48px;
-  }
-
-  .pf-map-overlay-local {
-    &:not(.pf-map-overlay-local-open) {
-      display: none;
-    }
-
-    .pf-map-overlay-local-main {
-      display: none;
-    }
-
-    .pf-map-overlay-local-content {
-      margin-right: 0;
-    }
-  }
-
+  .pf-map-overlay-local,
   .pf-map-overlay-maximize {
-    display: none;
+    display: none !important;
   }
+}
+
+// ship and station outlines (like the in-game brackets): light line on a dark outline. Pilot lists
+.pf-region-map-shape-halo,
+.pf-region-map-shape {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.pf-region-map-shape-halo {
+  stroke: colors.$gray-darkest;
+  stroke-width: 2.6;
+}
+
+.pf-region-map-shape {
+  stroke: colors.$gray-lightest;
+  stroke-width: 1.1;
+}
+
+.pf-region-map-shape-icon {
+  margin-right: 4px;
+  vertical-align: -3px;
+  overflow: visible;
 }
 
 // Jove Observatory beacon
@@ -158,10 +179,6 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
   50% { fill: #{colors.$green-light}; }
 }
 
-@keyframes pf-region-map-orbit {
-  100% { transform: rotate(360deg); }
-}
-
 @keyframes pf-region-map-selected-ring {
   50% { transform: scale(1.18); stroke-opacity: 0.6; }
 }
@@ -179,7 +196,122 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
   clip-path: polygon(0 0, 100% 0, 100% calc(100% - 18px), calc(100% - 18px) calc(100% - 18px), calc(100% - 18px) 100%, 0 100%);
   overflow: hidden;
   background: #0b0f14;
+}
 
+// legend and pilots list: drop down from their tools next to the map tabs (outside the map, sized to the window)
+.pf-region-map-dropdown {
+  display: none;
+  position: absolute;
+  top: 100%;
+  right: 0;
+  z-index: 10002;
+  width: max-content;
+  max-width: min(640px, 90vw);
+  max-height: 70vh;
+  white-space: normal;
+  cursor: default;
+  padding: 6px 10px;
+  font-size: 11px;
+  color: colors.$gray-lighter;
+  background: rgba(#0b0f14, 0.97);
+  border: 1px solid colors.$gray-dark;
+  border-radius: 3px;
+  overflow-y: auto;
+
+  &.in {
+    display: block;
+  }
+
+  th {
+    padding-right: 8px;
+    font-weight: normal;
+    color: colors.$gray-light;
+    white-space: nowrap;
+  }
+
+  td {
+    padding: 1px 4px;
+    vertical-align: middle;
+  }
+
+  td:nth-child(2) {
+    white-space: nowrap;      // wormhole rows: icon and line side by side
+  }
+
+  svg {
+    display: inline-block;
+    vertical-align: middle;
+    overflow: visible;
+
+    line, path {
+      vector-effect: none;
+    }
+
+    text {
+      font-family: "Oxygen Bold", sans-serif;
+    }
+  }
+
+  .pf-region-map-legend-size {
+    font-size: 9px;
+    white-space: nowrap;
+    color: colors.$gray-lighter;
+  }
+
+  .pf-region-map-legend-hint {
+    margin-top: 6px;
+    max-width: 300px;
+    color: colors.$gray-light;
+  }
+}
+
+// map pilots list
+.pf-region-map-pilots-list {
+  min-width: 260px;
+
+  .pf-region-map-pilots-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 2px 0;
+    white-space: nowrap;
+
+    &[data-system-id] {
+      cursor: pointer;
+
+      &:hover .pf-region-map-pilots-name {
+        color: colors.$orange;
+      }
+    }
+  }
+
+  .pf-region-map-shape-icon {
+    margin-right: 0;
+    flex: 0 0 auto;
+  }
+
+  .pf-region-map-pilots-name {
+    color: colors.$gray-lightest;
+  }
+
+  .pf-region-map-pilots-system {
+    color: colors.$teal-lightest;
+  }
+
+  .pf-region-map-pilots-ship,
+  .pf-region-map-pilots-empty {
+    color: colors.$gray-light;
+  }
+}
+
+// the tab bar is below the map tab content (z-index): above it while a dropdown is open
+.pf-map-tab-bar:has(.pf-region-map-dropdown.in) {
+  z-index: 101;
+}
+
+// region view and its legend (same symbols)
+.pf-region-map,
+.pf-region-map-legend {
   .pf-region-map-svg {
     display: block;
     width: 100%;
@@ -202,69 +334,6 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
       font-size: 10px;
       fill: currentColor;
       pointer-events: none;
-    }
-  }
-
-  // legend: top left, toggled with the "?" tool next to the map tabs
-  .pf-region-map-legend {
-    display: none;
-    position: absolute;
-    top: 10px;
-    left: 10px;
-    padding: 6px 10px;
-    font-size: 11px;
-    color: colors.$gray-lighter;
-    background: rgba(#0b0f14, 0.92);
-    border: 1px solid colors.$gray-dark;
-    border-radius: 3px;
-    // fits the map area, scrolls if the map is low (pointer events only for scrolling, open by the "?" button)
-    max-height: calc(100% - 20px);
-    overflow-y: auto;
-
-    &.in {
-      display: block;
-    }
-
-    th {
-      padding-right: 8px;
-      font-weight: normal;
-      color: colors.$gray-light;
-      white-space: nowrap;
-    }
-
-    td {
-      padding: 1px 4px;
-      vertical-align: middle;
-    }
-
-    td:nth-child(2) {
-      white-space: nowrap;      // wormhole rows: icon and line side by side
-    }
-
-    svg {
-      display: inline-block;
-      vertical-align: middle;
-      overflow: visible;
-
-      line, path {
-        vector-effect: none;
-      }
-
-      text {
-        font-family: "Oxygen Bold", sans-serif;
-      }
-    }
-
-    .pf-region-map-legend-size {
-      font-size: 9px;
-      white-space: nowrap;
-      color: colors.$gray-lighter;
-    }
-
-    .pf-region-map-legend-hint {
-      margin-top: 6px;
-      max-width: 300px;
-      color: colors.$gray-light;
     }
   }
 
@@ -388,8 +457,7 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
 
     // your location: green circle around the pilots badge, green name
     &.pf-region-map-node-current {
-      .pf-region-map-badge circle,
-      .pf-region-map-docked rect {
+      .pf-region-map-badge circle {
         stroke: colors.$green-light;
         stroke-width: 2.5;
       }
@@ -552,48 +620,6 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
         font-size: 8px;
         fill: colors.$white;
       }
-    }
-  }
-
-  // pilots: ships in space orbit the dot (like RIFT), docked pilots get a station badge --------------------------------
-  .pf-region-map-orbit {
-    transform-box: view-box;
-    transform-origin: 0 0;
-    animation: pf-region-map-orbit 24s linear infinite;
-
-    @media (prefers-reduced-motion: reduce) {
-      animation: none;
-    }
-  }
-
-  // brackets stay upright: they turn back while the orbit turns
-  .pf-region-map-ship {
-    pointer-events: none;
-    transform-box: view-box;
-    transform-origin: 0 0;
-    animation: pf-region-map-orbit 24s linear infinite reverse;
-
-    @media (prefers-reduced-motion: reduce) {
-      animation: none;
-    }
-
-    .pf-region-map-ship-unknown {
-      fill: colors.$gray-lightest;
-      stroke: colors.$gray-darkest;
-      stroke-width: 1;
-    }
-  }
-
-  .pf-region-map-docked {
-    rect {
-      fill: colors.$gray-darker;
-      stroke: colors.$teal-lightest;
-      stroke-width: 1;
-    }
-
-    text {
-      font-size: 8px;
-      fill: colors.$white;
     }
   }
 
@@ -924,13 +950,25 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
     color: colors.$gray-light;
   }
 
+  // rows wrap in a narrow module: signature, destination and time on the first line, the buttons below
   .pf-system-scanning-table {
+    display: block;
     width: 100%;
     font-size: 11px;
 
-    td {
+    tr {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 2px 8px;
       padding: 2px 4px;
-      vertical-align: middle;
+
+      + tr {
+        border-top: 1px solid rgba(colors.$gray-light, 0.12);
+      }
+    }
+
+    td {
       white-space: nowrap;
     }
   }
@@ -972,9 +1010,9 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
   }
 
   // time left: bar of the whole lifetime, fill shrinking to the left
+  // same width in every row: the fill of the bars can be compared
   .pf-system-scanning-time {
-    width: 30%;
-    min-width: 70px;
+    flex: 0 0 90px;
   }
 
   .pf-system-scanning-timebar {

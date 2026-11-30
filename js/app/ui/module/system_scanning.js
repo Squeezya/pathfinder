@@ -129,9 +129,10 @@ define([
                 }));
                 for(let pilot of systemWormholes.pilots){
                     let pilotEl = document.createElement('div');
+                    pilotEl.insertAdjacentHTML('beforeend', RegionMap.getShapeIconSvg(pilot));
                     pilotEl.append(
                         Object.assign(document.createElement('span'), {className: this._config.pilotNameClass, textContent: pilot.name}),
-                        Object.assign(document.createElement('span'), {className: 'txt-color txt-color-grayLight', textContent: pilot.ship + (pilot.docked ? ' · docked' : '')})
+                        Object.assign(document.createElement('span'), {className: 'txt-color txt-color-grayLight', textContent: RegionMap.getPilotShipText(pilot)})
                     );
                     pilotsEl.append(pilotEl);
                 }
