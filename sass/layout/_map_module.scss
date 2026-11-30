@@ -149,7 +149,7 @@ $mapModuleGridRowMinHeight: 38px;
                 "map   map   map   map"
                 "area1 area1 area3 area2"
                 "area1 area1 area3 area2";
-        .pf-map-tab-content-area-b { margin-top: $mapModuleGridGap !important; }
+        .pf-map-tab-content-area-b:not(:empty) { margin-top: $mapModuleGridGap !important; }
       }
       &.pf-map-span-2 {
         grid-template-areas:
@@ -173,7 +173,7 @@ $mapModuleGridRowMinHeight: 38px;
                 "map   map   map   map"
                 "area2 area1 area1 area3"
                 "area2 area1 area1 area3";
-        .pf-map-tab-content-area-b { margin-top: $mapModuleGridGap !important; }
+        .pf-map-tab-content-area-b:not(:empty) { margin-top: $mapModuleGridGap !important; }
       }
       &.pf-map-span-2 {
         grid-template-areas:
@@ -365,7 +365,7 @@ $mapModuleGridRowMinHeight: 38px;
         display: none;
         position: absolute;
         top: 0;
-        bottom: 20px;  // clear of the height resize corner
+        bottom: 32px;  // clear of the height resize corner (and the 32px touch handle)
         right: 0;
         width: 8px;
         z-index: 10002; // over map overlays and the region map toolbar

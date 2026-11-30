@@ -1244,19 +1244,19 @@ define([
         if(!tabContentEl){
             return;
         }
-        let spanClasses = [1, 2, 3, 4].map(span => `pf-map-span-${span}`);
+        let spanClass = span => `pf-map-span-${span}`;
         let setSpan = span => {
-            tabContentEl.classList.remove(...spanClasses);
+            tabContentEl.classList.remove(...[1, 2, 3, 4].map(spanClass));
             // 3: the default layouts (no class)
             if(span && span !== 3){
-                tabContentEl.classList.add(`pf-map-span-${span}`);
+                tabContentEl.classList.add(spanClass(span));
             }
             return span;
         };
         setSpan(parseInt(storedSpan) || 0);
 
-        // columns of the tab content grid (px), from the layout side where the map starts
-        let getSpan = clientX => {
+        // middles of the tab content grid columns (px from the side where the map starts), measured when a drag starts
+        let getColumnMiddles = () => {
             let style = getComputedStyle(tabContentEl);
             let columns = style.gridTemplateColumns.split(' ').map(width => parseFloat(width) || 0);
             let gap = parseFloat(style.columnGap) || 0;
@@ -1264,43 +1264,44 @@ define([
             // "left" layout: the map is on the right side
             let tabEl = tabContentEl.closest('#pf-map-tab-element');
             let fromRight = !!tabEl && tabEl.classList.contains('left');
-            let x = fromRight ? rect.right - clientX : clientX - rect.left;
             if(fromRight){
                 columns.reverse();
             }
-            let span = 0;
             let edge = 0;
-            for(let width of columns){
-                // more than half of a column covered -> it is part of the map
-                if(x > edge + width / 2){
-                    span++;
-                }
+            let middles = columns.map(width => {
+                let middle = edge + width / 2;
                 edge += width + gap;
-            }
-            return Math.max(1, Math.min(columns.length, span));
+                return middle;
+            });
+            return {middles, toX: clientX => fromRight ? rect.right - clientX : clientX - rect.left};
+        };
+        // more than half of a column covered -> it is part of the map
+        let getSpan = (grid, clientX) => {
+            let x = grid.toX(clientX);
+            return Math.max(1, grid.middles.filter(middle => x > middle).length);
         };
 
         let handleEl = Object.assign(document.createElement('div'), {
             className: 'pf-map-area-width-handle',
             title: 'drag: map width (the module columns it does not cover move up beside it)'
         });
-        let dragging = false;
+        let grid = null;     // column middles while dragging
         let span = 0;
         let start = () => {
-            dragging = true;
+            grid = getColumnMiddles();
             handleEl.classList.add('pf-map-area-width-handle-active');
         };
         let move = clientX => {
-            if(dragging){
-                let newSpan = getSpan(clientX);
+            if(grid){
+                let newSpan = getSpan(grid, clientX);
                 if(newSpan !== span){
                     span = setSpan(newSpan);
                 }
             }
         };
         let end = () => {
-            if(dragging){
-                dragging = false;
+            if(grid){
+                grid = null;
                 handleEl.classList.remove('pf-map-area-width-handle-active');
                 if(span){
                     Util.getLocalStore('map').setItem(`${mapConfig.config.id}.mapSpan`, span);
@@ -1310,7 +1311,7 @@ define([
 
         // mouse and pen (touch: touch events, iOS keeps the touch for page scrolling otherwise)
         handleEl.addEventListener('pointerdown', e => {
-            if(e.pointerType === 'touch'){
+            if(e.pointerType === 'touch' || e.button !== 0){
                 return;
             }
             e.preventDefault();
@@ -1323,8 +1324,14 @@ define([
                 move(e.clientX);
             }
         });
-        handleEl.addEventListener('pointerup', end);
-        handleEl.addEventListener('pointercancel', end);
+        // touch: iOS Safari cancels the touch pointer right away, the touch events below carry the drag
+        let endPointer = e => {
+            if(e.pointerType !== 'touch'){
+                end();
+            }
+        };
+        handleEl.addEventListener('pointerup', endPointer);
+        handleEl.addEventListener('pointercancel', endPointer);
         handleEl.addEventListener('touchstart', e => {
             e.preventDefault();
             e.stopPropagation();
