@@ -745,10 +745,28 @@ define([
          * @returns {string}
          */
         static getShipSvg(hull, size = 12){
-            let src = RegionMap.brackets[hull];
-            return src ?
-                `<image href="${src}" x="${-size / 2}" y="${-size / 2}" width="${size}" height="${size}"/>` :
-                '<circle class="pf-region-map-ship-unknown" r="2.2"/>';
+            if(!RegionMap.brackets[hull]){
+                return '<circle class="pf-region-map-ship-unknown" r="2.2"/>';
+            }
+            RegionMap.addBracketDefs();
+            return `<use href="#pf-region-map-bracket-${hull}" transform="scale(${size / 12})"/>`;
+        }
+
+        /**
+         * bracket images, once per page (<use> refers to them by id): 12x12 drawing units, centered
+         */
+        static addBracketDefs(){
+            if(document.getElementById('pf-region-map-brackets')){
+                return;
+            }
+            let defsSvgEl = svgEl('svg', {id: 'pf-region-map-brackets', width: 0, height: 0, 'aria-hidden': 'true'});
+            defsSvgEl.style.position = 'absolute';
+            let defsEl = svgEl('defs', {});
+            for(let [name, src] of Object.entries(RegionMap.brackets)){
+                defsEl.append(svgEl('image', {id: `pf-region-map-bracket-${name}`, href: src, x: -6, y: -6, width: 12, height: 12}));
+            }
+            defsSvgEl.append(defsEl);
+            document.body.append(defsSvgEl);
         }
 
         /**
@@ -773,9 +791,11 @@ define([
          * @returns {string}
          */
         static getDockedSvg(count, x, y, typeId = 0){
-            let src = parseInt(typeId) ? Util.eveImageUrl('types', parseInt(typeId), 32) : RegionMap.brackets.station;
+            let iconSvg = parseInt(typeId) ?
+                `<image href="${Util.eveImageUrl('types', parseInt(typeId), 32)}" x="-11" y="-6" width="12" height="12"/>` :
+                `<g transform="translate(-5,0)">${RegionMap.getShipSvg('station')}</g>`;
             return `<g class="pf-region-map-docked" transform="translate(${x},${y})"><rect x="-12" y="-7" width="24" height="14" rx="3"/>` +
-                `<image href="${src}" x="-11" y="-6" width="12" height="12"/>` +
+                iconSvg +
                 `<text x="6" text-anchor="middle" dominant-baseline="central">${parseInt(count) || 0}</text></g>`;
         }
 
@@ -1706,12 +1726,13 @@ define([
                 // pilots: in space -> ship symbols orbiting the dot + count, docked -> station badge
                 let pilots = mapData.pilots.get(systemId) || [];
                 let hulls = pilots.filter(pilot => !pilot.docked).map(pilot => pilot.hull);
-                let docked = pilots.filter(pilot => pilot.docked);
+                let firstDocked = pilots.find(pilot => pilot.docked);
+                let docked = pilots.length - hulls.length;
                 // your location: at least you are there (green circle around the count)
                 if(systemId === locationId && !pilots.length){
                     hulls = ['unknown'];
                 }
-                this.drawPilotMarks(el, hulls, docked.length, docked.length ? docked[0].stationTypeId : 0);
+                this.drawPilotMarks(el, hulls, docked, firstDocked ? firstDocked.stationTypeId : 0);
             }
 
             // wormhole card: closed when another system gets selected (main map, modules, ...)
