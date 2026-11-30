@@ -182,7 +182,7 @@ class CharacterLogModel extends AbstractPathfinderModel {
         if(!array_key_exists($stationId, $typeIds)){
             $typeIds[$stationId] = 0;
             if($universeDB = \Base::instance()->DB->getDB('UNIVERSE')){
-                $rows = $universeDB->exec('SELECT `typeId` FROM `station` WHERE `id` = :id', [':id' => $stationId], 60 * 60 * 12);
+                $rows = $universeDB->exec('SELECT `typeId` FROM `station` WHERE `id` = :id', [':id' => $stationId], 60 * 60);
                 $typeIds[$stationId] = (int)($rows[0]['typeId'] ?? 0);
             }
         }
