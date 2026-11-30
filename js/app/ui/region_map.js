@@ -1810,16 +1810,6 @@ define([
         }
 
         /**
-         * "1 jump", "3 jumps"
-         * @param count
-         * @param word
-         * @returns {string}
-         */
-        static plural(count, word){
-            return `${count} ${word}${count === 1 ? '' : 's'}`;
-        }
-
-        /**
          * center the view on a system of the region map (zoom stays)
          * @param systemId  CCP systemId
          */
