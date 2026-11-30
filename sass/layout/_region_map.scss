@@ -65,9 +65,19 @@ $wh-reduced: #f0a030;
 $wh-eol:    #ff4040;
 $wh-gone:   #7a7a7a;
 
-// selected system (and your location): the dot's own color (no 0%/100% frames) -> white -> own color, the ring a bit wider
+// selected system: the dot's own color (no 0%/100% frames) -> white -> own color, the ring a bit wider
 @keyframes pf-region-map-selected-dot {
   50% { fill: #{colors.$gray-lightest}; }
+}
+
+// your location ("you are here", like map apps): green rings going out from the dot, the dot tinted green
+@keyframes pf-region-map-location-ripple {
+  0% { transform: scale(1); stroke-opacity: 0.9; }
+  100% { transform: scale(2.6); stroke-opacity: 0; }
+}
+
+@keyframes pf-region-map-location-dot {
+  50% { fill: #{colors.$green-light}; }
 }
 
 @keyframes pf-region-map-selected-ring {
@@ -265,14 +275,30 @@ $wh-gone:   #7a7a7a;
         fill: colors.$green-light;
       }
 
-      // easy to find, like the selected system: the dot fades to white and back
-      .pf-region-map-dot {
-        animation: pf-region-map-selected-dot 1.6s ease-in-out infinite;
+      // easy to find, and not like the selected system (white, breathing): green rings going out, green tint
+      .pf-region-map-locator {
+        stroke: colors.$green-light;
+        stroke-width: 2;
+        animation: pf-region-map-location-ripple 2s ease-out infinite;
+      }
 
-        @media (prefers-reduced-motion: reduce) {
+      .pf-region-map-dot {
+        animation: pf-region-map-location-dot 2s ease-in-out infinite;
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .pf-region-map-locator, .pf-region-map-dot {
           animation: none;
         }
       }
+    }
+
+    .pf-region-map-locator {
+      fill: none;
+      stroke: none;
+      pointer-events: none;
+      transform-box: fill-box;
+      transform-origin: center;
     }
 
     // selected on the map (system modules below show this system)

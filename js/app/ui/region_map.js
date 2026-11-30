@@ -458,6 +458,7 @@ define([
                     // scan age: soft glowing ring (RIFT style)
                     svgEl('circle', {class: 'pf-region-map-scanring', r: RegionMap.dotRadius + 5, filter: `url(#${this._glowFilterId})`}),
                     svgEl('circle', {class: 'pf-region-map-ring', r: RegionMap.dotRadius + 4}),
+                    svgEl('circle', {class: 'pf-region-map-locator', r: RegionMap.dotRadius + 2}),     // your location: ripple
                     svgEl('circle', {class: 'pf-region-map-dot', r: RegionMap.dotRadius}),
                     iconsEl,
                     labelBlockEl
