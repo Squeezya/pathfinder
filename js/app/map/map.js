@@ -1160,6 +1160,7 @@ define([
      * set map area observer
      * @param areaMap
      * @param mapConfig
+     * @returns {HTMLDivElement}    touch resize handle, to append once the scrollbar is set up
      */
     let setMapAreaObserver = (areaMap, mapConfig) => {
 
@@ -1254,7 +1255,8 @@ define([
                 endHandleDrag();
             }
         });
-        areaMap[0].append(handleEl);
+        // appended after the scrollbar init (see newMapElement()): mCustomScrollbar moves the existing children into
+        // its scrolled container, where the handle would sit at the bottom right of the whole map canvas, off screen
 
         // map resize observer ----------------------------------------------------------------------------------------
         if(window.ResizeObserver){
@@ -1281,6 +1283,8 @@ define([
 
             checkMapSize(areaMap[0]);
         }
+
+        return handleEl;
     };
 
     /**
@@ -1307,7 +1311,7 @@ define([
 
                 areaMap.css('height', height);
 
-                setMapAreaObserver(areaMap, mapConfig);
+                let resizeHandleEl = setMapAreaObserver(areaMap, mapConfig);
 
                 let mapId = mapConfig.config.id;
 
@@ -1324,6 +1328,7 @@ define([
 
                 // init custom scrollbars and add overlay
                 initMapScrollbar(areaMap);
+                areaMap[0].append(resizeHandleEl);      // after the scrollbar: in the visible corner of the map area
 
                 // set map observer
                 setMapObserver(mapConfig.map);

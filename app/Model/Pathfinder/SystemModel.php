@@ -37,6 +37,11 @@ class SystemModel extends AbstractMapTrackingModel {
     const SIGNATURE_GROUP_WORMHOLE          = 5;
 
     /**
+     * signature groupIds of anomalies (no probes needed): combat, ore
+     */
+    const SIGNATURE_GROUPS_ANOMALY          = [1, 6];
+
+    /**
      * NPC corporation of the Jove Empire faction (owner of Jove Observatories)
      */
     const JOVE_CORPORATION_ID               = 1000149;
@@ -246,7 +251,9 @@ class SystemModel extends AbstractMapTrackingModel {
             $data->rallyUpdated             = $this->rallyUpdated ? strtotime($this->rallyUpdated) : false;
             $data->rallyPoke                = $this->rallyPoke;
             $data->lastScanned              = $this->lastScanned ? strtotime($this->lastScanned) : null;
-            $data->wormholes                = $this->getWormholeSignaturesData();
+            $signaturesData                 = $this->getSignaturesOverviewData();
+            $data->wormholes                = $signaturesData['wormholes'];
+            $data->signatureSummary         = $signaturesData['summary'];
             $data->jove                     = $this->hasJoveObservatory();
             $data->description              = $this->description ? : '';
 
@@ -989,31 +996,49 @@ class SystemModel extends AbstractMapTrackingModel {
     }
 
     /**
-     * short data of the wormhole signatures in this system (e.g. for the region map)
-     * -> one query, no models: this runs for every system on (uncached) map data
-     * @return array<int, array<string, mixed>>
+     * active signatures of this system, one query for the region map and the "Scanning" module
+     * -> wormholes: wormhole signatures (destination, lifetime on the region map)
+     * -> summary: counts (unknown: no group yet, needs probes; anomalies: combat and ore sites), who changed the
+     *    signatures last and when
+     * @return array{wormholes: array, summary: array{total: int, unknown: int, wormholes: int, anomalies: int, lastBy: string, lastUpdated: int}}
      */
-    public function getWormholeSignaturesData() : array {
-        $data = [];
+    public function getSignaturesOverviewData() : array {
+        $wormholes = [];
+        $summary = ['total' => 0, 'unknown' => 0, 'wormholes' => 0, 'anomalies' => 0, 'lastBy' => '', 'lastUpdated' => 0];
         if(!$this->dry()){
             $rows = $this->db->exec(
-                'SELECT `id`, `name`, `typeId`, `connectionId`, UNIX_TIMESTAMP(`created`) AS `created`
-                FROM `system_signature`
-                WHERE `systemId` = :systemId AND `active` = 1 AND `groupId` = :groupId
-                ORDER BY `name`',
-                [':systemId' => $this->_id, ':groupId' => self::SIGNATURE_GROUP_WORMHOLE]
+                'SELECT `s`.`id`, `s`.`name`, `s`.`groupId`, `s`.`typeId`, `s`.`connectionId`,
+                    UNIX_TIMESTAMP(`s`.`created`) AS `created`, UNIX_TIMESTAMP(`s`.`updated`) AS `updated`, `c`.`name` AS `updatedBy`
+                FROM `system_signature` `s`
+                LEFT JOIN `character` `c` ON `c`.`id` = `s`.`updatedCharacterId`
+                WHERE `s`.`systemId` = :systemId AND `s`.`active` = 1
+                ORDER BY `s`.`name`',
+                [':systemId' => $this->_id]
             );
             foreach((array)$rows as $row){
-                $data[] = [
-                    'id'            => (int)$row['id'],
-                    'name'          => (string)$row['name'],
-                    'typeId'        => (int)$row['typeId'],
-                    'connectionId'  => $row['connectionId'] ? (int)$row['connectionId'] : null,
-                    'created'       => (int)$row['created']
-                ];
+                $groupId = (int)$row['groupId'];
+                $summary['total']++;
+                if($groupId === 0){
+                    $summary['unknown']++;
+                }elseif(in_array($groupId, self::SIGNATURE_GROUPS_ANOMALY, true)){
+                    $summary['anomalies']++;
+                }elseif($groupId === self::SIGNATURE_GROUP_WORMHOLE){
+                    $summary['wormholes']++;
+                    $wormholes[] = [
+                        'id'            => (int)$row['id'],
+                        'name'          => (string)$row['name'],
+                        'typeId'        => (int)$row['typeId'],
+                        'connectionId'  => $row['connectionId'] ? (int)$row['connectionId'] : null,
+                        'created'       => (int)$row['created']
+                    ];
+                }
+                if((int)$row['updated'] > $summary['lastUpdated']){
+                    $summary['lastUpdated'] = (int)$row['updated'];
+                    $summary['lastBy'] = (string)($row['updatedBy'] ?? '');
+                }
             }
         }
-        return $data;
+        return ['wormholes' => $wormholes, 'summary' => $summary];
     }
 
     /**

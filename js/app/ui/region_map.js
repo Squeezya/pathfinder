@@ -537,6 +537,7 @@ define([
                     // soft glow behind systems with wormholes (shown by drawOverlays())
                     svgEl('circle', {class: 'pf-region-map-halo', r: RegionMap.dotRadius + 7}),
                     svgEl('circle', {class: 'pf-region-map-ring', r: RegionMap.dotRadius + 4}),
+                    svgEl('circle', {class: 'pf-region-map-locator', r: RegionMap.dotRadius + 2}),     // your location: ripple
                     svgEl('circle', {class: 'pf-region-map-dot', r: RegionMap.dotRadius}),
                     iconsEl,
                     joveEl,
@@ -768,6 +769,27 @@ define([
                 label = `${systemData.security} ${label}`;
             }
             return label;
+        }
+
+        /**
+         * scan age level (dot colors on the map, Scanning module)
+         * @param scanAge   s since the last scan, Infinity: never
+         * @returns {string}    fresh, aging, old, never (see RegionMap.scanLevels)
+         */
+        static getScanLevel(scanAge){
+            return scanAge < RegionMap.scanFreshAge ? 'fresh' : (scanAge < RegionMap.scanRecentAge ? 'aging' :
+                (scanAge < RegionMap.scanStaleAge ? 'old' : 'never'));
+        }
+
+        /**
+         * "1 jump", "3 jumps"
+         * @param count
+         * @param word
+         * @param pluralWord    if not word + "s"
+         * @returns {string}
+         */
+        static plural(count, word, pluralWord = word + 's'){
+            return `${count} ${count === 1 ? word : pluralWord}`;
         }
 
         /**
@@ -1423,11 +1445,10 @@ define([
                 let lastScanned = Util.getObjVal(mapData.systems.get(systemId) || {}, 'lastScanned') || 0;
                 // -> only systems of this region: border systems (other regions) keep their plain security color
                 let scanAge = lastScanned ? Math.max(0, Date.now() / 1000 - lastScanned) : Infinity;
-                let scanned = !node.border;
-                el.classList.toggle('pf-region-map-scan-fresh', scanned && scanAge < RegionMap.scanFreshAge);
-                el.classList.toggle('pf-region-map-scan-aging', scanned && scanAge >= RegionMap.scanFreshAge && scanAge < RegionMap.scanRecentAge);
-                el.classList.toggle('pf-region-map-scan-old', scanned && scanAge >= RegionMap.scanRecentAge && scanAge < RegionMap.scanStaleAge);
-                el.classList.toggle('pf-region-map-scan-never', scanned && scanAge >= RegionMap.scanStaleAge);
+                let scanLevel = node.border ? '' : RegionMap.getScanLevel(scanAge);
+                for(let level of RegionMap.scanLevels){
+                    el.classList.toggle(`pf-region-map-scan-${level}`, level === scanLevel);
+                }
                 // wormholes (from signatures) ---------------------------------------------------------------------
                 let wormholes = RegionMap.getWormholes(mapData.systems.get(systemId), mapData);
                 if(wormholes.length){
@@ -1651,12 +1672,13 @@ define([
                     rows,
                     pilots: mapData.pilots.get(system.id) || [],
                     lastScanned: Util.getObjVal(systemData, 'lastScanned') || 0,
+                    signatures: Util.getObjVal(systemData, 'signatureSummary') || null,     // counts, last scanned by
                     jove: !!Util.getObjVal(systemData, 'jove')
                 };
             }
             this.setSystemWormholes(systemWormholes);
 
-            // card of the clicked wormhole: that wormhole only (same row and buttons as the Wormholes module)
+            // card of the clicked wormhole: that wormhole only (same row and buttons as the Scanning module)
             // -> not drawn while it is probably closed
             this._cardLayerEl.replaceChildren();
             if(whCard){
@@ -1785,16 +1807,6 @@ define([
                 }
             }
             return neighbours;
-        }
-
-        /**
-         * "1 jump", "3 jumps"
-         * @param count
-         * @param word
-         * @returns {string}
-         */
-        static plural(count, word){
-            return `${count} ${word}${count === 1 ? '' : 's'}`;
         }
 
         /**
@@ -2352,9 +2364,9 @@ define([
         }
 
         /**
-         * wormholes of the selected system changed -> listeners of this map (Wormholes module)
+         * wormholes of the selected system changed -> listeners of this map (Scanning module)
          * -> listeners are per map, not per instance: they keep working when the region view is rebuilt
-         * @param systemWormholes   {systemId, name, rows, pilots, lastScanned, jove}, null: none selected or not in
+         * @param systemWormholes   {systemId, name, rows, pilots, lastScanned, signatures, jove}, null: none selected or not in
          *                          this region, undefined: not drawn yet (region data loading)
          */
         setSystemWormholes(systemWormholes){
@@ -2449,7 +2461,7 @@ define([
             let legendEl = Object.assign(document.createElement('div'), {className: 'pf-region-map-legend'});
             let svgIcon = content => `<svg width="34" height="18" viewBox="-17 -9 34 18">${content}</svg>`;
             let dot = (cls, extra = '') => `<g class="pf-region-map-node ${cls}">` +
-                `<circle class="pf-region-map-ring" r="8"/><circle class="pf-region-map-dot" r="5"/>${extra}</g>`;
+                `<circle class="pf-region-map-ring" r="8"/><circle class="pf-region-map-locator" r="6"/><circle class="pf-region-map-dot" r="5"/>${extra}</g>`;
             // system dot with icons inside, scaled down to fit the legend row
             let iconDot = (cls, icons) => {
                 let groupEl = svgEl('g', {class: `pf-region-map-node pf-region-map-sec-0 ${cls}`, transform: 'scale(0.55)'});
@@ -2465,17 +2477,17 @@ define([
                 ['Security', svgIcon([10, 5, 4, 1, 0].map((level, i) =>
                     `<circle cx="${-14 + i * 7}" cy="0" r="3" class="pf-region-map-sec-${level}" fill="currentColor"/>`).join('')),
                     'system color: 1.0 … 0.5 highsec, 0.4 … 0.1 lowsec, nullsec'],
-                ['Selected', svgIcon(dot('pf-region-map-sec-0 pf-region-map-node-active')), 'white ring: selected system (its details are below the map)'],
+                ['Selected', svgIcon(dot('pf-region-map-sec-0 pf-region-map-node-active')), 'white pulsing ring: selected system (its details are below the map)'],
                 ['Pilots', svgIcon(dot('pf-region-map-sec-0', badge(2))), 'pilots with access to this map in that system'],
                 ['Jove', svgIcon(dot('pf-region-map-sec-0 pf-region-map-node-jove',
                     `<g class="pf-region-map-jove" transform="translate(-6,-3) scale(0.7)">${RegionMap.getJoveSvg()}</g>`)),
                     'Jove Observatory (from the structures of the system, blue when zoomed in)'],
-                ['You', svgIcon(dot('pf-region-map-sec-0 pf-region-map-node-current', badge(3))), 'green circle around the pilots count: you are there (name in green)'],
+                ['You', svgIcon(dot('pf-region-map-sec-0 pf-region-map-node-current', badge(3))), 'you are there: green rings go out from the dot, green circle around the pilots count, name in green'],
                 // scans
                 ['Scanned', svgIcon(iconDot('pf-region-map-scan-fresh', 'scan')), `bright: signatures pasted in the last ${RegionMap.scanFreshAge / 3600}h`],
                 ['', svgIcon(iconDot('pf-region-map-scan-aging', 'scan')), `slightly dimmed: scanned in the last ${RegionMap.scanRecentAge / 3600}h`],
                 ['', svgIcon(iconDot('pf-region-map-scan-old', 'scan')), `dark: scanned in the last ${RegionMap.scanStaleAge / 3600}h`],
-                ['', svgIcon(iconDot('pf-region-map-scan-never', 'scan')), `muted (washed out): not scanned in ${RegionMap.scanStaleAge / 3600}h or never (the Wormholes module shows the age)`],
+                ['', svgIcon(iconDot('pf-region-map-scan-never', 'scan')), `muted (washed out): not scanned in ${RegionMap.scanStaleAge / 3600}h or never (the Scanning module shows the age)`],
                 // wormholes: icon in the dot, glow, card rows and lines share the color
                 ['Wormholes', svgIcon(iconDot('pf-region-map-node-wh pf-region-map-wh-normal', 'wh')),
                     'wormholes here (icon and glow: most urgent wormhole)'],
@@ -2485,7 +2497,7 @@ define([
                     'wanted wormholes (tags, lines and cards): 🛸 drifter space, 🔹 frigates only (S holes and C13), ✨ Wolf-Rayet. The share button lists them'],
                 ['', `<svg width="230" height="36" viewBox="0 0 230 36">${RegionMap.newWormholeCard([
                     {label: 'C5 J115522', size: 'L', used: 0.1, mass: 'stable', state: 'new', text: '', to: '', name: 'abc-123', type: '', connectionId: 1}
-                ], 'G-5EN2 ⇄ C5 J115522').outerHTML}</svg>`, 'card of a clicked wormhole (the selected system\'s wormholes are in the Wormholes module below the map): ' +
+                ], 'G-5EN2 ⇄ C5 J115522').outerHTML}</svg>`, 'card of a clicked wormhole (the selected system\'s wormholes are in the Scanning module below the map): ' +
                     'signature ID on this side, size, time left, lifetime and mass. Click S/M/L/XL, 1d/4h/1h or a mass bar to set it', true],
                 ['', '<span class="pf-region-map-legend-size">1d 4h 1h</span>', 'lifetime seen in game (show info): under 1 day, 4 hours, 1 hour left. ' +
                     'The countdown is capped from when it was set, so set it again when it changes'],
@@ -2587,6 +2599,7 @@ define([
     RegionMap.scanFreshAge = 4 * 3600;                              // s since the last scan: older -> slightly dimmed dot
     RegionMap.scanRecentAge = 12 * 3600;                            // s since the last scan: older -> dark dot
     RegionMap.scanStaleAge = 24 * 3600;
+    RegionMap.scanLevels = ['fresh', 'aging', 'old', 'never'];
     RegionMap.interestIcons = {drifter: '🛸', frigate: '🔹', wolfRayet: '✨'};   // map tags and card rows
     RegionMap.interestTags = Object.fromEntries(Object.entries({drifter: 'drifter', frigate: 'frigates only', wolfRayet: 'Wolf-Rayet'})
         .map(([key, name]) => [key, `${RegionMap.interestIcons[key]} ${name}`]));    // share report
@@ -2598,7 +2611,7 @@ define([
     RegionMap.whNewAge = 2 * 3600;                                  // s since the wormhole sig was found: "new"
     // lifetime stages seen in game, least to most advanced -> type: time cap from when it was set, timestamp field,
     // card button, hover and report text
-    RegionMap.instances = new Map();                                // mapId => RegionMap (Wormholes module, see getInstance())
+    RegionMap.instances = new Map();                                // mapId => RegionMap (Scanning module, see getInstance())
     RegionMap.getInstance = mapId => RegionMap.instances.get(parseInt(mapId)) || null;
     RegionMap.systemWormholesListeners = new Map();                 // mapId => Set of listeners, see onSystemWormholes()
     RegionMap.whSizes = [['S', 'wh_jump_mass_s'], ['M', 'wh_jump_mass_m'], ['L', 'wh_jump_mass_l'], ['XL', 'wh_jump_mass_xl']];
