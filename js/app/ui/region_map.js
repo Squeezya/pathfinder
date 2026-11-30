@@ -2703,7 +2703,7 @@ define([
                 ['Jove', svgIcon(dot('pf-region-map-sec-0 pf-region-map-node-jove',
                     `<g class="pf-region-map-jove" transform="translate(-6,-3) scale(0.7)">${RegionMap.getJoveSvg()}</g>`)),
                     'Jove Observatory (from the structures of the system, blue when zoomed in)'],
-                ['You', svgIcon(dot('pf-region-map-sec-0 pf-region-map-node-current', badge(3))), 'you are there: green rings go out from the dot, green circle around the pilots count, name in green'],
+                ['You', svgIcon(dot('pf-region-map-sec-0 pf-region-map-node-current', badge(3))), 'you are there: green rings go out from the dot, green outline on the pilots count (or docked badge), name in green'],
                 // scans
                 ['Scanned', svgIcon(iconDot('pf-region-map-scan-fresh', 'scan')), `bright: signatures pasted in the last ${RegionMap.scanFreshAge / 3600}h`],
                 ['', svgIcon(iconDot('pf-region-map-scan-aging', 'scan')), `slightly dimmed: scanned in the last ${RegionMap.scanRecentAge / 3600}h`],
@@ -2825,8 +2825,8 @@ define([
     RegionMap.maxOrbitShips = 8;                                    // ship symbols around a system dot (the badge has the count)
     RegionMap.shipCategoryId = 6;                                   // EVE category of ships
     RegionMap.hullGroups = {                                        // hull class => ship groupIds (EVE SDE)
-        capsule: [29, 31, 237, 2001, 5087],
-        frigate: [25, 324, 830, 831, 834, 893, 1022, 1283, 1527],
+        capsule: [29, 31],
+        frigate: [25, 237, 2001, 324, 830, 831, 834, 893, 1022, 1283, 1527],
         destroyer: [420, 541, 1305, 1534],
         cruiser: [26, 358, 832, 833, 894, 906, 963, 1972],
         battlecruiser: [419, 540, 1201],
