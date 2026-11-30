@@ -59,6 +59,29 @@
     color: colors.$teal-lightest;
   }
 
+  // share and pilots: after the map actions, a bit apart
+  &.pf-region-map-tabtool-group {
+    margin-left: 12px;
+  }
+
+  // pilots of the map: green when you are alone, orange when others are on the map
+  &.pf-region-map-tabtool-pilots > a {
+    color: colors.$teal-lightest;
+  }
+
+  &.pf-region-map-pilots-alone > a {
+    color: colors.$green;
+  }
+
+  &.pf-region-map-pilots-others > a {
+    color: colors.$orange;
+
+    .badge {
+      color: colors.$gray-darkest;
+      background-color: colors.$orange;
+    }
+  }
+
   &.pf-region-map-tabinfo {
     margin-left: auto;  // tools on the right, before the "add" tab
     align-self: center;
@@ -99,33 +122,11 @@
   }
 }
 
-// region maps: the "Nearby" overlay opens from its tab tool -> no handle on the map, hidden when closed
-// -> region view: top right (no other overlays there). Maximized: below the floating tools
+// region maps: the map pilots list (tab tool) replaces the "Nearby" overlay, maximize is a tab tool
 .pf-map-area-region {
-  &:not(.pf-map-area-region-standard) .pf-map-overlay-local {
-    top: 6px;
-  }
-
-  &.pf-map-tab-content-area-maximized .pf-map-overlay-local {
-    top: 48px;
-  }
-
-  .pf-map-overlay-local {
-    &:not(.pf-map-overlay-local-open) {
-      display: none;
-    }
-
-    .pf-map-overlay-local-main {
-      display: none;
-    }
-
-    .pf-map-overlay-local-content {
-      margin-right: 0;
-    }
-  }
-
+  .pf-map-overlay-local,
   .pf-map-overlay-maximize {
-    display: none;
+    display: none !important;
   }
 }
 
@@ -201,8 +202,9 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
   background: #0b0f14;
 }
 
-// legend: drops down from its "?" tool next to the map tabs (outside the map, sized to the window)
-.pf-region-map-legend {
+// legend and pilots list: drop down from their tools next to the map tabs (outside the map, sized to the window)
+.pf-region-map-legend,
+.pf-region-map-dropdown {
   display: none;
   position: absolute;
   top: 100%;
@@ -216,7 +218,7 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
   padding: 6px 10px;
   font-size: 11px;
   color: colors.$gray-lighter;
-  background: rgba(#0b0f14, 0.92);
+  background: rgba(#0b0f14, 0.97);
   border: 1px solid colors.$gray-dark;
   border-radius: 3px;
   overflow-y: auto;
@@ -268,8 +270,45 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
   }
 }
 
-// the tab bar is below the map tab content (z-index): above it while the legend is open
-.pf-map-tab-bar:has(.pf-region-map-legend.in) {
+// map pilots list
+.pf-region-map-pilots-list {
+  min-width: 260px;
+
+  .pf-region-map-pilots-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 2px 0;
+    white-space: nowrap;
+    cursor: pointer;
+
+    &:hover {
+      color: colors.$orange;
+    }
+  }
+
+  .pf-region-map-shape-icon {
+    margin-right: 0;
+    flex: 0 0 auto;
+  }
+
+  .pf-region-map-pilots-name {
+    color: colors.$gray-lightest;
+  }
+
+  .pf-region-map-pilots-system {
+    color: colors.$teal-lightest;
+  }
+
+  .pf-region-map-pilots-ship,
+  .pf-region-map-pilots-empty {
+    color: colors.$gray-light;
+  }
+}
+
+// the tab bar is below the map tab content (z-index): above it while a dropdown is open
+.pf-map-tab-bar:has(.pf-region-map-legend.in),
+.pf-map-tab-bar:has(.pf-region-map-dropdown.in) {
   z-index: 101;
 }
 

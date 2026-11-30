@@ -60,18 +60,23 @@ define([
             let infoListEl = Object.assign(document.createElement('li'), {className: 'pf-region-map-tabtool pf-region-map-tabinfo'});
             this._infoEl = document.createElement('span');
             infoListEl.append(this._infoEl);
-            this._shareEl = newTool('fa-share-alt', 'Share the interesting wormholes of the region (drifter space, small ship holes) as text for Discord (markdown)');
+            // map actions (also on the maximized map) ...
             this._fitEl = newTool('fa-expand-arrows-alt', 'Fit the whole region');
             this._toggleEl = newTool('fa-sitemap', 'Switch to the standard map (boxes and connections, read-only). Click again for the region view');
             this._legendButtonEl = newTool('fa-question', 'Legend');
             // maximize map (if available, see MapUtil.toggleMapMaximized())
             this._maximizeEl = typeof MapUtil.toggleMapMaximized === 'function' ? newTool('fa-expand', 'Maximize map (Esc: restore)') : null;
-            // "Nearby" pilots: opens the local overlay of the map (its own handle is hidden on region maps)
-            this._nearbyEl = newTool('fa-users', 'Nearby: pilots around your location');
-            this._nearbyCountEl = Object.assign(document.createElement('span'), {className: 'badge'});
-            this._nearbyEl.firstChild.append(this._nearbyCountEl);
-            this._tabToolEls = [infoListEl, this._shareEl, this._fitEl, this._toggleEl, this._legendButtonEl, this._maximizeEl, this._nearbyEl]
-                .filter(el => el);
+            this._mapToolEls = [this._fitEl, this._toggleEl, this._legendButtonEl, this._maximizeEl].filter(el => el);
+            // ... then (not on the maximized map) share and the pilots of the map
+            this._shareEl = newTool('fa-share-alt', 'Share the interesting wormholes of the region (drifter space, small ship holes) as text for Discord (markdown)');
+            this._shareEl.classList.add('pf-region-map-tabtool-group');
+            this._pilotsEl = newTool('fa-users', 'Pilots on this map');
+            this._pilotsEl.classList.add('pf-region-map-tabtool-pilots');
+            this._pilotsCountEl = Object.assign(document.createElement('span'), {className: 'badge'});
+            this._pilotsEl.firstChild.append(this._pilotsCountEl);
+            this._pilotsListEl = Object.assign(document.createElement('div'), {className: 'pf-region-map-dropdown pf-region-map-pilots-list'});
+            this._pilotsEl.append(this._pilotsListEl);
+            this._tabToolEls = [infoListEl, ...this._mapToolEls, this._shareEl, this._pilotsEl];
             // maximized map: the tab bar is covered -> the tools float on the map
             this._floatingToolsEl = Object.assign(document.createElement('ul'), {className: 'nav nav-tabs pf-region-map-tabtools-floating'});
 
@@ -99,6 +104,13 @@ define([
             // legend: drops down from its tool (outside the map, not cut by a low map)
             this._legendButtonEl.append(this._legendEl);
             this._legendEl.addEventListener('click', e => e.stopPropagation());
+            this._pilotsListEl.addEventListener('click', e => {
+                e.stopPropagation();
+                let rowEl = e.target.closest('[data-system-id]');
+                if(rowEl){
+                    this.focusSystem(parseInt(rowEl.dataset.systemId));
+                }
+            });
             areaEl.append(this._wrapperEl, this._floatingToolsEl);
             this.attachTabTools();
 
@@ -393,11 +405,16 @@ define([
                 this._tabBarEl = tabBarEl;
                 $(tabBarEl).on(`shown.bs.tab.pfRegionMap${this._mapId}`, () => this.updateTabTools());
             }
+            // all tools in the tab bar, before the add/settings tabs. Maximized: the map actions float on the map
+            if(this._tabBarEl && this._tabToolEls[0].parentNode !== this._tabBarEl){
+                let beforeEl = this._tabBarEl.querySelector(':scope > .noSort');
+                this._tabToolEls.forEach(el => this._tabBarEl.insertBefore(el, beforeEl));
+            }
             let maximized = this.isMaximized();
-            let parentEl = maximized ? this._floatingToolsEl : this._tabBarEl;
-            if(parentEl && this._tabToolEls[0].parentNode !== parentEl){
-                let beforeEl = maximized ? null : parentEl.querySelector(':scope > .noSort');
-                this._tabToolEls.forEach(el => parentEl.insertBefore(el, beforeEl));
+            let mapToolsParentEl = maximized ? this._floatingToolsEl : this._tabBarEl;
+            if(mapToolsParentEl && this._mapToolEls[0].parentNode !== mapToolsParentEl){
+                let beforeEl = maximized ? null : this._shareEl;
+                this._mapToolEls.forEach(el => mapToolsParentEl.insertBefore(el, beforeEl));
             }
             this.updateTabTools();
         }
@@ -424,12 +441,71 @@ define([
                 iconEl.classList.toggle('fa-compress', maximized);
             }
 
-            let local = RegionMap.localOverlay;
-            let overlayEl = this._areaEl.querySelector('.' + local.overlayClass);
-            let usersEl = overlayEl ? overlayEl.querySelector('.' + local.usersClass) : null;
-            this._nearbyEl.classList.toggle('hidden', !shown || !overlayEl);
-            this._nearbyCountEl.textContent = usersEl ? usersEl.textContent : '';
-            this._nearbyEl.classList.toggle(RegionMap.toolOnClass, !!overlayEl && overlayEl.classList.contains(local.openClass));
+            // pilots of the map: count, alone (only you) or not
+            let pilots = this.getMapPilots();
+            let alone = pilots.length <= 1;
+            this._pilotsCountEl.textContent = pilots.length;
+            this._pilotsEl.classList.toggle('pf-region-map-pilots-alone', alone);
+            this._pilotsEl.classList.toggle('pf-region-map-pilots-others', !alone);
+            this._pilotsEl.firstChild.title = alone ? 'Pilots on this map: only you' : `Pilots on this map: ${pilots.length}`;
+            if(this._pilotsListEl.classList.contains('in')){
+                this.drawPilotsList(pilots);
+            }
+        }
+
+        /**
+         * pilots of this map (map user data): all systems, also outside the region
+         * @returns {Array}  [{name, ship, hull, docked, stationKind, station, systemId, systemName}] by system, name
+         */
+        getMapPilots(){
+            let pilots = [];
+            for(let systemUserData of (Util.getObjVal(Util.getCurrentMapUserData(this._mapId) || {}, 'data.systems') || [])){
+                for(let user of (systemUserData.user || [])){
+                    let structureName = Util.getObjVal(user, 'log.structure.name');
+                    pilots.push({
+                        name: user.name || '',
+                        ship: Util.getObjVal(user, 'log.ship.typeName') || '',
+                        hull: RegionMap.getHullClass(Util.getObjVal(user, 'log.ship.typeId')),
+                        docked: !!(Util.getObjVal(user, 'log.station.id') || Util.getObjVal(user, 'log.structure.id')),
+                        stationKind: RegionMap.getStationKind(Util.getObjVal(user, 'log.structure.type.id')),
+                        station: structureName || Util.getObjVal(user, 'log.station.name') || '',
+                        systemId: systemUserData.id,
+                        systemName: Util.getObjVal(user, 'log.system.name') || ''
+                    });
+                }
+            }
+            return pilots.sort((a, b) => a.systemName.localeCompare(b.systemName) || a.name.localeCompare(b.name));
+        }
+
+        /**
+         * pilots list (drops down from the pilots tool): system, pilot, ship (outline) or station when docked
+         * -> click a row: select the system in the region view and center on it
+         * @param pilots    see getMapPilots()
+         */
+        drawPilotsList(pilots){
+            let key = JSON.stringify(pilots);
+            if(key === this._pilotsListKey){
+                return;
+            }
+            this._pilotsListKey = key;
+            let rowEls = pilots.map(pilot => {
+                let rowEl = Object.assign(document.createElement('div'), {className: 'pf-region-map-pilots-row'});
+                rowEl.dataset.systemId = pilot.systemId;
+                rowEl.insertAdjacentHTML('beforeend', RegionMap.getShapeIconSvg(pilot));
+                rowEl.append(
+                    Object.assign(document.createElement('span'), {className: 'pf-region-map-pilots-name', textContent: pilot.name}),
+                    Object.assign(document.createElement('span'), {className: 'pf-region-map-pilots-system', textContent: pilot.systemName}),
+                    Object.assign(document.createElement('span'), {
+                        className: 'pf-region-map-pilots-ship',
+                        textContent: pilot.docked ? `docked${pilot.station ? ' · ' + pilot.station : ''}` : pilot.ship
+                    })
+                );
+                return rowEl;
+            });
+            if(!rowEls.length){
+                rowEls.push(Object.assign(document.createElement('div'), {className: 'pf-region-map-pilots-empty', textContent: 'no pilots on this map'}));
+            }
+            this._pilotsListEl.replaceChildren(...rowEls);
         }
 
         // layout -----------------------------------------------------------------------------------------------------
@@ -2267,8 +2343,10 @@ define([
             if(this._maximizeEl){
                 onTool(this._maximizeEl, () => MapUtil.toggleMapMaximized($(this._areaEl)));
             }
-            onTool(this._nearbyEl, () => {
-                $(this._areaEl).find('.' + RegionMap.localOverlay.toggleClass).trigger('click');
+            onTool(this._pilotsEl, () => {
+                let show = this._pilotsListEl.classList.toggle('in');
+                this._pilotsEl.classList.toggle(RegionMap.toolOnClass, show);
+                this._pilotsListKey = null;
                 this.updateTabTools();
             });
             // maximize/restore (also Esc, Alt+M): tools between tab bar and map
@@ -3015,12 +3093,6 @@ define([
     RegionMap.dotRadiusMin = 4;                                     // px, zoomed out
     RegionMap.dotRadiusMax = 22;                                    // px, zoomed in
     RegionMap.toolOnClass = 'pf-region-map-tabtool-on';            // tab tool (legend, standard view, nearby) is on
-    RegionMap.localOverlay = {                                      // "Nearby" overlay of the map (see app/map/local.js)
-        overlayClass: 'pf-map-overlay-local',
-        toggleClass: 'pf-map-overlay-local-main',
-        openClass: 'pf-map-overlay-local-open',
-        usersClass: 'pf-map-overlay-local-users'
-    };
     RegionMap.updateInterval = 3000;                                // ms between redraws of dynamic data
     RegionMap.standardViewClass = 'pf-map-area-region-standard';    // map area class: standard map shown
     RegionMap._regionCache = new Map();
