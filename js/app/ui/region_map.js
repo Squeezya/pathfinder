@@ -745,6 +745,27 @@ define([
         }
 
         /**
+         * scan age level (dot colors on the map, Scanning module)
+         * @param scanAge   s since the last scan, Infinity: never
+         * @returns {string}    fresh, aging, old, never (see RegionMap.scanLevels)
+         */
+        static getScanLevel(scanAge){
+            return scanAge < RegionMap.scanFreshAge ? 'fresh' : (scanAge < RegionMap.scanRecentAge ? 'aging' :
+                (scanAge < RegionMap.scanStaleAge ? 'old' : 'never'));
+        }
+
+        /**
+         * "1 jump", "3 jumps"
+         * @param count
+         * @param word
+         * @param pluralWord    if not word + "s"
+         * @returns {string}
+         */
+        static plural(count, word, pluralWord = word + 's'){
+            return `${count} ${count === 1 ? word : pluralWord}`;
+        }
+
+        /**
          * color level of the time fill (wormhole tags, card rows) by the time left
          * -> eol: under 4h (marked or by its lifetime), late: 2/3 used, mid: 1/3 used, fresh: less
          * @param row       getWormholes() row
@@ -1397,11 +1418,10 @@ define([
                 let lastScanned = Util.getObjVal(mapData.systems.get(systemId) || {}, 'lastScanned') || 0;
                 // -> only systems of this region: border systems (other regions) keep their plain security color
                 let scanAge = lastScanned ? Math.max(0, Date.now() / 1000 - lastScanned) : Infinity;
-                let scanned = !node.border;
-                el.classList.toggle('pf-region-map-scan-fresh', scanned && scanAge < RegionMap.scanFreshAge);
-                el.classList.toggle('pf-region-map-scan-aging', scanned && scanAge >= RegionMap.scanFreshAge && scanAge < RegionMap.scanRecentAge);
-                el.classList.toggle('pf-region-map-scan-old', scanned && scanAge >= RegionMap.scanRecentAge && scanAge < RegionMap.scanStaleAge);
-                el.classList.toggle('pf-region-map-scan-never', scanned && scanAge >= RegionMap.scanStaleAge);
+                let scanLevel = node.border ? '' : RegionMap.getScanLevel(scanAge);
+                for(let level of RegionMap.scanLevels){
+                    el.classList.toggle(`pf-region-map-scan-${level}`, level === scanLevel);
+                }
                 // wormholes (from signatures) ---------------------------------------------------------------------
                 let wormholes = RegionMap.getWormholes(mapData.systems.get(systemId), mapData);
                 if(wormholes.length){
@@ -2429,6 +2449,7 @@ define([
     RegionMap.scanFreshAge = 4 * 3600;                              // s since the last scan: older -> slightly dimmed dot
     RegionMap.scanRecentAge = 12 * 3600;                            // s since the last scan: older -> dark dot
     RegionMap.scanStaleAge = 24 * 3600;
+    RegionMap.scanLevels = ['fresh', 'aging', 'old', 'never'];
     RegionMap.interestIcons = {drifter: '🛸', frigate: '🔹', wolfRayet: '✨'};   // map tags and card rows
     RegionMap.interestTags = Object.fromEntries(Object.entries({drifter: 'drifter', frigate: 'frigates only', wolfRayet: 'Wolf-Rayet'})
         .map(([key, name]) => [key, `${RegionMap.interestIcons[key]} ${name}`]));    // share report

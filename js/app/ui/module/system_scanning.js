@@ -125,7 +125,7 @@ define([
                 let pilotsEl = Object.assign(document.createElement('div'), {className: this._config.pilotsClass});
                 pilotsEl.append(Object.assign(document.createElement('div'), {
                     className: this._config.subheadClass,
-                    textContent: `${SystemScanningModule.plural(systemWormholes.pilots.length, 'pilot')} here`
+                    textContent: `${RegionMap.plural(systemWormholes.pilots.length, 'pilot')} here`
                 }));
                 for(let pilot of systemWormholes.pilots){
                     let pilotEl = document.createElement('div');
@@ -155,18 +155,19 @@ define([
             };
             let signatures = systemWormholes.signatures;
             let scanAge = systemWormholes.lastScanned ? Math.max(0, Date.now() / 1000 - systemWormholes.lastScanned) : Infinity;
-            let scanLevel = scanAge < RegionMap.scanFreshAge ? 'fresh' : (scanAge < RegionMap.scanRecentAge ? 'aging' :
-                (scanAge < RegionMap.scanStaleAge ? 'old' : 'never'));
+            // "by": who changed the signatures last, only if that was this scan (not a later edit of one signature)
+            let scannedBy = signatures && signatures.lastBy &&
+                Math.abs((signatures.lastUpdated || 0) - systemWormholes.lastScanned) < SystemScanningModule.sameScanTime;
             stat(scanAge === Infinity ? 'never scanned' :
-                `scanned ${RegionMap.formatAge(scanAge)} ago` + (signatures && signatures.lastBy ? ` by ${signatures.lastBy}` : ''),
-            `${this._config.statClass}-scan-${scanLevel}`, 'last signature paste or change in this system');
+                `scanned ${RegionMap.formatAge(scanAge)} ago` + (scannedBy ? ` by ${signatures.lastBy}` : ''),
+            `${this._config.statClass}-scan-${RegionMap.getScanLevel(scanAge)}`, 'last signature paste or add in this system');
             if(signatures){
-                stat(SystemScanningModule.plural(signatures.total, 'signature'));
+                stat(RegionMap.plural(signatures.total, 'signature'));
                 if(signatures.unknown){
                     stat(`${signatures.unknown} to identify`, `${this._config.statClass}-todo`, 'signatures without a group yet: probe them');
                 }
-                stat(SystemScanningModule.plural(signatures.wormholes, 'wormhole'));
-                stat(`${signatures.anomalies} ${signatures.anomalies === 1 ? 'anomaly' : 'anomalies'}`, '', 'combat and ore sites');
+                stat(RegionMap.plural(signatures.wormholes, 'wormhole'));
+                stat(RegionMap.plural(signatures.anomalies, 'anomaly', 'anomalies'), '', 'combat and ore sites');
             }
             if(systemWormholes.jove){
                 stat('Jove Observatory', `${this._config.statClass}-jove`);
@@ -313,7 +314,7 @@ define([
         }
     };
 
-    SystemScanningModule.plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;  // "1 pilot", "3 pilots"
+    SystemScanningModule.sameScanTime = 120;                                    // s: signature change this close to the scan = same scan
 
     SystemScanningModule.isPlugin = false;                                     // module is not defined as 'plugin'
     SystemScanningModule.scope = 'system';                                     // module scope controls how module gets updated and what type of data is injected
@@ -326,7 +327,7 @@ define([
         sortTargetAreas: ['a', 'b', 'c'],                                       // sortable areas where module can be dragged into
         headline: 'Scanning',
 
-        infoClass: 'pf-system-scanning-info',                                  // scan age, Jove (header)
+        infoClass: 'pf-system-scanning-info',                                  // header: "showing <system>" (data of another system)
         tableClass: 'pf-system-scanning-table',
         rowClass: 'pf-system-scanning-row',                                    // + -<state>, -eol, -static
         sigClass: 'pf-system-scanning-sig',
