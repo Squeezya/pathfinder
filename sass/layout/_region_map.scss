@@ -275,10 +275,13 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
     gap: 6px;
     padding: 2px 0;
     white-space: nowrap;
-    cursor: pointer;
 
-    &:hover {
-      color: colors.$orange;
+    &[data-system-id] {
+      cursor: pointer;
+
+      &:hover .pf-region-map-pilots-name {
+        color: colors.$orange;
+      }
     }
   }
 

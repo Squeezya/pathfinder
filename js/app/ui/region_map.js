@@ -413,6 +413,7 @@ define([
             let maximized = this.isMaximized();
             let mapToolsParentEl = maximized ? this._floatingToolsEl : this._tabBarEl;
             if(mapToolsParentEl && this._mapToolEls[0].parentNode !== mapToolsParentEl){
+                this.closeDropdowns();
                 let beforeEl = maximized ? null : this._shareEl;
                 this._mapToolEls.forEach(el => mapToolsParentEl.insertBefore(el, beforeEl));
             }
@@ -434,6 +435,7 @@ define([
             let shown = !!paneEl && paneEl.classList.contains('active');
             this._tabToolEls.forEach(el => el.classList.toggle('hidden', !shown));
             if(!shown){
+                this.closeDropdowns();
                 return;
             }
 
@@ -444,13 +446,16 @@ define([
                 iconEl.classList.toggle('fa-compress', maximized);
             }
 
-            // pilots of the map: count, alone (only you) or not
+            // pilots of the map: count, only you or others too
             let pilots = this.getMapPilots();
-            let alone = pilots.length <= 1;
+            let characterId = Util.getCurrentCharacterId();
+            let others = pilots.filter(pilot => pilot.id !== characterId).length;
+            let alone = pilots.length > 0 && !others;
             this._pilotsCountEl.textContent = pilots.length;
             this._pilotsEl.classList.toggle('pf-region-map-pilots-alone', alone);
-            this._pilotsEl.classList.toggle('pf-region-map-pilots-others', !alone);
-            this._pilotsEl.firstChild.title = alone ? 'Pilots on this map: only you' : `Pilots on this map: ${pilots.length}`;
+            this._pilotsEl.classList.toggle('pf-region-map-pilots-others', others > 0);
+            this._pilotsEl.firstChild.title = alone ? 'Pilots on this map: only you' :
+                (pilots.length ? `Pilots on this map: ${pilots.length} (${others} other${others === 1 ? '' : 's'})` : 'Pilots on this map: none');
             if(this._pilotsListEl.classList.contains('in')){
                 this.drawPilotsList(pilots);
             }
@@ -461,8 +466,23 @@ define([
          * @returns {Array}  see RegionMap.newPilot(), by system and name
          */
         getMapPilots(){
-            return [].concat(...this.getMapData().pilots.values())
-                .sort((a, b) => a.systemName.localeCompare(b.systemName) || a.name.localeCompare(b.name));
+            let pilots = [];
+            for(let systemUserData of (Util.getObjVal(Util.getCurrentMapUserData(this._mapId) || {}, 'data.systems') || [])){
+                for(let user of (systemUserData.user || [])){
+                    pilots.push(RegionMap.newPilot(user, systemUserData.id));
+                }
+            }
+            return pilots.sort((a, b) => a.systemName.localeCompare(b.systemName) || a.name.localeCompare(b.name));
+        }
+
+        /**
+         * close the legend and the pilots list (tools hidden or moved)
+         */
+        closeDropdowns(){
+            for(let [listEl, toolEl] of [[this._legendEl, this._legendButtonEl], [this._pilotsListEl, this._pilotsEl]]){
+                listEl.classList.remove('in');
+                toolEl.classList.remove(RegionMap.toolOnClass);
+            }
         }
 
         /**
@@ -478,7 +498,10 @@ define([
             this._pilotsListKey = key;
             let rowEls = pilots.map(pilot => {
                 let rowEl = Object.assign(document.createElement('div'), {className: 'pf-region-map-pilots-row'});
-                rowEl.dataset.systemId = pilot.systemId;
+                // in the region view: click selects and centers the system
+                if(this._layout && this._layout.nodes.has(pilot.systemId)){
+                    rowEl.dataset.systemId = pilot.systemId;
+                }
                 rowEl.insertAdjacentHTML('beforeend', RegionMap.getShapeIconSvg(pilot));
                 rowEl.append(
                     Object.assign(document.createElement('span'), {className: 'pf-region-map-pilots-name', textContent: pilot.name}),
@@ -2047,6 +2070,7 @@ define([
             this.placeLabels();
 
             this._infoEl.textContent = `${this._regionData.name} · ${RegionMap.plural(whCount, 'wormhole connection')} in this region`;
+            this._fitEl.firstChild.title = `Fit the whole region (${this._infoEl.textContent})`;  // narrow screens: no info
             this.drawSelected(mapData);
         }
 
