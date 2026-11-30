@@ -678,10 +678,10 @@ define([
          * @param el        node element
          * @param hulls     hull classes of the pilots in space, see getHullClass()
          * @param docked    docked pilots
-         * @param stationTypeId station or structure type of the (first) docked pilot, 0: unknown
+         * @param stationKind station kind of the (first) docked pilot, see getStationKind()
          */
-        drawPilotMarks(el, hulls, docked, stationTypeId){
-            let key = `${hulls.join(',')}|${docked}|${stationTypeId}`;
+        drawPilotMarks(el, hulls, docked, stationKind){
+            let key = `${hulls.join(',')}|${docked}|${stationKind}`;
             let marksEl = el.querySelector('.pf-region-map-pilots');
             if(marksEl && marksEl.dataset.key === key){
                 return;
@@ -710,7 +710,7 @@ define([
                 marksEl.insertAdjacentHTML('beforeend', RegionMap.getCountBadgeSvg(hulls.length, r + 1, -r - 1, 7));
             }
             if(docked){
-                marksEl.insertAdjacentHTML('beforeend', RegionMap.getDockedSvg(docked, r + 5, r - 1, stationTypeId));
+                marksEl.insertAdjacentHTML('beforeend', RegionMap.getDockedSvg(docked, r + 5, r - 1, stationKind));
             }
             el.insertBefore(marksEl, el.querySelector('.pf-region-map-labelblock'));
         }
@@ -719,7 +719,7 @@ define([
          * hull class of a ship type
          * -> ship groups of the types: Init.universeCategories (ships category, sent with the map init data)
          * @param typeId
-         * @returns {string}    bracket name (see RegionMap.brackets), unknown
+         * @returns {string}    hull class (see RegionMap.shapes), unknown
          */
         static getHullClass(typeId){
             if(!RegionMap._hullByTypeId){
@@ -739,34 +739,30 @@ define([
         }
 
         /**
-         * in-game bracket of a hull class (white with a dark outline, CCP's overview/space brackets)
-         * @param hull
-         * @param size  drawing units
+         * outline of a hull class or station kind, like the in-game overview brackets (light line, dark outline)
+         * -> drawn in a 12x12 box around 0,0, upright (see RegionMap.shapes)
+         * @param shape     hull class (getHullClass()) or station kind (getStationKind())
+         * @param size      drawing units
          * @returns {string}
          */
-        static getShipSvg(hull, size = 12){
-            if(!RegionMap.brackets[hull]){
-                return '<circle class="pf-region-map-ship-unknown" r="2.2"/>';
-            }
-            RegionMap.addBracketDefs();
-            return `<use href="#pf-region-map-bracket-${hull}" transform="scale(${size / 12})"/>`;
+        static getShipSvg(shape, size = 12){
+            let d = RegionMap.shapes[shape] || RegionMap.shapes.unknown;
+            let scale = size === 12 ? '' : ` transform="scale(${size / 12})"`;
+            return `<g${scale}><path class="pf-region-map-shape-halo" d="${d}"/><path class="pf-region-map-shape" d="${d}"/></g>`;
         }
 
         /**
-         * bracket images, once per page (<use> refers to them by id): 12x12 drawing units, centered
+         * station kind of a docked pilot: NPC station, or the Upwell structure by its type (size and kind)
+         * @param structureTypeId
+         * @returns {string}    station, citadelM|L|XL, engineeringM|L|XL, refineryM|L
          */
-        static addBracketDefs(){
-            if(document.getElementById('pf-region-map-brackets')){
-                return;
+        static getStationKind(structureTypeId){
+            structureTypeId = parseInt(structureTypeId) || 0;
+            if(!structureTypeId){
+                return 'station';
             }
-            let defsSvgEl = svgEl('svg', {id: 'pf-region-map-brackets', width: 0, height: 0, 'aria-hidden': 'true'});
-            defsSvgEl.style.position = 'absolute';
-            let defsEl = svgEl('defs', {});
-            for(let [name, src] of Object.entries(RegionMap.brackets)){
-                defsEl.append(svgEl('image', {id: `pf-region-map-bracket-${name}`, href: src, x: -6, y: -6, width: 12, height: 12}));
-            }
-            defsSvgEl.append(defsEl);
-            document.body.append(defsSvgEl);
+            return Object.keys(RegionMap.structureTypes).find(kind => RegionMap.structureTypes[kind].includes(structureTypeId)) ||
+                'citadelM';
         }
 
         /**
@@ -783,19 +779,16 @@ define([
         }
 
         /**
-         * docked pilots badge: icon of the station/structure type (CCP image server) + count (map and legend)
+         * docked pilots badge: outline of the station kind + count (map and legend)
          * @param count
          * @param x
          * @param y
-         * @param typeId    station or structure type, 0: station bracket
+         * @param stationKind   see getStationKind()
          * @returns {string}
          */
-        static getDockedSvg(count, x, y, typeId = 0){
-            let iconSvg = parseInt(typeId) ?
-                `<image href="${Util.eveImageUrl('types', parseInt(typeId), 32)}" x="-11" y="-6" width="12" height="12"/>` :
-                `<g transform="translate(-5,0)">${RegionMap.getShipSvg('station')}</g>`;
+        static getDockedSvg(count, x, y, stationKind = 'station'){
             return `<g class="pf-region-map-docked" transform="translate(${x},${y})"><rect x="-12" y="-7" width="24" height="14" rx="3"/>` +
-                iconSvg +
+                `<g transform="translate(-5,0)">${RegionMap.getShipSvg(stationKind, 10)}</g>` +
                 `<text x="6" text-anchor="middle" dominant-baseline="central">${parseInt(count) || 0}</text></g>`;
         }
 
@@ -865,7 +858,7 @@ define([
                     ship: Util.getObjVal(user, 'log.ship.typeName') || '',
                     hull: RegionMap.getHullClass(Util.getObjVal(user, 'log.ship.typeId')),
                     docked: !!(Util.getObjVal(user, 'log.station.id') || Util.getObjVal(user, 'log.structure.id')),
-                    stationTypeId: parseInt(Util.getObjVal(user, 'log.structure.type.id') || Util.getObjVal(user, 'log.station.typeId')) || 0
+                    stationKind: RegionMap.getStationKind(Util.getObjVal(user, 'log.structure.type.id'))
                 })).sort((x, y) => x.name.localeCompare(y.name)));
             }
 
@@ -1732,7 +1725,7 @@ define([
                 if(systemId === locationId && !pilots.length){
                     hulls = ['unknown'];
                 }
-                this.drawPilotMarks(el, hulls, docked, firstDocked ? firstDocked.stationTypeId : 0);
+                this.drawPilotMarks(el, hulls, docked, firstDocked ? firstDocked.stationKind : '');
             }
 
             // wormhole card: closed when another system gets selected (main map, modules, ...)
@@ -2715,8 +2708,8 @@ define([
                 ['Pilots', svgIcon(dot('pf-region-map-sec-0', badge(2))), 'pilots with access to this map in space in that system'],
                 ['', svgIcon(['frigate', 'cruiser', 'battleship', 'carrier', 'industrial'].map((hull, i) =>
                     `<g transform="translate(${-13 + i * 6.5},0)">${RegionMap.getShipSvg(hull, 7)}</g>`).join('')),
-                    'their ships fly around the dot, with the in-game bracket of the hull class (frigate, cruiser, battleship, carrier, industrial, ...)'],
-                ['Docked', svgIcon(RegionMap.getDockedSvg(2, 0, 0)), 'pilots docked: icon of the station or structure (the first one) and the count'],
+                    'their ships fly around the dot, drawn like the in-game brackets of the hull class (frigate, cruiser, battleship, carrier, industrial, ...)'],
+                ['Docked', svgIcon(RegionMap.getDockedSvg(2, 0, 0)), 'pilots docked: shape of the station (square) or Upwell structure (hexagon, bigger for bigger ones) and the count'],
                 ['Jove', svgIcon(dot('pf-region-map-sec-0 pf-region-map-node-jove',
                     `<g class="pf-region-map-jove" transform="translate(-6,-3) scale(0.7)">${RegionMap.getJoveSvg()}</g>`)),
                     'Jove Observatory (from the structures of the system, blue when zoomed in)'],
@@ -2861,27 +2854,45 @@ define([
         industrialcommand: [883, 941, 4902],
         miningbarge: [463, 543]
     };
-    // in-game brackets (CCP, EVE client res:/ui/texture/shared/brackets/<name>_32.png, station.png)
-    RegionMap.brackets = {
-        battlecruiser: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAGXRFWHRTb2Z0d2FyZQBBZG9iZSBJbWFnZVJlYWR5ccllPAAAAOFJREFUeNpiYBgFo2AUUAD+//8/H4QH0nIYmD8glj99+vQ5CNPVEciWy8nJdaioqBQAuefp4gh0y4FCGUDMARQSoLkjcFmOJE87RxCynKaOINZymjiCVMup7ghyLMfmCCA3AJc6JkIGHT169OajR48eAJkLgPgHsQ5gZGT8AKQ2QrkGZDsACm6QYjkpgIlhgMGoA1gIKTAwMJA/c+ZMgrGxsQMZ5ttT7ABVVVUFIKUwICEAzEqMQKphWLeqGAmUZvupYgkjoyPZaeD27dvUiP8EaElKchpwhGoeBaOAZgAgwADRIPnv6gjUcQAAAABJRU5ErkJggg==',
-        battleship: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAGXRFWHRTb2Z0d2FyZQBBZG9iZSBJbWFnZVJlYWR5ccllPAAAATVJREFUeNpiYBgFo4AC8P////kgPJCWw8D8AbH86dOnz0GYro5AtlxOTq5DRUWlAMg9TxdHoFsOFMoAYg6gkADNHYHLciR52jmCkOU0dQSxltPEEaRaTnVHELIcapEAIUcAuQG47GAi5IijR4/efPTo0QMgcwEQ/0C2AEjtB2FsjmBkZPwApDZCuQZkOwAKbuCw3ACK9+MKCUKAiYxogVsODJ0LIEyJI1gosdzGxgYUxBeA4v5AOgHqCEdo8FM3BHBZDsQbgBYmQtMIySFBlAOMjY1xWo6U6Mh2BN5suH379uOwGu/IkSPngcIN+LIVUjUNyoL90GzYQLYDYIAYy3G0FSh3ACmWY3MERQ4gx3J0R+BzACMhA4CJ6yF6giPVEVAzGshNiwEMlANqmDEKRsEwBQABBgAOibaZR7OUTgAAAABJRU5ErkJggg==',
-        capsule: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAGXRFWHRTb2Z0d2FyZQBBZG9iZSBJbWFnZVJlYWR5ccllPAAAAMFJREFUeNpiYBgFo2AUjIJRQAH4////fBAeSMthYP6AWP706dPnIExXRyBbLicn16GiolIA5J6niyPQLQcKZQAxB1BIgC6OwGY5khzcEUBuALFmMpHqiKNHj9589OjRAyBzARD/gIkzMjJ+AFIboVwDmjkACm4gW04JYCFHk7GxscCZM2ca0IQn0CMHoGc9ZHAeKQ000LzwOXLkyHmoRQ0gNhZx2mVFJEsCCInTCgTgsCSAHpaPglEwCkYBVQFAgAEAyDfZ9XmvBuIAAAAASUVORK5CYII=',
-        carrier: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAGXRFWHRTb2Z0d2FyZQBBZG9iZSBJbWFnZVJlYWR5ccllPAAAAPZJREFUeNpiYBgFFID////PB+GBtBwG5g+I5U+fPn0OwnR1BLLlcnJyHSoqKgVA7nm6OALdcqBQBhBzAIUEaO4IXJYjydPOEYQsp6kjiLWcJo4g1XKqOoJcy6niCEotp9gR1LAcmyOA3AB0eSZcGo8ePXrz0aNHD4DMBUD8g1wHMDIyfgBSG6FcA6IdAAU3KLGcGIDTAdbW1uoWFhYcVMjGAkDKn9ya7jzUAIrj/8iRI+eBQg10cwQOywPoEhJUsZxcR1DVclIdQRPLiXUETS0n5Ai6WI7LEXS1HIcj6Gs5tmY53S1HdsSAWY4EAgbS8lFAMQAIMACyRj6cz5mg0AAAAABJRU5ErkJggg==',
-        cruiser: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAGXRFWHRTb2Z0d2FyZQBBZG9iZSBJbWFnZVJlYWR5ccllPAAAAMVJREFUeNpiYBgFo2AUUAD+//8/H4QH0nIYmD8glj99+vQ5CNPVEciWy8nJdaioqBQAuefp4gh0y4FCGUDMARQSoLkjcFmOJE87RxCynKaOINZymjiCVMup7ghyLMfmCCA3AJc6JkIGHT169OajR48eAJkLgPgHsQ5gZGT8AKQ2QrkGZDsACm6QYjkpgIlhgMGoA1gIKTAwMJA/c+ZMgrGxsQMZ5ttT7ABVVVUFIKUwICEAzEqMQKphtOk1CkbBKKAlAAgwADz48ZFJ3SP6AAAAAElFTkSuQmCC',
-        destroyer: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAGXRFWHRTb2Z0d2FyZQBBZG9iZSBJbWFnZVJlYWR5ccllPAAAAL1JREFUeNpiYBgFo2AUjIKhDP7//z8fhAfSchiYPyCWP3369DkI09URyJbLycl1qKioFAC55+niCHTLgUIZQMwBFBKguSNwWY4kTztHELKcEkcwEmM5kEoAsXfs2HHi8+fPP93c3E7w8/P/wKGFH4gLoOwFjIyMidTKauSC+RSFABAEALEBhbF4AYg3DMrSlJFAFOyniiWMjI645FgIab59+7YCFdwASsQLSHYA1OUJo9XuKBgFo2BYA4AAAwDuOPZAKdxOvgAAAABJRU5ErkJggg==',
-        dreadnought: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAGXRFWHRTb2Z0d2FyZQBBZG9iZSBJbWFnZVJlYWR5ccllPAAAARxJREFUeNpiYBgFo4AC8P////kgPJCWw8D8AbH86dOnz0GYro5AtlxOTq5DRUWlAMg9TxdHoFsOFMoAYg6gkADNHYHLciR52jmCkOU0dQSxltPEEaRaTlVHkGs5VRxBqeUUO4IalmNzBJAbgC7PhEvj0aNHbz569OgBkLkAiH+Q6wBGRsYPQGojlGtAtAOg4AYllhMDmBgGGIw6gAWXhIGBgfyZM2cSjI2NHdCkJkATFtYUD6QKsEjZk5p18IHzUIvw5XmsAKisgagQAPqQEZviI0eO+FtbW4Oy0n6geY6wkIA6aD8o4IDZ94KNjc1GejTFzkN9Dfc50IHnoQ4PoFd78DzdLcfWKKW75ciOGDDLkUDAQFo+CigGAAEGAKzczqNJim5wAAAAAElFTkSuQmCC',
-        forceauxiliary: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAGXRFWHRTb2Z0d2FyZQBBZG9iZSBJbWFnZVJlYWR5ccllPAAAARtJREFUeNpiYBgFRIL////P/088mE+suSzEWg6kEp49e/bi6NGjN/Gptba2VpeSkkoA6mFgZGRMpJrPnz59+lxOTq4DKJQBxA64sIWFhQdQ+XlSQ4IUyzmI0CdAsSPItZwqjqDUcoocQS3LiXUEEz7NbGxsL4DUAiD+QY2sDMxBBkAqgJQ8D3K5ADV8f+TIkfNAoQaiHEANR1BkOaWOoIrl5DqCqpaT6ghyLGcixSHAukBCVVU1gYRseQGIN9C1OKZKMTxaF4z4usBgQOsCNBcPTF1ADUdQXCJS4giqFcfkOIJUyxmJMRBI7YcmTlDRupGAFn+QWmCCu2BjY7ORWsUxckgQBKQEOyMJ7gCVBaCKSIJuFdEooAcACDAAVWOwQScYFDwAAAAASUVORK5CYII=',
-        freighter: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAGXRFWHRTb2Z0d2FyZQBBZG9iZSBJbWFnZVJlYWR5ccllPAAAAZ9JREFUeNrsV7FugzAQhQihjJkZWLtGYgHB0G7dwifQrWM/IVu7tX9A+gfNxJgFxBjGdKuQoBk7dqPn1qmQhWufTduFkyzHoNx7tu/eHYYxmcC6rks7dUtF/i0ROExJ27bHoiieMcTDMDxzHCcBH4ZpmldoAn3wIAge67p+gfVBloDv+/OyLG+JDxEJ7rE3TfPquu4dPLqGMVe4vgWMvex1jAquTGJM8CESsIz772ZDfyABR+98A+NdlwDc/xtMW7pcCglQO4wBLrLZf+vMRMCSiWCYbhT9P9AAVJZiAr5jIxdhK/Bx8RMJLgHP877BIS2rKIq2GOQ8z1dQDwjxHSGBEY0uy7KSiBH5DY728HjNCgiykhIRuqdCtBYSOJkOOK+cSxNgwZF9QcojwRKwOFJ8uvMKxhOmLxjqA8j8hW0kUkc2tHOmQJ3zBvQBl7zq1/MttFinNAtKcIwKHtXSLNsHSEmxbdtHndIMcbNUyiQmjxcqu9dOZSwJLLgpS4KmUNXrbLj6z8j3Zyr/6QcK5thNJI8YURnH2flkv20fAgwA/mRRRowKgjEAAAAASUVORK5CYII=',
-        frigate: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAGXRFWHRTb2Z0d2FyZQBBZG9iZSBJbWFnZVJlYWR5ccllPAAAAJxJREFUeNpiYBgFo2AUjIKhDP7//z8fhAfSchiYPyCWP3369DkI09URyJbLycl1qKioFAC55+niCHTLgUIZQMwBFBKguSNwWY4kTztHELKcEkcwEmM5kEoAsXfs2HHi8+fPP93c3E7w8/P/wKGFH4gLoOwFjIyMidTKauSC+RSFABAEALEBhbF4AYg3jBbdo2AUjIJRMAoGJQAIMABD/+3i1WyW1AAAAABJRU5ErkJggg==',
-        industrial: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAGXRFWHRTb2Z0d2FyZQBBZG9iZSBJbWFnZVJlYWR5ccllPAAAAPhJREFUeNpiYBgFo2AUEAn+//8//z/xYD6x5rIQazmQSnj27NmLo0eP3sSn1traWl1KSioBqIeBkZExkWo+f/r06XM5ObkOoFAGEDvgwhYWFh5A5edJDQlSLOcgQp8AxY4g13KqOYISy7E5AsgNwKaGCZ8BoAT36NGjB0DmAiD+QaoDgInwA5DaCOUakOwAKLhBjuXEAqaBLl9GHTDgDmDElw3fv3//4e/fvw9EREQ+UGCHAggDc0QjkG4gqS4QFBQUwJV9qAVY8ORhRmwuHnYAXxrYT1WLGBkdSW4P3L59W4GKbkiAFulEpwFHqKZRMApGwfAGAAEGAJy+xoU1pcSFAAAAAElFTkSuQmCC',
-        industrialcommand: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAGXRFWHRTb2Z0d2FyZQBBZG9iZSBJbWFnZVJlYWR5ccllPAAAAUhJREFUeNpiYBgFo2AUEAD///+f/598MJ+Q+SyELAdSCc+ePXtx9OjRm6Q43NraWl1KSioBaAYDIyNjIskOQLbc0tJy4aNHjx4A+TeIdYCFhQXH8ePH20FmEHIEzmB/+vTpczk5uQ6gUAYQc5ARfQJAfJ7Y6KCq5WQ7gpqWY3MEkBuALMeETQMowUHjfAEQ/6DUAcD4/wCkNkK5BgQdAAU3qGE5IcA00OXMqANYiEnBQKqATPMnQBMg2UUxyPL96CmXBOAPNMMRnyNwOsDY2BhuOTBbXrCxsdlIis1HjhzxB9YHIIfvBzmClELj//bt24+DCiMQG2jQeaBwA3oBQmJNCiqE+qEFUQNBB8AAJZbjqs6JdgA1LMfmCKIcQE3L0R2B7gBGbAqBqfYhkHkBiDdQu3UFNbuBkNoAGpY9AQyjYBSMAiQAEGAA489NnZ/6iiAAAAAASUVORK5CYII=',
-        miningbarge: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAGXRFWHRTb2Z0d2FyZQBBZG9iZSBJbWFnZVJlYWR5ccllPAAAANxJREFUeNpiYBgFo2AUjAIiwf///+f/Jx7MJ9ZcFmItB1IJz549e3H06NGb+NRaW1urS0lJJQD1MDAyMiZSzedPnz59Licn1wEUygBiB1zYwsLCA6j8PKkhQYrlHEToE6DYEeRaTjVHUGI5NkcAuQHY1DDhMwCU4B49evQAyFwAxD9IdQAwEX4AUhuhXAOSHQAFN8ixnFjANNDly6gDBtwBjPiy4fv37z/8/fv3gYiIyAcK7FAAYWCOaATSDSTVBYKCggK4sg+1AAuePMyIzcWjYBSMglEw7ABAgAEAnPm+J1RtnyoAAAAASUVORK5CYII=',
-        miningfrigate: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAGXRFWHRTb2Z0d2FyZQBBZG9iZSBJbWFnZVJlYWR5ccllPAAAAMtJREFUeNpiYBgFo2AUjIJRQCT4/////P/Eg/nEmstCrOVAKuHZs2cvjh49ehOfWmtra3UpKakEoB4GRkbGRKr5/OnTp8/l5OQ6gEIZQOyAC1tYWHgAlZ8nNSTwOQDdcg4i9AjAHAHkBuBTy0SMI0DB/ujRowdA5gIg/kFIPTDoPwCpjVCuAcUOgIIbxFhOKmAa6Nw14A4gKhsaGBjInzlzJsHY2NiBBLPtqeYAVVVVBSClMCAhAEzRjECqYbQuGAWjYBSMgmELAAIMAMbUfwsvSTooAAAAAElFTkSuQmCC',
-        rookie: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAGXRFWHRTb2Z0d2FyZQBBZG9iZSBJbWFnZVJlYWR5ccllPAAAAIZJREFUeNpiYBgFo2AUjIJRQAH4//+/AAgPpOXnoVhgoCyHAfo5Atnyp0+fPgdhujkC3XI5ObkOFRWVAqTQoJ0jsFkOFM4AYg60KKG+I/BZjiNdUNcRhCzH5QhsatABIwnuAFkqAcQvgHgBEP/AoQ5kaQKS2hmjJeYoGAWjYBSMgkENAAIMAKsZyEeNPeIsAAAAAElFTkSuQmCC',
-        shuttle: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAGXRFWHRTb2Z0d2FyZQBBZG9iZSBJbWFnZVJlYWR5ccllPAAAALRJREFUeNpiYBgFo2AUjIJRMArIBP///08A4vtQnDAQFqMD2joE3eIjR46ct7CwmADCIDbNHILLYqBUAxAHALEACIeGhiZQ1SFEWowOqOcQoKb5MBMCAgJmELAYwyG5ubkFyI4HihlgU8hIyBFAKuHZs2cv/v37t1JGRuYDCX7wB1l69OjRCzY2NhuB7AtAvIGikCAVQH0OCzkGkkMACQTgCkIiAHk+HwWjYBSMglFALwAQYAA9xBOB4bIR6wAAAABJRU5ErkJggg==',
-        station: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAGXRFWHRTb2Z0d2FyZQBBZG9iZSBJbWFnZVJlYWR5ccllPAAAAFJJREFUeNpiYBhowAhj3LlzexMpGlVUVP1ANAuyYHd3zytiNJeWlogBqUggXs6CLsnKyvqLFJcwURoGowYMCwNYsKQw8vICFESSqH85xbkRIMAAapkMnFmMXocAAAAASUVORK5CYII=',
-        supercarrier: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAGXRFWHRTb2Z0d2FyZQBBZG9iZSBJbWFnZVJlYWR5ccllPAAAAXlJREFUeNrsl7FugzAQQKMOKGPGTigDH+CxY8aO/gQm1DFjNjpWYsjYbskndOMHQF2QMlZiyYTSCSQG2o2eJbuyEOCYs8PSk04oPuT3wBgui8V/IKJt2wPLOeEiDrPAi6K4sLyphAx3XffF87wt/DzdRKILh6EnyCUMraxLDMGluj0JFdyqxLVwKxK6cKMSU+FGJLBwHYk71SSO43zB4Qj5g1nONE0JHOiUVy27ghXm6pMkOcHQs5YARsIIfKqEUbiuhDF4H0glMQYXNR2BVkfiGjir8e2sdcvPkGRMQgEnfA65pr3ulUJiDF6hnoe6rl8lic1QS9YD3wh4HMcfqJ2QZdlO6v38rkQP3BcnR1H0zmuP2G3oD0lw8BicGOkL4E7Qbwg+/75Hcs8K7JwgCI5G4SLyPH8Qayt/3cTzwOCU0jcY2kGubfWGpGmav1ZcwMuyrCT4vdXuOAzDNUh8ivWW+oatdXj37YdtWtAS7I/JLHAplhj4rwADAAc8Lmsu6N7iAAAAAElFTkSuQmCC',
-        titan: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAGXRFWHRTb2Z0d2FyZQBBZG9iZSBJbWFnZVJlYWR5ccllPAAAAUhJREFUeNrslz0OgjAYhqmTo6MTEwcwYeUOduEAbo4egdHNI+DMpFNHHSCOcAUHorfArwlNKukP9gcXvuSLUJs+T4q+QBDMZVFd1+W0/wlnlf8F3rbti/akEjw8DMNjFEUHOK0nkRjCYWgPvYShlXcJEbwoijWF99/7k1DA6779SWjgrPxI6OBlWda0vUno4DCWQWMuE4QSdI6xAEDvKrggmHiJrBfIZIzFGJE4jt9pmhI43FRV1SRJcoXjBtbesi1GCO3g40znQN+YhO1voCOEPFjaSbb96zoPduKk2wGtACsRXBbFAzl7ARlcFcW8hJWACq6LYjbfRiBXwcdEMbeGcWEHUYznKJ6j2EoAohir4DIJJwKyKB7xtOwvin98ZHcbxSbvDc6i2PRvrBJAugXgPv+k937oi2mW9GsYxzEO7MvFGn7qI8AAjvv49jSDa0QAAAAASUVORK5CYII='
+    RegionMap.shapes = {                                          // outlines like the in-game brackets, 12x12 box around 0,0
+        capsule: 'M-1.8,2 V-0.4 L0,-2.2 L1.8,-0.4 V2 Z',
+        shuttle: 'M-4.5,0.5 L-2,-1.2 H2 L4.5,0.5 L2,1.6 H-2 Z',
+        rookie: 'M-3,1.8 L0,-1.8 L3,1.8',
+        frigate: 'M0,-3 L3.5,2.5 H-3.5 Z',
+        miningfrigate: 'M-3.5,1.5 V0 Q-3.5,-2 -1.5,-2 H1.5 Q3.5,-2 3.5,0 V1.5 Z',
+        destroyer: 'M0,-4.5 L3,-0.5 H-3 Z M-3.5,1.8 H3.5 M-3.5,4 H3.5',
+        cruiser: 'M-4,4 V-0.8 L0,-4.5 L4,-0.8 V4 Z',
+        battlecruiser: 'M-4,1.2 V-2 L0,-5.2 L4,-2 V1.2 Z M-4.5,3.2 H4.5 M-4.5,5.2 H4.5',
+        battleship: 'M-4.5,-0.5 L0,-5 L4.5,-0.5 M-4.5,4.5 L0,0 L4.5,4.5',
+        carrier: 'M0,-5 L5,0 L0,5 L-5,0 Z',
+        dreadnought: 'M-4.5,-1.2 L0,-5.2 L4.5,-1.2 V1.2 L0,5.2 L-4.5,1.2 Z',
+        forceauxiliary: 'M-2,-5.5 H2 L4,-3 L2,-0.6 H-2 L-4,-3 Z M-2,0.6 H2 L4,3 L2,5.5 H-2 L-4,3 Z',
+        supercarrier: 'M0,-5.5 L4.5,-1.5 L0,2.5 L-4.5,-1.5 Z M-4.5,1.5 L0,5.5 L4.5,1.5',
+        titan: 'M-4.5,-1.5 L0,-5.5 L4.5,-1.5 M-4.5,1.5 L0,-2.5 L4.5,1.5 M-4.5,4.5 L0,0.5 L4.5,4.5',
+        freighter: 'M-4.5,0 V-3 Q-4.5,-5 -2.5,-5 H2.5 Q4.5,-5 4.5,-3 V0 Z M-2.5,1.5 H2.5 L4,3.5 L2.5,5.5 H-2.5 L-4,3.5 Z',
+        industrial: 'M-4,1 V-1.5 Q-4,-4.5 -1,-4.5 H1 Q4,-4.5 4,-1.5 V1 Z M-4.5,3 H4.5 M-4.5,5 H4.5',
+        industrialcommand: 'M-5,4.5 V-1 Q-5,-4.5 -1.5,-4.5 H1.5 Q5,-4.5 5,-1 V4.5 M-5,4.5 L-2.5,1.5 H2.5 L5,4.5',
+        miningbarge: 'M-4.5,3 V-0.5 Q-4.5,-3.5 -1.5,-3.5 H1.5 Q4.5,-3.5 4.5,-0.5 V3 Z',
+        unknown: 'M-2,0 A2,2 0 1,0 2,0 A2,2 0 1,0 -2,0 Z',
+        station: 'M-4.5,-4.5 H4.5 V4.5 H-4.5 Z M-1.5,-1.5 H1.5 V1.5 H-1.5 Z',
+        citadelM: 'M0,-3.6 L3.132,-1.8 L3.132,1.8 L0,3.6 L-3.132,1.8 L-3.132,-1.8 Z',
+        citadelL: 'M0,-4.8 L4.176,-2.4 L4.176,2.4 L0,4.8 L-4.176,2.4 L-4.176,-2.4 Z',
+        citadelXL: 'M0,-5.8 L5.046,-2.9 L5.046,2.9 L0,5.8 L-5.046,2.9 L-5.046,-2.9 Z M0,-3 L2.6,-1.5 L2.6,1.5 L0,3 L-2.6,1.5 L-2.6,-1.5 Z',
+        engineeringM: 'M0,-4 L3.48,-2 L3.48,2 L0,4 L-3.48,2 L-3.48,-2 Z M-2,0 H2',
+        engineeringL: 'M0,-5 L4.35,-2.5 L4.35,2.5 L0,5 L-4.35,2.5 L-4.35,-2.5 Z M-2.5,-1 H2.5 M-2.5,1 H2.5',
+        engineeringXL: 'M0,-5.8 L5.046,-2.9 L5.046,2.9 L0,5.8 L-5.046,2.9 L-5.046,-2.9 Z M-3,-1.6 H3 M-3,0 H3 M-3,1.6 H3',
+        refineryM: 'M0,-4 L3.48,-2 L3.48,2 L0,4 L-3.48,2 L-3.48,-2 Z M-1.3,0 A1.3,1.3 0 1,0 1.3,0 A1.3,1.3 0 1,0 -1.3,0 Z',
+        refineryL: 'M0,-5 L4.35,-2.5 L4.35,2.5 L0,5 L-4.35,2.5 L-4.35,-2.5 Z M-2,0 A2,2 0 1,0 2,0 A2,2 0 1,0 -2,0 Z'
+    };
+    RegionMap.structureTypes = {                                  // Upwell structure kind => structure typeIds
+        citadelM: [35832],
+        citadelL: [35833, 47512, 47513, 47514, 47515, 47516],
+        citadelXL: [35834, 40340],
+        engineeringM: [35825],
+        engineeringL: [35826],
+        engineeringXL: [35827],
+        refineryM: [35835],
+        refineryL: [35836]
     };
     RegionMap.systemSpacing = 70;                                   // px between neighbouring systems
     RegionMap.dotRadius = 14;                                       // base dot radius (drawing units), scaled by getNodeScale()

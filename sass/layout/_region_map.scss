@@ -543,11 +543,24 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
       animation: none;
     }
 
-    .pf-region-map-ship-unknown {
-      fill: colors.$gray-lightest;
-      stroke: colors.$gray-darkest;
-      stroke-width: 1;
-    }
+  }
+
+  // ship and station outlines (like the in-game brackets): light line on a dark outline
+  .pf-region-map-shape-halo,
+  .pf-region-map-shape {
+    fill: none;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .pf-region-map-shape-halo {
+    stroke: colors.$gray-darkest;
+    stroke-width: 2.6;
+  }
+
+  .pf-region-map-shape {
+    stroke: colors.$gray-lightest;
+    stroke-width: 1.1;
   }
 
   .pf-region-map-docked {

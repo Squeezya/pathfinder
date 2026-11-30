@@ -169,27 +169,6 @@ class CharacterLogModel extends AbstractPathfinderModel {
     }
 
     /**
-     * station type (e.g. "Amarr Trade Post") of an NPC station, from the universe DB
-     * -> region maps show the icon of the station type for docked pilots. Structures have their type in the log
-     * @param int $stationId
-     * @return int  0 if unknown
-     */
-    protected static function getStationTypeId(int $stationId) : int {
-        static $typeIds = [];
-        if($stationId <= 0){
-            return 0;
-        }
-        if(!array_key_exists($stationId, $typeIds)){
-            $typeIds[$stationId] = 0;
-            if($universeDB = \Base::instance()->DB->getDB('UNIVERSE')){
-                $rows = $universeDB->exec('SELECT `typeId` FROM `station` WHERE `id` = :id', [':id' => $stationId], 60 * 60);
-                $typeIds[$stationId] = (int)($rows[0]['typeId'] ?? 0);
-            }
-        }
-        return $typeIds[$stationId];
-    }
-
-    /**
      * get character log data
      * @return \stdClass
      */
@@ -210,7 +189,6 @@ class CharacterLogModel extends AbstractPathfinderModel {
         $logData->station               = (object) [];
         $logData->station->id           = (int)$this->stationId;
         $logData->station->name         = $this->stationName;
-        $logData->station->typeId       = self::getStationTypeId((int)$this->stationId);
 
         $logData->structure             = (object) [];
         $logData->structure->type       = (object) [];
