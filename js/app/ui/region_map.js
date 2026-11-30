@@ -93,8 +93,9 @@ define([
             this.setReadOnlyGuard();
 
             this._titleEl.textContent = 'loading region…';
-            this._extraKey = this.getExtraIds().join(',');
-            this._loadPromise = RegionMap.getRegionData(this._regionId, 0, this.getExtraIds()).then(regionData => {
+            let extraIds = this.getExtraIds(this.getMapData());
+            this._extraKey = extraIds.join(',');
+            this._loadPromise = RegionMap.getRegionData(this._regionId, 0, extraIds).then(regionData => {
                 if(this._destroyed){
                     return;
                 }
@@ -261,44 +262,50 @@ define([
         /**
          * k-space systems of the map in other regions (e.g. allied space)
          * -> requested with the region: the server keeps those that stargates connect to the region
+         * @param mapData   see getMapData()
          * @returns {number[]}  sorted
          */
-        getExtraIds(){
-            let ids = [];
-            for(let systemData of (Util.getObjVal(Util.getCurrentMapData(this._mapId) || {}, 'data.systems') || [])){
-                let systemId = systemData.systemId;
-                if(
-                    systemId >= 30000000 && systemId < 31000000 &&
-                    parseInt(Util.getObjVal(systemData, 'region.id')) !== parseInt(this._regionId)
-                ){
-                    ids.push(systemId);
-                }
-            }
-            return [...new Set(ids)].sort((a, b) => a - b);
+        getExtraIds(mapData){
+            return [...mapData.systems.entries()]
+                .filter(([systemId, systemData]) => systemId >= 30000000 && systemId < 31000000 &&
+                    parseInt(Util.getObjVal(systemData, 'region.id')) !== parseInt(this._regionId))
+                .map(([systemId]) => systemId)
+                .sort((a, b) => a - b);
         }
 
         /**
          * map systems in other regions changed -> reload the region with them, redraw if the drawn systems change
+         * -> a chain of extra systems starts at a border system: without one, the region alone (cached) is enough
+         * @param mapData   see getMapData()
          */
-        updateExtraSystems(){
-            let extraIds = this.getExtraIds();
+        updateExtraSystems(mapData){
+            let extraIds = this.getExtraIds(mapData);
             let key = extraIds.join(',');
             if(key === this._extraKey){
                 return;
             }
             this._extraKey = key;
-            RegionMap.getRegionData(this._regionId, 0, extraIds).then(regionData => {
+            let outside = new Set(this._regionData.systems.filter(system => system.border || system.extra).map(system => system.id));
+            let requestIds = extraIds.some(id => outside.has(id)) ? extraIds : [];
+            RegionMap.getRegionData(this._regionId, 0, requestIds).then(regionData => {
                 if(this._destroyed || key !== this._extraKey || !regionData || !regionData.id){
                     return;
                 }
-                let drawnKey = data => data.systems.filter(system => system.extra).map(system => system.id).sort().join(',');
-                let changed = !this._regionData || drawnKey(regionData) !== drawnKey(this._regionData);
+                let drawnKey = RegionMap.getExtraKey(regionData);
                 this._regionData = regionData;
-                if(changed){
+                if(drawnKey !== this._drawnExtraKey){
                     this._stargateNeighbours = null;
                     this.drawRegion();
                 }
             });
+        }
+
+        /**
+         * @param regionData
+         * @returns {string}    drawn extra systems (other regions)
+         */
+        static getExtraKey(regionData){
+            return regionData.systems.filter(system => system.extra).map(system => system.id).join(',');
         }
 
         /**
@@ -320,7 +327,6 @@ define([
         update(map){
             this._map = map || this._map;
             if(this._layout){
-                this.updateExtraSystems();
                 this.drawOverlays();
             }
         }
@@ -392,7 +398,10 @@ define([
             let extraGroups = new Map();    // regionId => systems
             for(let system of regionData.systems.filter(s => s.extra)){
                 if(use2d && typeof system.x2d === 'number' && typeof system.y2d === 'number'){
-                    extraGroups.set(system.region.id, [...(extraGroups.get(system.region.id) || []), system]);
+                    if(!extraGroups.has(system.region.id)){
+                        extraGroups.set(system.region.id, []);
+                    }
+                    extraGroups.get(system.region.id).push(system);
                 }else{
                     extraRest.push(system);
                 }
@@ -406,7 +415,8 @@ define([
                 let dirX = centerX - mean(points.map(point => point[0]));
                 let dirY = centerY - mean(points.map(point => point[1]));
                 let dirLength = Math.hypot(dirX, dirY) || 1;
-                let isClear = (tx, ty) => points.every(([x, y]) => [...nodes.values()].every(node =>
+                let placed = [...nodes.values()];
+                let isClear = (tx, ty) => points.every(([x, y]) => placed.every(node =>
                     Math.hypot(x + tx - node.x0, y + ty - node.y0) >= RegionMap.systemSpacing * 1.2));
                 let shift = 0;
                 while(shift < dirLength && isClear((shift + 10) * dirX / dirLength, (shift + 10) * dirY / dirLength)){
@@ -490,14 +500,16 @@ define([
             }
 
             // extra systems without a 2D position: one by one from a placed neighbour, in their real direction
-            while(extraRest.length){
-                let index = extraRest.findIndex(system => getGate(system));
-                if(index < 0){
-                    break;
-                }
-                let system = extraRest.splice(index, 1)[0];
-                let gate = getGate(system);
-                place(system, gate, system.x - gate.system.x, gate.system.z - system.z);
+            for(let placedAny = true; placedAny;){
+                placedAny = false;
+                extraRest = extraRest.filter(system => {
+                    let gate = getGate(system);
+                    if(gate){
+                        place(system, gate, system.x - gate.system.x, gate.system.z - system.z);
+                        placedAny = true;
+                    }
+                    return !gate;
+                });
             }
 
             // overlap removal (+ weak pull back to the original position)
@@ -569,6 +581,7 @@ define([
         drawRegion(){
             let regionData = this._regionData;
             this._layout = RegionMap.getLayout(regionData);
+            this._drawnExtraKey = RegionMap.getExtraKey(regionData);
             let nodes = this._layout.nodes;
 
             this._linkLayerEl.replaceChildren();
@@ -1518,6 +1531,7 @@ define([
 
             let nodes = this._layout.nodes;
             let mapData = this.getMapData();
+            this.updateExtraSystems(mapData);
             let locationId = Util.getCurrentLocationData().id || 0;
             // wormhole state of linked signatures -> lines and cards use the same color as the icon
             let whStateByConnection = new Map();
@@ -2668,6 +2682,12 @@ define([
                 .then(payload => {
                     let regionData = payload.data;
                     if(regionData && regionData.id){
+                        // one extras combination per region (the map's systems change over time)
+                        for(let key of [...cache.keys()]){
+                            if(String(key).startsWith(`${regionData.id}:`)){
+                                cache.delete(key);
+                            }
+                        }
                         cache.set(cacheKey(regionData.id), regionData);
                         return regionData;
                     }
