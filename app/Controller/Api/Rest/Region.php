@@ -152,11 +152,11 @@ class Region extends AbstractRestController {
                 $placeholders[] = ':id' . $i;
                 $args[':id' . $i] = $extraId;
             }
+            // not cached: the id list comes from the request (any combination would get its own cache entry)
             $extraRows = [];
             foreach($universeDB->exec(
                 "SELECT $columns FROM `system_neighbour` `sn` $joins WHERE `sn`.`systemId` IN (" . implode(',', $placeholders) . ")",
-                $args,
-                self::CACHE_TTL
+                $args
             ) as $row){
                 $extraRows[(int)$row['systemId']] = [$row, array_filter(array_map(intval(...), explode(':', (string)$row['jumpNodes'])))];
             }
