@@ -697,13 +697,39 @@ define([
          * outline of a hull class or station kind, like the in-game overview brackets (light line, dark outline)
          * -> drawn in a 12x12 box around 0,0, upright (see RegionMap.shapes). Pilot lists (Scanning module, map pilots)
          * @param shape     hull class (getHullClass()) or station kind (getStationKind())
-         * @param size      drawing units
          * @returns {string}
          */
-        static getShipSvg(shape, size = 12){
+        static getShipSvg(shape){
             let d = RegionMap.shapes[shape] || RegionMap.shapes.unknown;
-            let scale = size === 12 ? '' : ` transform="scale(${size / 12})"`;
-            return `<g${scale}><path class="pf-region-map-shape-halo" d="${d}"/><path class="pf-region-map-shape" d="${d}"/></g>`;
+            return `<path class="pf-region-map-shape-halo" d="${d}"/><path class="pf-region-map-shape" d="${d}"/>`;
+        }
+
+        /**
+         * pilot of the map user data (pilot lists: Scanning module, map pilots)
+         * @param user      character data with log (map user data)
+         * @param systemId  CCP systemId
+         * @returns {{name, ship, hull, docked, stationKind, station, systemId, systemName}}
+         */
+        static newPilot(user, systemId){
+            return {
+                name: user.name || '',
+                ship: Util.getObjVal(user, 'log.ship.typeName') || '',
+                hull: RegionMap.getHullClass(Util.getObjVal(user, 'log.ship.typeId')),
+                docked: !!(Util.getObjVal(user, 'log.station.id') || Util.getObjVal(user, 'log.structure.id')),
+                stationKind: RegionMap.getStationKind(Util.getObjVal(user, 'log.structure.type.id')),
+                station: Util.getObjVal(user, 'log.structure.name') || Util.getObjVal(user, 'log.station.name') || '',
+                systemId: systemId,
+                systemName: Util.getObjVal(user, 'log.system.name') || ''
+            };
+        }
+
+        /**
+         * ship of a pilot, or where the pilot is docked (pilot lists)
+         * @param pilot see newPilot()
+         * @returns {string}
+         */
+        static getPilotShipText(pilot){
+            return pilot.docked ? `docked${pilot.station ? ' · ' + pilot.station : ''}` : pilot.ship;
         }
 
         /**
@@ -804,13 +830,8 @@ define([
 
             let mapUserData = Util.getCurrentMapUserData(this._mapId) || {};
             for(let systemUserData of (Util.getObjVal(mapUserData, 'data.systems') || [])){
-                pilots.set(systemUserData.id, (systemUserData.user || []).map(user => ({
-                    name: user.name || '',
-                    ship: Util.getObjVal(user, 'log.ship.typeName') || '',
-                    hull: RegionMap.getHullClass(Util.getObjVal(user, 'log.ship.typeId')),
-                    docked: !!(Util.getObjVal(user, 'log.station.id') || Util.getObjVal(user, 'log.structure.id')),
-                    stationKind: RegionMap.getStationKind(Util.getObjVal(user, 'log.structure.type.id'))
-                })).sort((x, y) => x.name.localeCompare(y.name)));
+                pilots.set(systemUserData.id, (systemUserData.user || []).map(user => RegionMap.newPilot(user, systemUserData.id))
+                    .sort((x, y) => x.name.localeCompare(y.name)));
             }
 
             let activeSystemId = this.getActiveSystemId();
