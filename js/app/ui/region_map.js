@@ -95,7 +95,10 @@ define([
                 }
             });
 
-            this._wrapperEl.append(this._svgEl, this._selectedEl, this._legendEl);
+            this._wrapperEl.append(this._svgEl, this._selectedEl);
+            // legend: drops down from its tool (outside the map, not cut by a low map)
+            this._legendButtonEl.append(this._legendEl);
+            this._legendEl.addEventListener('click', e => e.stopPropagation());
             areaEl.append(this._wrapperEl, this._floatingToolsEl);
             this.attachTabTools();
 

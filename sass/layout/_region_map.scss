@@ -199,7 +199,87 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
   clip-path: polygon(0 0, 100% 0, 100% calc(100% - 18px), calc(100% - 18px) calc(100% - 18px), calc(100% - 18px) 100%, 0 100%);
   overflow: hidden;
   background: #0b0f14;
+}
 
+// legend: drops down from its "?" tool next to the map tabs (outside the map, sized to the window)
+.pf-region-map-legend {
+  display: none;
+  position: absolute;
+  top: 100%;
+  right: 0;
+  z-index: 10002;
+  width: max-content;
+  max-width: min(640px, 90vw);
+  max-height: 70vh;
+  white-space: normal;
+  cursor: default;
+  padding: 6px 10px;
+  font-size: 11px;
+  color: colors.$gray-lighter;
+  background: rgba(#0b0f14, 0.92);
+  border: 1px solid colors.$gray-dark;
+  border-radius: 3px;
+  overflow-y: auto;
+
+  &.in {
+    display: block;
+  }
+
+  th {
+    padding-right: 8px;
+    font-weight: normal;
+    color: colors.$gray-light;
+    white-space: nowrap;
+  }
+
+  td {
+    padding: 1px 4px;
+    vertical-align: middle;
+  }
+
+  td:nth-child(2) {
+    white-space: nowrap;      // wormhole rows: icon and line side by side
+  }
+
+  svg {
+    display: inline-block;
+    vertical-align: middle;
+    overflow: visible;
+
+    line, path {
+      vector-effect: none;
+    }
+
+    text {
+      font-family: "Oxygen Bold", sans-serif;
+    }
+  }
+
+  .pf-region-map-legend-size {
+    font-size: 9px;
+    white-space: nowrap;
+    color: colors.$gray-lighter;
+  }
+
+  .pf-region-map-legend-hint {
+    margin-top: 6px;
+    max-width: 300px;
+    color: colors.$gray-light;
+  }
+}
+
+// the tab bar is below the map tab content (z-index): above it while the legend is open
+.pf-map-tab-bar:has(.pf-region-map-legend.in) {
+  z-index: 101;
+}
+
+.pf-region-map-tabtool {
+  position: relative;
+}
+
+// region view and its legend (same symbols)
+.pf-region-map,
+.pf-region-map-legend {
   .pf-region-map-svg {
     display: block;
     width: 100%;
@@ -222,69 +302,6 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
       font-size: 10px;
       fill: currentColor;
       pointer-events: none;
-    }
-  }
-
-  // legend: top left, toggled with the "?" tool next to the map tabs
-  .pf-region-map-legend {
-    display: none;
-    position: absolute;
-    top: 10px;
-    left: 10px;
-    padding: 6px 10px;
-    font-size: 11px;
-    color: colors.$gray-lighter;
-    background: rgba(#0b0f14, 0.92);
-    border: 1px solid colors.$gray-dark;
-    border-radius: 3px;
-    // fits the map area, scrolls if the map is low (pointer events only for scrolling, open by the "?" button)
-    max-height: calc(100% - 20px);
-    overflow-y: auto;
-
-    &.in {
-      display: block;
-    }
-
-    th {
-      padding-right: 8px;
-      font-weight: normal;
-      color: colors.$gray-light;
-      white-space: nowrap;
-    }
-
-    td {
-      padding: 1px 4px;
-      vertical-align: middle;
-    }
-
-    td:nth-child(2) {
-      white-space: nowrap;      // wormhole rows: icon and line side by side
-    }
-
-    svg {
-      display: inline-block;
-      vertical-align: middle;
-      overflow: visible;
-
-      line, path {
-        vector-effect: none;
-      }
-
-      text {
-        font-family: "Oxygen Bold", sans-serif;
-      }
-    }
-
-    .pf-region-map-legend-size {
-      font-size: 9px;
-      white-space: nowrap;
-      color: colors.$gray-lighter;
-    }
-
-    .pf-region-map-legend-hint {
-      margin-top: 6px;
-      max-width: 300px;
-      color: colors.$gray-light;
     }
   }
 
