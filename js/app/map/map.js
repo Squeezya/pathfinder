@@ -1232,6 +1232,115 @@ define([
     };
 
     /**
+     * map width handle: drag the inner edge of the map to cover 1 … all module columns (3 or 4, see
+     * _map_module.scss .pf-map-span-*). The columns it does not cover move up beside it. Saved per map
+     * -> snaps to the column edge nearest to the pointer, no free width: modules keep their column layout
+     * @param areaMap       jQuery map area
+     * @param mapConfig
+     * @param storedSpan    saved span (0: default layout)
+     */
+    let setMapWidthHandle = (areaMap, mapConfig, storedSpan) => {
+        let tabContentEl = areaMap[0].closest('.' + Util.config.mapTabContentClass);
+        if(!tabContentEl){
+            return;
+        }
+        let spanClasses = [1, 2, 3, 4].map(span => `pf-map-span-${span}`);
+        let setSpan = span => {
+            tabContentEl.classList.remove(...spanClasses);
+            // 3: the default layouts (no class)
+            if(span && span !== 3){
+                tabContentEl.classList.add(`pf-map-span-${span}`);
+            }
+            return span;
+        };
+        setSpan(parseInt(storedSpan) || 0);
+
+        // columns of the tab content grid (px), from the layout side where the map starts
+        let getSpan = clientX => {
+            let style = getComputedStyle(tabContentEl);
+            let columns = style.gridTemplateColumns.split(' ').map(width => parseFloat(width) || 0);
+            let gap = parseFloat(style.columnGap) || 0;
+            let rect = tabContentEl.getBoundingClientRect();
+            // "left" layout: the map is on the right side
+            let tabEl = tabContentEl.closest('#pf-map-tab-element');
+            let fromRight = !!tabEl && tabEl.classList.contains('left');
+            let x = fromRight ? rect.right - clientX : clientX - rect.left;
+            if(fromRight){
+                columns.reverse();
+            }
+            let span = 0;
+            let edge = 0;
+            for(let width of columns){
+                // more than half of a column covered -> it is part of the map
+                if(x > edge + width / 2){
+                    span++;
+                }
+                edge += width + gap;
+            }
+            return Math.max(1, Math.min(columns.length, span));
+        };
+
+        let handleEl = Object.assign(document.createElement('div'), {
+            className: 'pf-map-area-width-handle',
+            title: 'drag: map width (the module columns it does not cover move up beside it)'
+        });
+        let dragging = false;
+        let span = 0;
+        let start = () => {
+            dragging = true;
+            handleEl.classList.add('pf-map-area-width-handle-active');
+        };
+        let move = clientX => {
+            if(dragging){
+                let newSpan = getSpan(clientX);
+                if(newSpan !== span){
+                    span = setSpan(newSpan);
+                }
+            }
+        };
+        let end = () => {
+            if(dragging){
+                dragging = false;
+                handleEl.classList.remove('pf-map-area-width-handle-active');
+                if(span){
+                    Util.getLocalStore('map').setItem(`${mapConfig.config.id}.mapSpan`, span);
+                }
+            }
+        };
+
+        // mouse and pen (touch: touch events, iOS keeps the touch for page scrolling otherwise)
+        handleEl.addEventListener('pointerdown', e => {
+            if(e.pointerType === 'touch'){
+                return;
+            }
+            e.preventDefault();
+            e.stopPropagation();
+            handleEl.setPointerCapture(e.pointerId);
+            start();
+        });
+        handleEl.addEventListener('pointermove', e => {
+            if(e.pointerType !== 'touch'){
+                move(e.clientX);
+            }
+        });
+        handleEl.addEventListener('pointerup', end);
+        handleEl.addEventListener('pointercancel', end);
+        handleEl.addEventListener('touchstart', e => {
+            e.preventDefault();
+            e.stopPropagation();
+            start();
+        }, {passive: false});
+        handleEl.addEventListener('touchmove', e => {
+            e.preventDefault();
+            move(e.touches[0].clientX);
+        }, {passive: false});
+        handleEl.addEventListener('touchend', end);
+        handleEl.addEventListener('touchcancel', end);
+
+        areaMap[0].append(handleEl);
+    };
+
+    /**
      * get a mapMapElement
      * @param areaMap
      * @param mapConfig
@@ -1272,6 +1381,9 @@ define([
 
                 // init custom scrollbars and add overlay
                 initMapScrollbar(areaMap);
+
+                // map width (module columns it covers): after the scrollbar, which moves existing children
+                setMapWidthHandle(areaMap, mapConfig, data ? data.mapSpan : 0);
 
                 // set map observer
                 setMapObserver(mapConfig.map);
