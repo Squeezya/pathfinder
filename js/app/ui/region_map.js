@@ -694,8 +694,8 @@ define([
         }
 
         /**
-         * outline of a hull class or station kind, like the in-game overview brackets (light line, dark outline)
-         * -> drawn in a 12x12 box around 0,0, upright (see RegionMap.shapes). Pilot lists (Scanning module, map pilots)
+         * bracket of a hull class or station kind, like the in-game overview (light pixels, dark outline)
+         * -> 16x16 pixels like the client brackets (see RegionMap.shapes). Pilot lists (Scanning module, map pilots)
          * @param shape     hull class (getHullClass()) or station kind (getStationKind())
          * @returns {string}
          */
@@ -740,7 +740,7 @@ define([
          */
         static getShapeIconSvg(pilot){
             let shape = pilot.docked ? pilot.stationKind : pilot.hull;
-            return `<svg class="pf-region-map-shape-icon" width="14" height="14" viewBox="-7 -7 14 14">${RegionMap.getShipSvg(shape)}</svg>`;
+            return `<svg class="pf-region-map-shape-icon" width="16" height="16" viewBox="0 0 16 16">${RegionMap.getShipSvg(shape)}</svg>`;
         }
 
         /**
@@ -2844,35 +2844,35 @@ define([
         industrialcommand: [883, 941, 4902],
         miningbarge: [463, 543]
     };
-    RegionMap.shapes = {                                          // outlines like the in-game brackets, 12x12 box around 0,0
-        capsule: 'M-1.8,2 V-0.4 L0,-2.2 L1.8,-0.4 V2 Z',
-        shuttle: 'M-4.5,0.5 L-2,-1.2 H2 L4.5,0.5 L2,1.6 H-2 Z',
-        rookie: 'M-3,1.8 L0,-1.8 L3,1.8',
-        frigate: 'M0,-3 L3.5,2.5 H-3.5 Z',
-        miningfrigate: 'M-3.5,1.5 V0 Q-3.5,-2 -1.5,-2 H1.5 Q3.5,-2 3.5,0 V1.5 Z',
-        destroyer: 'M0,-4.5 L3,-0.5 H-3 Z M-3.5,1.8 H3.5 M-3.5,4 H3.5',
-        cruiser: 'M-4,4 V-0.8 L0,-4.5 L4,-0.8 V4 Z',
-        battlecruiser: 'M-4,1.2 V-2 L0,-5.2 L4,-2 V1.2 Z M-4.5,3.2 H4.5 M-4.5,5.2 H4.5',
-        battleship: 'M-4.5,-0.5 L0,-5 L4.5,-0.5 M-4.5,4.5 L0,0 L4.5,4.5',
-        carrier: 'M0,-5 L5,0 L0,5 L-5,0 Z',
-        dreadnought: 'M-4.5,-1.2 L0,-5.2 L4.5,-1.2 V1.2 L0,5.2 L-4.5,1.2 Z',
-        forceauxiliary: 'M-2,-5.5 H2 L4,-3 L2,-0.6 H-2 L-4,-3 Z M-2,0.6 H2 L4,3 L2,5.5 H-2 L-4,3 Z',
-        supercarrier: 'M0,-5.5 L4.5,-1.5 L0,2.5 L-4.5,-1.5 Z M-4.5,1.5 L0,5.5 L4.5,1.5',
-        titan: 'M-4.5,-1.5 L0,-5.5 L4.5,-1.5 M-4.5,1.5 L0,-2.5 L4.5,1.5 M-4.5,4.5 L0,0.5 L4.5,4.5',
-        freighter: 'M-4.5,0 V-3 Q-4.5,-5 -2.5,-5 H2.5 Q4.5,-5 4.5,-3 V0 Z M-2.5,1.5 H2.5 L4,3.5 L2.5,5.5 H-2.5 L-4,3.5 Z',
-        industrial: 'M-4,1 V-1.5 Q-4,-4.5 -1,-4.5 H1 Q4,-4.5 4,-1.5 V1 Z M-4.5,3 H4.5 M-4.5,5 H4.5',
-        industrialcommand: 'M-5,4.5 V-1 Q-5,-4.5 -1.5,-4.5 H1.5 Q5,-4.5 5,-1 V4.5 M-5,4.5 L-2.5,1.5 H2.5 L5,4.5',
-        miningbarge: 'M-4.5,3 V-0.5 Q-4.5,-3.5 -1.5,-3.5 H1.5 Q4.5,-3.5 4.5,-0.5 V3 Z',
-        unknown: 'M-2,0 A2,2 0 1,0 2,0 A2,2 0 1,0 -2,0 Z',
-        station: 'M-4.5,-4.5 H4.5 V4.5 H-4.5 Z M-1.5,-1.5 H1.5 V1.5 H-1.5 Z',
-        citadelM: 'M0,-3.6 L3.132,-1.8 L3.132,1.8 L0,3.6 L-3.132,1.8 L-3.132,-1.8 Z',
-        citadelL: 'M0,-4.8 L4.176,-2.4 L4.176,2.4 L0,4.8 L-4.176,2.4 L-4.176,-2.4 Z',
-        citadelXL: 'M0,-5.8 L5.046,-2.9 L5.046,2.9 L0,5.8 L-5.046,2.9 L-5.046,-2.9 Z M0,-3 L2.6,-1.5 L2.6,1.5 L0,3 L-2.6,1.5 L-2.6,-1.5 Z',
-        engineeringM: 'M0,-4 L3.48,-2 L3.48,2 L0,4 L-3.48,2 L-3.48,-2 Z M-2,0 H2',
-        engineeringL: 'M0,-5 L4.35,-2.5 L4.35,2.5 L0,5 L-4.35,2.5 L-4.35,-2.5 Z M-2.5,-1 H2.5 M-2.5,1 H2.5',
-        engineeringXL: 'M0,-5.8 L5.046,-2.9 L5.046,2.9 L0,5.8 L-5.046,2.9 L-5.046,-2.9 Z M-3,-1.6 H3 M-3,0 H3 M-3,1.6 H3',
-        refineryM: 'M0,-4 L3.48,-2 L3.48,2 L0,4 L-3.48,2 L-3.48,-2 Z M-1.3,0 A1.3,1.3 0 1,0 1.3,0 A1.3,1.3 0 1,0 -1.3,0 Z',
-        refineryL: 'M0,-5 L4.35,-2.5 L4.35,2.5 L0,5 L-4.35,2.5 L-4.35,-2.5 Z M-2,0 A2,2 0 1,0 2,0 A2,2 0 1,0 -2,0 Z'
+    RegionMap.shapes = {                                          // in-game overview brackets (16x16 pixels, traced from the EVE client)
+        capsule: 'M7,5h2v1h-2zM6,6h1v1h-1zM9,6h1v1h-1zM5,7h1v1h-1zM10,7h1v1h-1zM5,8h1v1h-1zM10,8h1v1h-1zM5,9h1v1h-1zM7,9h2v1h-2zM10,9h1v1h-1zM6,10h1v1h-1zM9,10h1v1h-1z',
+        shuttle: 'M7,5h2v1h-2zM6,6h1v1h-1zM9,6h1v1h-1zM5,7h1v1h-1zM10,7h1v1h-1zM2,8h3v1h-3zM11,8h3v1h-3z',
+        rookie: 'M7,6h2v1h-2zM6,7h1v1h-1zM9,7h1v1h-1zM5,8h1v1h-1zM10,8h1v1h-1z',
+        frigate: 'M7,4h2v1h-2zM6,5h1v1h-1zM9,5h1v1h-1zM5,6h1v1h-1zM10,6h1v1h-1zM4,7h1v1h-1zM11,7h1v1h-1zM3,8h10v1h-10z',
+        miningfrigate: 'M5,5h6v1h-6zM4,6h1v1h-1zM11,6h1v1h-1zM4,7h1v1h-1zM11,7h1v1h-1zM4,8h1v1h-1zM11,8h1v1h-1zM4,9h8v1h-8z',
+        destroyer: 'M7,4h2v1h-2zM6,5h1v1h-1zM9,5h1v1h-1zM5,6h1v1h-1zM10,6h1v1h-1zM4,7h1v1h-1zM11,7h1v1h-1zM3,8h10v1h-10zM3,10h10v1h-10z',
+        cruiser: 'M7,3h2v1h-2zM6,4h1v1h-1zM9,4h1v1h-1zM5,5h1v1h-1zM10,5h1v1h-1zM4,6h1v1h-1zM11,6h1v1h-1zM3,7h1v1h-1zM12,7h1v1h-1zM3,8h1v1h-1zM12,8h1v1h-1zM3,9h1v1h-1zM12,9h1v1h-1zM3,10h1v1h-1zM12,10h1v1h-1zM3,11h10v1h-10z',
+        battlecruiser: 'M7,3h2v1h-2zM6,4h1v1h-1zM9,4h1v1h-1zM5,5h1v1h-1zM10,5h1v1h-1zM4,6h1v1h-1zM11,6h1v1h-1zM3,7h1v1h-1zM12,7h1v1h-1zM3,8h1v1h-1zM12,8h1v1h-1zM3,9h1v1h-1zM12,9h1v1h-1zM3,10h1v1h-1zM12,10h1v1h-1zM3,11h10v1h-10zM3,13h10v1h-10z',
+        battleship: 'M7,2h2v1h-2zM6,3h1v1h-1zM9,3h1v1h-1zM5,4h1v1h-1zM10,4h1v1h-1zM4,5h1v1h-1zM11,5h1v1h-1zM3,6h1v1h-1zM12,6h1v1h-1zM3,7h1v1h-1zM12,7h1v1h-1zM3,8h1v1h-1zM12,8h1v1h-1zM3,9h1v1h-1zM7,9h2v1h-2zM12,9h1v1h-1zM3,10h1v1h-1zM6,10h1v1h-1zM9,10h1v1h-1zM12,10h1v1h-1zM3,11h1v1h-1zM5,11h1v1h-1zM10,11h1v1h-1zM12,11h1v1h-1zM3,12h2v1h-2zM11,12h2v1h-2zM3,13h1v1h-1zM12,13h1v1h-1z',
+        carrier: 'M7,1h2v1h-2zM6,2h1v1h-1zM9,2h1v1h-1zM5,3h1v1h-1zM10,3h1v1h-1zM4,4h1v1h-1zM11,4h1v1h-1zM3,5h1v1h-1zM12,5h1v1h-1zM2,6h1v1h-1zM13,6h1v1h-1zM2,7h1v1h-1zM13,7h1v1h-1zM2,8h1v1h-1zM13,8h1v1h-1zM3,9h1v1h-1zM12,9h1v1h-1zM4,10h1v1h-1zM11,10h1v1h-1zM5,11h1v1h-1zM10,11h1v1h-1zM6,12h1v1h-1zM9,12h1v1h-1zM7,13h2v1h-2z',
+        dreadnought: 'M7,2h2v1h-2zM6,3h1v1h-1zM9,3h1v1h-1zM5,4h1v1h-1zM10,4h1v1h-1zM4,5h1v1h-1zM11,5h1v1h-1zM3,6h1v1h-1zM12,6h1v1h-1zM2,7h1v1h-1zM13,7h1v1h-1zM1,8h1v1h-1zM14,8h1v1h-1zM1,9h1v1h-1zM14,9h1v1h-1zM1,10h1v1h-1zM14,10h1v1h-1zM1,11h5v1h-5zM10,11h5v1h-5zM6,12h1v1h-1zM9,12h1v1h-1zM7,13h2v1h-2z',
+        forceauxiliary: 'M5,1h6v1h-6zM4,2h1v1h-1zM11,2h1v1h-1zM3,3h1v1h-1zM12,3h1v1h-1zM2,4h1v1h-1zM13,4h1v1h-1zM3,5h1v1h-1zM12,5h1v1h-1zM4,6h1v1h-1zM11,6h1v1h-1zM5,7h1v1h-1zM10,7h1v1h-1zM4,8h1v1h-1zM11,8h1v1h-1zM3,9h1v1h-1zM12,9h1v1h-1zM2,10h1v1h-1zM13,10h1v1h-1zM3,11h1v1h-1zM12,11h1v1h-1zM4,12h1v1h-1zM11,12h1v1h-1zM5,13h6v1h-6z',
+        supercarrier: 'M7,1h2v1h-2zM6,2h1v1h-1zM9,2h1v1h-1zM5,3h1v1h-1zM10,3h1v1h-1zM4,4h1v1h-1zM11,4h1v1h-1zM3,5h1v1h-1zM12,5h1v1h-1zM2,6h1v1h-1zM13,6h1v1h-1zM3,7h1v1h-1zM12,7h1v1h-1zM4,8h1v1h-1zM11,8h1v1h-1zM2,9h1v1h-1zM5,9h1v1h-1zM10,9h1v1h-1zM13,9h1v1h-1zM3,10h1v1h-1zM6,10h1v1h-1zM9,10h1v1h-1zM12,10h1v1h-1zM4,11h1v1h-1zM7,11h2v1h-2zM11,11h1v1h-1zM5,12h1v1h-1zM10,12h1v1h-1zM6,13h1v1h-1zM9,13h1v1h-1zM7,14h2v1h-2z',
+        titan: 'M7,1h2v1h-2zM6,2h1v1h-1zM9,2h1v1h-1zM5,3h1v1h-1zM10,3h1v1h-1zM4,4h1v1h-1zM7,4h2v1h-2zM11,4h1v1h-1zM3,5h1v1h-1zM6,5h1v1h-1zM9,5h1v1h-1zM12,5h1v1h-1zM3,6h1v1h-1zM5,6h1v1h-1zM10,6h1v1h-1zM12,6h1v1h-1zM3,7h2v1h-2zM7,7h2v1h-2zM11,7h2v1h-2zM3,8h1v1h-1zM6,8h1v1h-1zM9,8h1v1h-1zM12,8h1v1h-1zM5,9h1v1h-1zM10,9h1v1h-1zM4,10h1v1h-1zM7,10h2v1h-2zM11,10h1v1h-1zM3,11h1v1h-1zM6,11h1v1h-1zM9,11h1v1h-1zM12,11h1v1h-1zM3,12h1v1h-1zM5,12h1v1h-1zM10,12h1v1h-1zM12,12h1v1h-1zM3,13h2v1h-2zM11,13h2v1h-2zM3,14h1v1h-1zM12,14h1v1h-1z',
+        freighter: 'M4,1h8v1h-8zM3,2h1v1h-1zM12,2h1v1h-1zM2,3h1v1h-1zM13,3h1v1h-1zM2,4h1v1h-1zM13,4h1v1h-1zM2,5h1v1h-1zM13,5h1v1h-1zM2,6h1v1h-1zM13,6h1v1h-1zM2,7h1v1h-1zM4,7h8v1h-8zM13,7h1v1h-1zM2,8h2v1h-2zM12,8h2v1h-2zM2,9h1v1h-1zM5,9h6v1h-6zM13,9h1v1h-1zM4,10h1v1h-1zM11,10h1v1h-1zM3,11h1v1h-1zM12,11h1v1h-1zM4,12h1v1h-1zM11,12h1v1h-1zM5,13h6v1h-6z',
+        industrial: 'M5,4h6v1h-6zM4,5h1v1h-1zM11,5h1v1h-1zM3,6h1v1h-1zM12,6h1v1h-1zM3,7h1v1h-1zM12,7h1v1h-1zM3,8h1v1h-1zM12,8h1v1h-1zM3,9h1v1h-1zM12,9h1v1h-1zM3,10h10v1h-10zM3,12h10v1h-10z',
+        industrialcommand: 'M4,3h8v1h-8zM3,4h1v1h-1zM12,4h1v1h-1zM2,5h1v1h-1zM13,5h1v1h-1zM2,6h1v1h-1zM13,6h1v1h-1zM2,7h1v1h-1zM13,7h1v1h-1zM2,8h1v1h-1zM13,8h1v1h-1zM2,9h1v1h-1zM5,9h6v1h-6zM13,9h1v1h-1zM2,10h1v1h-1zM4,10h1v1h-1zM11,10h1v1h-1zM13,10h1v1h-1zM2,11h2v1h-2zM12,11h2v1h-2zM2,12h1v1h-1zM13,12h1v1h-1z',
+        miningbarge: 'M5,4h6v1h-6zM4,5h1v1h-1zM11,5h1v1h-1zM3,6h1v1h-1zM12,6h1v1h-1zM3,7h1v1h-1zM12,7h1v1h-1zM3,8h1v1h-1zM12,8h1v1h-1zM3,9h1v1h-1zM12,9h1v1h-1zM3,10h10v1h-10z',
+        unknown: 'M7,7h2v2h-2z',
+        station: 'M2,2h12v1h-12zM2,3h1v1h-1zM13,3h1v1h-1zM2,4h1v1h-1zM13,4h1v1h-1zM2,5h1v1h-1zM13,5h1v1h-1zM2,6h1v1h-1zM13,6h1v1h-1zM2,7h1v1h-1zM13,7h1v1h-1zM2,8h1v1h-1zM13,8h1v1h-1zM2,9h1v1h-1zM13,9h1v1h-1zM2,10h1v1h-1zM13,10h1v1h-1zM2,11h1v1h-1zM13,11h1v1h-1zM2,12h1v1h-1zM13,12h1v1h-1zM2,13h12v1h-12z',
+        citadelM: 'M7,4h2v1h-2zM7,5h2v1h-2zM7,6h2v1h-2zM4,7h8v1h-8zM4,8h1v1h-1zM11,8h1v1h-1zM4,9h1v1h-1zM11,9h1v1h-1zM4,10h1v1h-1zM11,10h1v1h-1zM4,11h8v1h-8z',
+        citadelL: 'M5,3h6v1h-6zM5,4h1v1h-1zM10,4h1v1h-1zM5,5h1v1h-1zM10,5h1v1h-1zM2,6h4v1h-4zM10,6h4v1h-4zM2,7h1v1h-1zM13,7h1v1h-1zM2,8h1v1h-1zM13,8h1v1h-1zM2,9h1v1h-1zM13,9h1v1h-1zM2,10h1v1h-1zM13,10h1v1h-1zM2,11h1v1h-1zM13,11h1v1h-1zM2,12h12v1h-12z',
+        citadelXL: 'M1,2h6v1h-6zM9,2h6v1h-6zM1,3h1v1h-1zM6,3h1v1h-1zM9,3h1v1h-1zM14,3h1v1h-1zM1,4h1v1h-1zM6,4h1v1h-1zM9,4h1v1h-1zM14,4h1v1h-1zM1,5h1v1h-1zM6,5h1v1h-1zM9,5h1v1h-1zM14,5h1v1h-1zM1,6h1v1h-1zM6,6h1v1h-1zM9,6h1v1h-1zM14,6h1v1h-1zM1,7h1v1h-1zM6,7h4v1h-4zM14,7h1v1h-1zM1,8h1v1h-1zM14,8h1v1h-1zM1,9h1v1h-1zM14,9h1v1h-1zM1,10h1v1h-1zM14,10h1v1h-1zM1,11h1v1h-1zM14,11h1v1h-1zM1,12h1v1h-1zM14,12h1v1h-1zM1,13h14v1h-14z',
+        engineeringM: 'M7,2h2v1h-2zM7,3h2v1h-2zM4,4h8v1h-8zM4,5h1v1h-1zM11,5h1v1h-1zM4,6h1v1h-1zM11,6h1v1h-1zM4,7h1v1h-1zM11,7h1v1h-1zM4,8h1v1h-1zM11,8h1v1h-1zM4,9h1v1h-1zM11,9h1v1h-1zM4,10h8v1h-8zM7,11h2v1h-2zM7,12h2v1h-2z',
+        engineeringL: 'M7,2h2v1h-2zM3,3h2v1h-2zM7,3h2v1h-2zM11,3h2v1h-2zM3,4h10v1h-10zM3,5h1v1h-1zM12,5h1v1h-1zM3,6h1v1h-1zM12,6h1v1h-1zM3,7h1v1h-1zM12,7h1v1h-1zM3,8h1v1h-1zM12,8h1v1h-1zM3,9h1v1h-1zM12,9h1v1h-1zM3,10h10v1h-10zM3,11h2v1h-2zM7,11h2v1h-2zM11,11h2v1h-2zM7,12h2v1h-2z',
+        engineeringXL: 'M5,1h2v1h-2zM9,1h2v1h-2zM5,2h2v1h-2zM9,2h2v1h-2zM1,3h2v1h-2zM5,3h2v1h-2zM9,3h2v1h-2zM13,3h2v1h-2zM1,4h14v1h-14zM1,5h1v1h-1zM14,5h1v1h-1zM1,6h1v1h-1zM14,6h1v1h-1zM1,7h1v1h-1zM14,7h1v1h-1zM1,8h1v1h-1zM14,8h1v1h-1zM1,9h1v1h-1zM14,9h1v1h-1zM1,10h1v1h-1zM14,10h1v1h-1zM1,11h14v1h-14zM1,12h2v1h-2zM5,12h2v1h-2zM9,12h2v1h-2zM13,12h2v1h-2zM5,13h2v1h-2zM9,13h2v1h-2zM5,14h2v1h-2zM9,14h2v1h-2z',
+        refineryM: 'M3,4h10v1h-10zM3,5h1v1h-1zM12,5h1v1h-1zM3,6h1v1h-1zM7,6h2v1h-2zM12,6h1v1h-1zM3,7h1v1h-1zM7,7h2v1h-2zM12,7h1v1h-1zM3,8h1v1h-1zM7,8h2v1h-2zM12,8h1v1h-1zM3,9h3v1h-3zM7,9h2v1h-2zM10,9h3v1h-3zM7,10h2v1h-2zM7,11h2v1h-2z',
+        refineryL: 'M1,2h14v1h-14zM1,3h1v1h-1zM14,3h1v1h-1zM1,4h1v1h-1zM7,4h2v1h-2zM14,4h1v1h-1zM1,5h1v1h-1zM7,5h2v1h-2zM14,5h1v1h-1zM1,6h1v1h-1zM7,6h2v1h-2zM14,6h1v1h-1zM1,7h3v1h-3zM7,7h2v1h-2zM12,7h3v1h-3zM3,8h1v1h-1zM7,8h2v1h-2zM12,8h1v1h-1zM3,9h1v1h-1zM7,9h2v1h-2zM12,9h1v1h-1zM3,10h3v1h-3zM7,10h2v1h-2zM10,10h3v1h-3zM7,11h2v1h-2zM7,12h2v1h-2z'
     };
     RegionMap.structureTypes = {                                  // Upwell structure kind => structure typeIds
         citadelM: [35832],

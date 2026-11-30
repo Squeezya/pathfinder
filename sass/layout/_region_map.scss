@@ -82,28 +82,23 @@
   }
 }
 
-// ship and station outlines (like the in-game brackets): light line on a dark outline. Pilot lists
-.pf-region-map-shape-halo,
-.pf-region-map-shape {
-  fill: none;
-  stroke-linecap: round;
+// ship and station brackets (pixels of the in-game brackets): light pixels on a dark outline. Pilot lists
+.pf-region-map-shape-halo {
+  fill: colors.$gray-darkest;
+  stroke: colors.$gray-darkest;
+  stroke-width: 1.5;
   stroke-linejoin: round;
 }
 
-.pf-region-map-shape-halo {
-  stroke: colors.$gray-darkest;
-  stroke-width: 2.6;
-}
-
 .pf-region-map-shape {
-  stroke: colors.$gray-lightest;
-  stroke-width: 1.1;
+  fill: colors.$gray-lightest;
 }
 
 .pf-region-map-shape-icon {
   margin-right: 4px;
-  vertical-align: -3px;
+  vertical-align: -4px;
   overflow: visible;
+  shape-rendering: crispEdges;
 }
 
 // Jove Observatory beacon
