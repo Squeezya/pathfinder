@@ -122,8 +122,8 @@ define([
                 if(!this._tabToolEls[0].isConnected){
                     this.attachTabTools();
                 }
+                this.updateTabTools();
                 if(this.isVisible()){
-                    this.updateTabTools();
                     this.drawOverlays();
                 }
             }, RegionMap.updateInterval);
@@ -2277,8 +2277,10 @@ define([
          * set observer (tab tools, pan/zoom, click, resize)
          */
         setObserver(){
+            // stop like the add/settings tabs: the tab bar's own click handler only knows map tabs
             let onTool = (el, callback) => el.addEventListener('click', e => {
                 e.preventDefault();
+                e.stopPropagation();
                 callback();
             });
             onTool(this._fitEl, () => this.fitView());

@@ -69,6 +69,10 @@
 
     @media screen and (max-width: variables.$screen-sm) {
       display: none;
+
+      + .pf-region-map-tabtool {
+        margin-left: auto;
+      }
     }
   }
 
@@ -96,10 +100,17 @@
 }
 
 // region maps: the "Nearby" overlay opens from its tab tool -> no handle on the map, hidden when closed
+// -> region view: top right (no other overlays there). Maximized: below the floating tools
 .pf-map-area-region {
-  .pf-map-overlay-local {
+  &:not(.pf-map-area-region-standard) .pf-map-overlay-local {
     top: 6px;
+  }
 
+  &.pf-map-tab-content-area-maximized .pf-map-overlay-local {
+    top: 48px;
+  }
+
+  .pf-map-overlay-local {
     &:not(.pf-map-overlay-local-open) {
       display: none;
     }
