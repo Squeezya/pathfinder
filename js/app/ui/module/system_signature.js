@@ -1489,6 +1489,7 @@ define([
             let signatureData = this.parseSignatureString(clipboard);
             if(signatureData.length > 0){
                 // valid signature data parsed
+                let warnings = [];
 
                 // check if signatures will be added to a system where character is currently in
                 // if character is not in any system -> id === undefined -> no "confirmation required
@@ -1497,22 +1498,69 @@ define([
                     currentLocationData.id &&
                     currentLocationData.id !== this._systemData.systemId
                 ){
+                    warnings.push('This is not your current location, "' + currentLocationData.name + '".');
+                }
+
+                // check if the paste looks like it belongs to another system
+                let mismatch = this.getPasteMismatch(tableApi, signatureData, !!options.deleteOld);
+                if(mismatch){
+                    let msg = 'None of the ' + signatureData.length + ' pasted signatures match the ' +
+                        mismatch.recentCount + ' signatures updated here in the last 24 hours.';
+                    if(options.deleteOld){
+                        msg += ' <span class="txt-color txt-color-danger">Lazy delete is on: all ' +
+                            mismatch.existingCount + ' existing signatures will be removed.</span>';
+                    }
+                    warnings.push(msg);
+                }
+
+                if(warnings.length){
                     let systemNameStr = (this._systemData.name === this._systemData.alias) ?
                         '"' + this._systemData.name + '"' :
                         '"' + this._systemData.alias + '" (' + this._systemData.name + ')';
                     systemNameStr = '<span class="txt-color txt-color-warning">' + systemNameStr + '</span>';
 
-                    let msg = 'Update signatures in ' + systemNameStr + ' ? This is not your current location, "' + currentLocationData.name + '" !';
+                    let msg = 'Update signatures in ' + systemNameStr + '?<br><br>' + warnings.join('<br><br>');
                     bootbox.confirm(msg, result => {
                         if(result){
                             saveSignatureData(signatureData);
                         }
                     });
                 }else{
-                    // current system selected -> no "confirmation" required
+                    // no "confirmation" required
                     saveSignatureData(signatureData);
                 }
             }
+        }
+
+        /**
+         * check if pasted signatures look like they were scanned in another system:
+         * at least 2 signatures here were updated (seen in a paste) in the last 24 hours,
+         * and none of the pasted IDs match an existing one.
+         * Older signatures are ignored: most sites and wormholes are gone after a day.
+         * Small pastes are usually just a few newly scanned signatures, which never match,
+         * so they are only checked with lazy delete on (it would wipe the whole table).
+         * @param tableApi
+         * @param signatureData parsed paste
+         * @param deleteOld lazy delete is on
+         * @returns {{existingCount: number, recentCount: number}|null}
+         */
+        getPasteMismatch(tableApi, signatureData, deleteOld){
+            if(!deleteOld && signatureData.length < SystemSignatureModule.pasteMismatchMinSignatures){
+                return null;
+            }
+
+            let recentSince = Math.floor(Date.now() / 1000) - 24 * 60 * 60;
+            let existing = tableApi.rows().data().toArray();
+            // compare the 3 letter prefix: manually added signatures often have just "abc", not "abc-123"
+            let prefix = name => String(name || '').slice(0, 3).toLowerCase();
+            let existingNames = new Set(existing.map(rowData => prefix(rowData.name)));
+            let recentCount = existing.filter(rowData => (rowData.updated || {}).updated >= recentSince).length;
+
+            if(recentCount < 2 || signatureData.some(sig => existingNames.has(prefix(sig.name)))){
+                return null;
+            }
+
+            return {existingCount: existing.length, recentCount: recentCount};
         }
 
         /**
@@ -3447,6 +3495,8 @@ define([
             maxSize: 100
         }
     };
+
+    SystemSignatureModule.pasteMismatchMinSignatures = 5;                       // smaller pastes skip the "wrong system?" check (unless lazy delete)
 
     SystemSignatureModule.validSignatureNames = [                               // allowed signature type/names
         'Cosmic Anomaly',
