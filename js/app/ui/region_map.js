@@ -1726,6 +1726,7 @@ define([
             let angleDiff = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
             let dotHalf = (RegionMap.dotRadius + 3) * scale;
             let tagGap = 3 * scale;
+            let tagNear = RegionMap.stubTagNear * scale;
             let overlap = (a, b) => Math.max(0, Math.min(a.x2, b.x2) - Math.max(a.x1, b.x1)) *
                 Math.max(0, Math.min(a.y2, b.y2) - Math.max(a.y1, b.y1));
 
@@ -1757,9 +1758,13 @@ define([
                     // tags keep a gap to each other: touching or overlapping is a last resort, more than crossing
                     // gate lines or a stub over a dot
                     let padded = {x1: rect.x1 - tagGap, y1: rect.y1 - tagGap, x2: rect.x2 + tagGap, y2: rect.y2 + tagGap};
+                    let wide = {x1: rect.x1 - tagNear, y1: rect.y1 - tagNear, x2: rect.x2 + tagNear, y2: rect.y2 + tagNear};
                     for(let other of rects){
                         if(overlap(padded, other) > 0){
                             cost += 8 + 3 * overlap(rect, other) / (labelW * labelH);
+                        }else if(overlap(wide, other) > 0){
+                            // close, not touching: a clearly separate spot is better (other side of the system)
+                            cost += 1.5;
                         }
                     }
                     for(let [p, q] of lines){
@@ -1830,7 +1835,7 @@ define([
          */
         separateStubTags(placed){
             let scale = this._nodeScale || 1;
-            let gap = 3 * scale;
+            let gap = RegionMap.stubTagNear * 0.6 * scale;
             let stubs = [...this._whLayerEl.querySelectorAll('.pf-region-map-wh-stub')].filter(el => el.pfNode && el.pfTagEl && el.pfSegment);
             let rectOf = el => {
                 this.fitStubTag(el);
@@ -3456,6 +3461,7 @@ define([
     RegionMap.stubAngleSteps = 24;                                  // wormhole stub directions tried
     RegionMap.stubLengths = [22, 34, 48];                           // base px past the dot radius tried, short first
     RegionMap.curveBends = [0.2, -0.2, 0.32, -0.32, 0.1, -0.1, 0.45, -0.45];  // wormhole curve bends tried, usual first
+    RegionMap.stubTagNear = 14;                                     // px: tags closer than this are avoided when there is room
     RegionMap.stubTagGap = 8;                                       // px between the stub end and its label tag
     RegionMap.stubTagPadX = 5;                                      // px tag padding around the label text
     RegionMap.stubTagPadY = 3;                                      // px tag padding above and below the label text
