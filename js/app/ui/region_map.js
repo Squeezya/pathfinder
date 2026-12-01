@@ -880,7 +880,7 @@ define([
 
         /**
          * pilots count badge (map and legend): pill with a person glyph and the count, its left end at x
-         * -> a pill, so it is not mistaken for the Jove Observatory frame (thin frame around the dot)
+         * -> a pill, so it is not mistaken for the Jove Observatory frame (round frame around the dot)
          * @param count
          * @param x
          * @param y
@@ -1553,12 +1553,11 @@ define([
         }
 
         /**
-         * svg of the Jove Observatory frame around the dot: Drifter wormholes spawn in systems with an observatory
-         * -> corner brackets (always), and the details (shown when zoomed in): a hairline square with notched corners,
-         *    the observatory "eye" on top, the wormhole spiral (as in the dot) in the middle of the left and right sides
+         * svg of the Jove Observatory frame: a round portrait frame (medallion) around the dot
+         * -> ring (always), and the details (shown when zoomed in): a beaded inner ring and the observatory "eye" as
+         *    the crest on top (Drifter wormholes spawn in systems with an observatory)
          * -> not a badge, so it is not mistaken for the pilots count (pill, top right)
          * -> every stroked shape is a path (non-scaling-stroke: fixed screen width like the other map lines)
-         * -> getJoveMarkRects(): eye and spirals as label obstacles
          * -> built once, map size (the legend scales it down)
          * @returns {string}
          */
@@ -1566,57 +1565,27 @@ define([
             if(RegionMap._joveSvg){
                 return RegionMap._joveSvg;
             }
-            let {half, eyeW, eyeH, markR} = RegionMap.getJoveSizes();
-            let arm = 6;                            // bracket arm length
-            let gap = 0.8;                          // between the square sides and the eye/spirals
-            let corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
-            let brackets = corners.map(([sx, sy]) =>
-                `M${sx * half},${sy * (half - arm)} L${sx * half},${sy * half} L${sx * (half - arm)},${sy * half}`).join(' ');
-            // notch: short diagonal inside each corner
-            let notches = corners.map(([sx, sy]) =>
-                `M${sx * (half - 2.5)},${sy * (half - 2.5)} L${sx * (half - 1.2)},${sy * (half - 1.2)}`).join(' ');
-            // square sides between the brackets, with gaps for the eye (top) and the spirals (left, right)
-            let end = half - arm - 1, eyeGap = eyeW + gap, markGap = markR + gap;
-            let sides = `M${-end},${-half} H${-eyeGap} M${eyeGap},${-half} H${end} M${half},${-end} V${-markGap} M${half},${markGap} V${end} ` +
-                `M${end},${half} H${-end} M${-half},${end} V${markGap} M${-half},${-markGap} V${-end}`;
-            let eye = `M${-eyeW},${-half} Q0,${-half - eyeH} ${eyeW},${-half} Q0,${-half + eyeH} ${-eyeW},${-half} Z`;
-            // dark outline under the brackets: readable on top of links
-            RegionMap._joveSvg = `<path class="pf-region-map-jove-outline" d="${brackets}"/>` +
-                `<path class="pf-region-map-jove-corner" d="${brackets}"/>` +
+            let r = RegionMap.joveRadius, {w: eyeW, h: eyeH} = RegionMap.joveEye;
+            let circle = radius => `M${-radius},0 a${radius},${radius} 0 1,0 ${radius * 2},0 a${radius},${radius} 0 1,0 ${-radius * 2},0 Z`;
+            let eye = `M${-eyeW},${-r} Q0,${-r - eyeH} ${eyeW},${-r} Q0,${-r + eyeH} ${-eyeW},${-r} Z`;
+            // dark outline under the ring: readable on top of links
+            RegionMap._joveSvg = `<path class="pf-region-map-jove-outline" d="${circle(r)}"/>` +
+                `<path class="pf-region-map-jove-ring" d="${circle(r)}"/>` +
                 '<g class="pf-region-map-jove-detail">' +
-                `<path class="pf-region-map-jove-square" d="${sides}"/><path class="pf-region-map-jove-notch" d="${notches}"/>` +
-                `<path class="pf-region-map-jove-mark" d="${eye}"/><circle class="pf-region-map-jove-pupil" cy="${-half}" r="1.2"/>` +
-                [-half, half].map(x => `<path class="pf-region-map-jove-mark" d="M${x - markR},0 a${markR},${markR} 0 1,0 ${markR * 2},0 a${markR},${markR} 0 1,0 ${-markR * 2},0 Z"/>` +
-                    `<path class="pf-region-map-jove-glyph" transform="translate(${x + 0.5},-0.2) scale(0.6)" d="${RegionMap.whGlyphPath}"/>`).join('') +
+                // 24 beads, evenly spaced (pathLength: dasharray 0 4 fits exactly)
+                `<path class="pf-region-map-jove-beads" pathLength="96" d="${circle(r - 1.6)}"/>` +
+                `<path class="pf-region-map-jove-eye" d="${eye}"/><circle class="pf-region-map-jove-pupil" cy="${-r}" r="1.2"/>` +
                 '</g>';
             return RegionMap._joveSvg;
         }
 
         /**
-         * sizes of the Jove Observatory frame (drawing units, around the dot center)
-         * @returns {{half: number, eyeW: number, eyeH: number, markR: number}}
+         * eye (crest) of the Jove frame as a box (drawing units, around the dot center): label obstacle
+         * @returns {{x1: number, y1: number, x2: number, y2: number}}
          */
-        static getJoveSizes(){
-            return {
-                half: RegionMap.dotRadius + 3,  // center to each side (same as the dot obstacle of the labels)
-                eyeW: 4.2,                      // eye: half width
-                eyeH: 3.6,                      // eye: height of the lens (its curves reach half of it)
-                markR: 2.8                      // wormhole spiral: dark disc radius
-            };
-        }
-
-        /**
-         * eye and wormhole spirals of the Jove frame as boxes (drawing units, around the dot center)
-         * -> they stick out of the frame square: label obstacles
-         * @returns {{x1: number, y1: number, x2: number, y2: number}[]}
-         */
-        static getJoveMarkRects(){
-            let {half, eyeW, eyeH, markR} = RegionMap.getJoveSizes();
-            return [
-                {x1: -eyeW, y1: -half - eyeH / 2, x2: eyeW, y2: -half + eyeH / 2},
-                {x1: -half - markR, y1: -markR, x2: -half + markR, y2: markR},
-                {x1: half - markR, y1: -markR, x2: half + markR, y2: markR}
-            ];
+        static getJoveEyeRect(){
+            let r = RegionMap.joveRadius, {w, h} = RegionMap.joveEye;
+            return {x1: -w, y1: -r - h / 2, x2: w, y2: -r + h / 2};
         }
 
         /**
@@ -1975,12 +1944,13 @@ define([
                     let width = RegionMap.getCountBadgeWidth(badgeEl.dataset.count);
                     rects.push({x1: x, y1: y - 6 * scale, x2: x + width * scale, y2: y + 6 * scale});
                 }
-                // Jove frame eye and spirals (shown with the names): no node either
+                // Jove frame eye (shown with the names): no node either
                 if(labelsOn && node.el.classList.contains('pf-region-map-node-jove')){
-                    rects.push(...RegionMap.getJoveMarkRects().map(rect => ({
-                        x1: node.x + rect.x1 * scale, y1: node.y + rect.y1 * scale,
-                        x2: node.x + rect.x2 * scale, y2: node.y + rect.y2 * scale
-                    })));
+                    let eye = RegionMap.getJoveEyeRect();
+                    rects.push({
+                        x1: node.x + eye.x1 * scale, y1: node.y + eye.y1 * scale,
+                        x2: node.x + eye.x2 * scale, y2: node.y + eye.y2 * scale
+                    });
                 }
             }
             rects.push(...this.getStubLabelRects());
@@ -2156,7 +2126,8 @@ define([
                 if(jove && !el.querySelector('.pf-region-map-jove')){
                     let joveEl = svgEl('g', {class: 'pf-region-map-jove'});
                     joveEl.innerHTML = RegionMap.getJoveSvg();
-                    el.insertBefore(joveEl, el.querySelector('.pf-region-map-labelblock'));
+                    // under the selected ring (just outside the frame)
+                    el.insertBefore(joveEl, el.querySelector('.pf-region-map-ring'));
                 }
 
                 let badgeEl = el.querySelector('.pf-region-map-badge');
@@ -3191,11 +3162,11 @@ define([
                     'system color: 1.0 … 0.5 highsec, 0.4 … 0.1 lowsec, nullsec'],
                 ['Selected', svgIcon(dot('pf-region-map-sec-0 pf-region-map-node-active')), 'white pulsing ring: selected system (its details are below the map)'],
                 ['Pilots', svgIcon(dot('pf-region-map-sec-0', badge(2))), 'pill with a person and the count, top right: pilots with access to this map in that system'],
-                // the map dot and frame at 0.75 (a taller row: smaller, the details would be blobs)
+                // the map dot and frame at 0.75 (a taller row: smaller, the beads and the eye would be blobs)
                 ['Jove', `<svg width="34" height="34" viewBox="-17 -17 34 34">` +
                     `<g class="pf-region-map-node pf-region-map-sec-0 pf-region-map-node-jove" transform="scale(0.75)">` +
                     `<circle class="pf-region-map-dot" r="${RegionMap.dotRadius}"/><g class="pf-region-map-jove">${RegionMap.getJoveSvg()}</g></g></svg>`,
-                    'frame with an eye and wormhole spirals (corners only when zoomed out or selected): Jove Observatory, Drifter wormholes can spawn here'],
+                    'round frame with an eye on top (plain ring when zoomed out or selected): Jove Observatory, Drifter wormholes can spawn here'],
                 ['You', svgIcon(dot('pf-region-map-sec-0 pf-region-map-node-current', badge(3))), 'you are there: green rings go out from the pilots count, green outline around it, name in green'],
                 // scans
                 ['Scanned', svgIcon(iconDot('pf-region-map-scan-fresh', 'scan')), `bright: signatures pasted in the last ${RegionMap.scanFreshAge / 3600}h`],
@@ -3369,6 +3340,8 @@ define([
     RegionMap.restoreIconPath = 'M14 2 9.5 6.5M9 2.5V7h4.5M2 14l4.5-4.5M2.5 9H7v4.5';  // ... maximized: arrows in to the center
     RegionMap.systemSpacing = 70;                                   // px between neighbouring systems
     RegionMap.dotRadius = 14;                                       // base dot radius (drawing units), scaled by getNodeScale()
+    RegionMap.joveRadius = RegionMap.dotRadius + 3;                 // Jove Observatory frame ring: the dot obstacle of names and stubs, inside the selected ring (+4)
+    RegionMap.joveEye = {w: 4.2, h: 3.6};                           // eye on top of the frame: half width, lens height
     RegionMap.labelMinSpacing = 60;                                 // screen px between systems to show labels
     RegionMap.scanFreshAge = 4 * 3600;                              // s since the last scan: older -> slightly dimmed dot
     RegionMap.scanRecentAge = 12 * 3600;                            // s since the last scan: older -> dark dot

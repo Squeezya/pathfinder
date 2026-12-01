@@ -364,8 +364,8 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
     }
   }
 
-  // Jove frame: corners only when zoomed out (no names; the details would be specks, hover and your location show
-  // them, like their names), and on the selected system (its ring would cut through them)
+  // Jove frame: plain ring when zoomed out (no names; the details would be specks, hover and your location show
+  // them, like their names), and on the selected system (its ring would cut through the eye)
   .pf-region-map-svg:not(.pf-region-map-labels) .pf-region-map-node:not(:hover):not(.pf-region-map-node-current),
   .pf-region-map-node.pf-region-map-node-active {
     .pf-region-map-jove-detail {
@@ -552,7 +552,7 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
       }
     }
 
-    // Jove Observatory frame: thin blue frame around the dot, nothing else on the map looks like it
+    // Jove Observatory frame: round blue portrait frame around the dot, nothing else on the map looks like it
     .pf-region-map-jove {
       display: none;
       pointer-events: none;
@@ -562,11 +562,9 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
       display: inline;
     }
 
-    .pf-region-map-jove-square, .pf-region-map-jove-notch, .pf-region-map-jove-outline, .pf-region-map-jove-corner {
+    .pf-region-map-jove-outline, .pf-region-map-jove-ring, .pf-region-map-jove-beads {
       fill: none;
       stroke: $jove;
-      stroke-linecap: round;
-      stroke-linejoin: round;
     }
 
     .pf-region-map-jove-outline {
@@ -574,38 +572,28 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
       stroke-width: 3;
     }
 
-    .pf-region-map-jove-corner {
-      stroke-width: 1.2;
+    .pf-region-map-jove-ring {
+      stroke-width: 1.3;
       stroke-opacity: 0.85;
     }
 
-    // details: subtle hairlines, the eye and the wormhole spirals a bit stronger (dark inside: they cut the links)
-    .pf-region-map-jove-square {
-      stroke-width: 0.6;
-      stroke-opacity: 0.4;
-    }
-
-    .pf-region-map-jove-notch {
-      stroke-width: 0.7;
+    // beads: round dots (zero length dashes with round caps)
+    .pf-region-map-jove-beads {
+      stroke-width: 1.6;
+      stroke-linecap: round;
+      stroke-dasharray: 0 4;
       stroke-opacity: 0.6;
     }
 
-    .pf-region-map-jove-mark {
+    // eye (crest on top): dark inside, cuts the ring
+    .pf-region-map-jove-eye {
       fill: $map-bg;
       stroke: $jove;
       stroke-width: 0.8;
-      stroke-opacity: 0.9;
     }
 
     .pf-region-map-jove-pupil {
       fill: $jove;
-    }
-
-    .pf-region-map-jove-glyph {
-      fill: none;
-      stroke: $jove;
-      stroke-width: 0.9;
-      stroke-linecap: round;
     }
   }
 
