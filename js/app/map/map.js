@@ -2576,8 +2576,14 @@ define([
             // tabContentElement exists ...
             tabContentElement = tabContentElement[0];
 
-            // ... check for current active/focus() element and is not the default <body> element ...
-            if(
+            // ... check for open dialogs/xEditable elements ...
+            // -> even without focus: a click on a part of a popup that can´t take focus leaves it on <body>
+            if(Util.isDomElement(document.querySelector('.bootbox'))){
+                activeNode = 'dialogOpen';
+            }else if(Util.isDomElement(tabContentElement.querySelector('.editable-open'))){
+                activeNode = 'xEditableOpen';
+            }else if(
+                // ... check for current active/focus() element and is not the default <body> element ...
                 Util.isDomElement(document.activeElement) &&
                 document.activeElement !== document.body
             ){
@@ -2590,20 +2596,13 @@ define([
                 if(isFormElement && isChildElement){
                     activeNode = activeElementTagName;
                 }else{
-                    // ... check for open dialogs/xEditable elements ...
-                    if(Util.isDomElement(document.querySelector('.bootbox'))){
-                        activeNode = 'dialogOpen';
-                    }else if(Util.isDomElement(document.querySelector('.editable-open'))){
-                        activeNode = 'xEditableOpen';
-                    }else{
-                        // ... check for open Summernote editor
-                        let summernoteElement = tabContentElement.querySelector('.' + Util.config.summernoteClass);
-                        if(
-                            Util.isDomElement(summernoteElement) &&
-                            typeof $(summernoteElement).data().summernote === 'object'
-                        ){
-                            activeNode = 'SummernoteOpen';
-                        }
+                    // ... check for open Summernote editor
+                    let summernoteElement = tabContentElement.querySelector('.' + Util.config.summernoteClass);
+                    if(
+                        Util.isDomElement(summernoteElement) &&
+                        typeof $(summernoteElement).data().summernote === 'object'
+                    ){
+                        activeNode = 'SummernoteOpen';
                     }
                 }
             }
