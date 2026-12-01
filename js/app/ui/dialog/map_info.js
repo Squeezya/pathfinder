@@ -703,18 +703,24 @@ define([
 
     /**
      * build signature table rows: add system and label data to each signature
-     * @param mapId
+     * @param mapData        client map data, fallback for systems/connections that are not synced yet
      * @param signaturesData
      * @returns {[]}
      */
-    let getSignatureTableData = (mapId, signaturesData) => {
+    let getSignatureTableData = (mapData, signaturesData) => {
         // module is loaded by module_map.js, a dependency here would be circular (same as in map/util.js)
         let SystemSignatureModule = require('module/system_signature');
-        let currentMapData = Util.getCurrentMapData(mapId);
+        let currentMapData = Util.getCurrentMapData(mapData.config.id);
         let granularK162 = Boolean(Util.getObjVal(currentMapData, 'config.granularK162'));
         // id lookups, the map data arrays would be searched several times per signature
-        let systemsById = new Map((Util.getObjVal(currentMapData, 'data.systems') || []).map(data => [data.id, data]));
-        let connectionsById = new Map((Util.getObjVal(currentMapData, 'data.connections') || []).map(data => [data.id, data]));
+        // -> server data (has statics, needed for type labels) wins over client data
+        let byId = key => new Map(
+            (Util.getObjVal(mapData, 'data.' + key) || [])
+                .concat(Util.getObjVal(currentMapData, 'data.' + key) || [])
+                .map(data => [data.id, data])
+        );
+        let systemsById = byId('systems');
+        let connectionsById = byId('connections');
 
         return signaturesData.map(signatureData => {
             let systemId = parseInt(signatureData.system.id);
@@ -747,126 +753,130 @@ define([
     $.fn.initSignatureInfoTable = function(mapData){
         let signaturesElement = $(this);
         let mapId = mapData.config.id;
+        let tableApi = Util.getDataTableInstance(config.tableId, mapId, '', 'signatures');
+
+        // create the (empty) table now: the request is async, and the dialog can be closed or refreshed meanwhile
+        if(!tableApi){
+            let signatureTable = $('<table>', {
+                id: Util.getTableId(config.tableId, 'signatures', mapId),
+                class: ['compact', 'stripe', 'order-column', 'row-border'].join(' ')
+            });
+            signaturesElement.append(signatureTable);
+
+            tableApi = signatureTable.DataTable({
+                pageLength: 20,
+                paging: true,
+                lengthMenu: [[5, 10, 20, 50, -1], [5, 10, 20, 50, 'All']],
+                ordering: true,
+                order: [[1, 'asc'], [2, 'asc']],
+                autoWidth: false,
+                hover: false,
+                data: [],
+                language: {
+                    emptyTable:  'No signatures',
+                    zeroRecords: 'No signatures found',
+                    lengthMenu:  'Show _MENU_ signatures',
+                    info:        'Showing _START_ to _END_ of _TOTAL_ signatures'
+                },
+                columns: [
+                    {
+                        name: 'security',
+                        title: '',
+                        width: 1,
+                        searchable: false,
+                        data: 'security',
+                        render: {
+                            display: cellData => '<span class="' + Util.getSecurityClassForSystem(cellData) + '">' + Util.htmlEncode(cellData) + '</span>'
+                        }
+                    },{
+                        name: 'system',
+                        title: 'system',
+                        width: 90,
+                        data: 'systemName',
+                        className: [config.tableCellLinkClass].join(' '),
+                        render: {
+                            _: (cellData, type, rowData) => Util.htmlEncode(rowData.systemAlias ? cellData + ' ' + rowData.systemAlias : cellData),
+                            display: (cellData, type, rowData) => {
+                                let value = Util.htmlEncode(cellData);
+                                if(rowData.systemAlias){
+                                    value += ' <span class="txt-color txt-color-grayLight">' + Util.htmlEncode(rowData.systemAlias) + '</span>';
+                                }
+                                return value;
+                            }
+                        },
+                        createdCell: function(cell, cellData, rowData){
+                            $(cell).on('click', function(){
+                                Util.triggerMenuAction(Util.getMapModule().getActiveMap(), 'SelectSystem', {systemId: rowData.systemId});
+                            });
+                        }
+                    },{
+                        name: 'name',
+                        title: 'id',
+                        width: 40,
+                        data: 'name',
+                        // all types encoded: DataTables 1.10 puts filter data containing '&' into innerHTML
+                        render: cellData => Util.htmlEncode(cellData)
+                    },{
+                        name: 'group',
+                        title: 'group',
+                        width: 70,
+                        data: 'groupLabel'
+                    },{
+                        name: 'type',
+                        title: 'type',
+                        data: 'typeLabel',
+                        // all types encoded: DataTables 1.10 puts filter data containing '&' into innerHTML
+                        render: cellData => Util.htmlEncode(cellData)
+                    },{
+                        name: 'description',
+                        title: 'description',
+                        data: 'description',
+                        defaultContent: '',
+                        className: [config.tableCellEllipsisClass].join(' '),
+                        // all types encoded: DataTables 1.10 puts filter data containing '&' into innerHTML
+                        render: cellData => Util.htmlEncode(cellData)
+                    },{
+                        name: 'leadsTo',
+                        title: 'leads to',
+                        width: 70,
+                        data: 'leadsTo',
+                        // all types encoded: DataTables 1.10 puts filter data containing '&' into innerHTML
+                        render: cellData => Util.htmlEncode(cellData)
+                    },{
+                        name: 'updated',
+                        title: 'updated',
+                        width: 80,
+                        searchable: false,
+                        className: ['text-right', config.tableCellCounterClass].join(' '),
+                        data: 'updated.updated',
+                        defaultContent: ''
+                    }
+                ],
+                initComplete: function(){
+                    Counter.initTableCounter(this, ['updated:name']);
+                }
+            });
+        }
+
+        // only the latest request fills the table (refresh clicked while loading)
+        let requestId = (signaturesElement.data('requestId') || 0) + 1;
+        signaturesElement.data('requestId', requestId);
+        let isLatest = () => signaturesElement.data('requestId') === requestId && $.contains(document, signaturesElement[0]);
 
         signaturesElement.showLoadingAnimation(config.loadingOptions);
 
         Util.request('GET', 'Signature', [], {mapId: mapId}).then(payload => {
-            let tableData = getSignatureTableData(mapId, payload.data || []);
-            let tableApi = Util.getDataTableInstance(config.tableId, mapId, '', 'signatures');
-
-            if(tableApi){
-                tableApi.clear();
-                tableApi.rows.add(tableData);
-                tableApi.draw();
-                signaturesElement.hideLoadingAnimation();
-            }else{
-                let signatureTable = $('<table>', {
-                    id: Util.getTableId(config.tableId, 'signatures', mapId),
-                    class: ['compact', 'stripe', 'order-column', 'row-border'].join(' ')
-                });
-                signaturesElement.append(signatureTable);
-
-                signatureTable.DataTable({
-                    pageLength: 20,
-                    paging: true,
-                    lengthMenu: [[5, 10, 20, 50, -1], [5, 10, 20, 50, 'All']],
-                    ordering: true,
-                    order: [[1, 'asc'], [2, 'asc']],
-                    autoWidth: false,
-                    hover: false,
-                    data: tableData,
-                    language: {
-                        emptyTable:  'No signatures',
-                        zeroRecords: 'No signatures found',
-                        lengthMenu:  'Show _MENU_ signatures',
-                        info:        'Showing _START_ to _END_ of _TOTAL_ signatures'
-                    },
-                    columns: [
-                        {
-                            name: 'security',
-                            title: '',
-                            width: 1,
-                            searchable: false,
-                            data: 'security',
-                            render: {
-                                display: cellData => '<span class="' + Util.getSecurityClassForSystem(cellData) + '">' + Util.htmlEncode(cellData) + '</span>'
-                            }
-                        },{
-                            name: 'system',
-                            title: 'system',
-                            width: 90,
-                            data: 'systemName',
-                            className: [config.tableCellLinkClass].join(' '),
-                            render: {
-                                _: (cellData, type, rowData) => rowData.systemAlias ? cellData + ' ' + rowData.systemAlias : cellData,
-                                display: (cellData, type, rowData) => {
-                                    let value = Util.htmlEncode(cellData);
-                                    if(rowData.systemAlias){
-                                        value += ' <span class="txt-color txt-color-grayLight">' + Util.htmlEncode(rowData.systemAlias) + '</span>';
-                                    }
-                                    return value;
-                                }
-                            },
-                            createdCell: function(cell, cellData, rowData){
-                                $(cell).on('click', function(){
-                                    Util.triggerMenuAction(Util.getMapModule().getActiveMap(), 'SelectSystem', {systemId: rowData.systemId});
-                                });
-                            }
-                        },{
-                            name: 'name',
-                            title: 'id',
-                            width: 40,
-                            data: 'name',
-                            render: {
-                                display: cellData => Util.htmlEncode(cellData)
-                            }
-                        },{
-                            name: 'group',
-                            title: 'group',
-                            width: 70,
-                            data: 'groupLabel'
-                        },{
-                            name: 'type',
-                            title: 'type',
-                            data: 'typeLabel',
-                            render: {
-                                display: cellData => Util.htmlEncode(cellData)
-                            }
-                        },{
-                            name: 'description',
-                            title: 'description',
-                            data: 'description',
-                            defaultContent: '',
-                            className: [config.tableCellEllipsisClass].join(' '),
-                            render: {
-                                display: cellData => Util.htmlEncode(cellData)
-                            }
-                        },{
-                            name: 'leadsTo',
-                            title: 'leads to',
-                            width: 70,
-                            data: 'leadsTo',
-                            render: {
-                                display: cellData => Util.htmlEncode(cellData)
-                            }
-                        },{
-                            name: 'updated',
-                            title: 'updated',
-                            width: 80,
-                            searchable: false,
-                            className: ['text-right', config.tableCellCounterClass].join(' '),
-                            data: 'updated.updated',
-                            defaultContent: ''
-                        }
-                    ],
-                    initComplete: function(){
-                        signaturesElement.hideLoadingAnimation();
-                        Counter.initTableCounter(this, ['updated:name']);
-                    }
-                });
+            if(!isLatest()){
+                return;
             }
-        }).catch(payload => {
+            tableApi.clear();
+            tableApi.rows.add(getSignatureTableData(mapData, payload.data || []));
+            tableApi.draw();
             signaturesElement.hideLoadingAnimation();
+        }).catch(payload => {
+            if(isLatest()){
+                signaturesElement.hideLoadingAnimation();
+            }
             Util.handleAjaxErrorResponse(payload);
         });
     };
