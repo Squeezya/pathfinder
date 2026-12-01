@@ -2068,6 +2068,7 @@ define([
             nodes.sort((a, b) => rank(a) - rank(b));
 
             let r = RegionMap.dotRadius;
+            let tagMargin = 4 * scale;
             for(let node of nodes){
                 let blockEl = node.labelBlockEl;
                 if(!blockEl){
@@ -2098,7 +2099,10 @@ define([
                     let cost = 0;
                     for(let other of rects){
                         if(other.node !== node){
-                            cost += overlap(rect, other) * (other.weight || 1);
+                            // wormhole tags (connectionId): a margin, a label should not touch them either
+                            let box = other.connectionId === undefined ? other : {
+                                x1: other.x1 - tagMargin, y1: other.y1 - tagMargin, x2: other.x2 + tagMargin, y2: other.y2 + tagMargin};
+                            cost += overlap(rect, box) * (other.weight || 1);
                         }
                     }
                     if(cost < bestCost){
