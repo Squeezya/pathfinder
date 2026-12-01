@@ -30,7 +30,7 @@ $mapModuleGridRowMinHeight: 38px;
   grid-template:
           "tabs1" max-content
           "wrapper" minmax($mapModuleGridRowMinHeight, 1fr) /
-          1fr;
+          minmax(0, 1fr); // not wider than the window: a long tab bar would widen the page (side scroll on phones)
 
   @media screen and (min-width: variables.$screen-lg){
     grid-template-areas:
@@ -107,6 +107,11 @@ $mapModuleGridRowMinHeight: 38px;
 .pf-map-tab-bar {
   display: flex;
   position: relative; // vor applying dropZone class
+
+  // phones: tabs that do not fit go to a new row
+  @media screen and (max-width: variables.$screen-xs-max) {
+    flex-wrap: wrap;
+  }
 
   &:after {
     border-radius: 0 !important; // for pf-sortable-dropzone class
