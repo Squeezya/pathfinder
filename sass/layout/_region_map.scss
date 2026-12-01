@@ -530,6 +530,11 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
       display: inline;
     }
 
+    // only probably closed wormholes: grey icon, no glow
+    &.pf-region-map-node-wh.pf-region-map-wh-gone .pf-region-map-halo {
+      display: none;
+    }
+
     @each $state, $color in $wh-states {
       &.pf-region-map-wh-#{$state} .pf-region-map-halo {
         fill: $color;
