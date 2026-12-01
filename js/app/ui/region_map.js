@@ -1554,8 +1554,8 @@ define([
 
         /**
          * svg of the Jove Observatory frame: a round portrait frame (medallion) around the dot
-         * -> ring (always), and the details (shown when zoomed in): a beaded inner ring and the observatory "eye" as
-         *    the crest on top (Drifter wormholes spawn in systems with an observatory)
+         * -> ring, a vortex texture between the dot and the ring (the wormholes it brings: Drifter wormholes spawn in
+         *    systems with an observatory) and the observatory "eye" as the crest on top (not on the selected system)
          * -> not a badge, so it is not mistaken for the pilots count (pill, top right)
          * -> every stroked shape is a path (non-scaling-stroke: fixed screen width like the other map lines)
          * -> built once, map size (the legend scales it down)
@@ -1568,12 +1568,23 @@ define([
             let r = RegionMap.joveRadius, {w: eyeW, h: eyeH} = RegionMap.joveEye;
             let circle = radius => `M${-radius},0 a${radius},${radius} 0 1,0 ${radius * 2},0 a${radius},${radius} 0 1,0 ${-radius * 2},0 Z`;
             let eye = `M${-eyeW},${-r} Q0,${-r - eyeH} ${eyeW},${-r} Q0,${-r + eyeH} ${-eyeW},${-r} Z`;
+            // vortex: arms from the ring spiralling in to the dot edge, all turning the same way
+            let point = (radius, angle) => `${(radius * Math.cos(angle)).toFixed(2)},${(radius * Math.sin(angle)).toFixed(2)}`;
+            let arms = 8;                           // few long arms: a swirl, not hatching
+            let gap = 0.5;                          // free space at the ring and at the dot edge
+            let twist = 1.3;                        // radians each arm turns from the ring to the dot
+            let outer = r - gap, inner = RegionMap.dotRadius + gap;
+            let vortex = Array.from({length: arms}, (_, i) => {
+                let angle = i * 2 * Math.PI / arms;
+                // along the ring first, then curving in
+                return `M${point(outer, angle)} C${point(outer - 0.3, angle + twist * 0.4)} ` +
+                    `${point(inner + 0.6, angle + twist * 0.75)} ${point(inner, angle + twist)}`;
+            }).join(' ');
             // dark outline under the ring: readable on top of links
             RegionMap._joveSvg = `<path class="pf-region-map-jove-outline" d="${circle(r)}"/>` +
+                `<path class="pf-region-map-jove-vortex" d="${vortex}"/>` +
                 `<path class="pf-region-map-jove-ring" d="${circle(r)}"/>` +
-                '<g class="pf-region-map-jove-detail">' +
-                // 24 beads, evenly spaced (pathLength: dasharray 0 4 fits exactly)
-                `<path class="pf-region-map-jove-beads" pathLength="96" d="${circle(r - 1.6)}"/>` +
+                '<g class="pf-region-map-jove-crest">' +
                 `<path class="pf-region-map-jove-eye" d="${eye}"/><circle class="pf-region-map-jove-pupil" cy="${-r}" r="1.2"/>` +
                 '</g>';
             return RegionMap._joveSvg;
@@ -1934,6 +1945,7 @@ define([
             // obstacles in svg units: dots, wormhole cards
             let rects = [];
             let dotHalf = (RegionMap.dotRadius + 3) * scale;
+            let eye = RegionMap.getJoveEyeRect();
             for(let node of nodes){
                 rects.push({x1: node.x - dotHalf, y1: node.y - dotHalf, x2: node.x + dotHalf, y2: node.y + dotHalf, node});
                 // pilots badge (top right): no node, so it also keeps the system's own name away
@@ -1944,9 +1956,9 @@ define([
                     let width = RegionMap.getCountBadgeWidth(badgeEl.dataset.count);
                     rects.push({x1: x, y1: y - 6 * scale, x2: x + width * scale, y2: y + 6 * scale});
                 }
-                // Jove frame eye (shown with the names): no node either
-                if(labelsOn && node.el.classList.contains('pf-region-map-node-jove')){
-                    let eye = RegionMap.getJoveEyeRect();
+                // Jove frame eye: no node either (not drawn on the selected system)
+                let classes = node.el.classList;
+                if(classes.contains('pf-region-map-node-jove') && !classes.contains('pf-region-map-node-active')){
                     rects.push({
                         x1: node.x + eye.x1 * scale, y1: node.y + eye.y1 * scale,
                         x2: node.x + eye.x2 * scale, y2: node.y + eye.y2 * scale
@@ -3162,11 +3174,11 @@ define([
                     'system color: 1.0 … 0.5 highsec, 0.4 … 0.1 lowsec, nullsec'],
                 ['Selected', svgIcon(dot('pf-region-map-sec-0 pf-region-map-node-active')), 'white pulsing ring: selected system (its details are below the map)'],
                 ['Pilots', svgIcon(dot('pf-region-map-sec-0', badge(2))), 'pill with a person and the count, top right: pilots with access to this map in that system'],
-                // the map dot and frame at 0.75 (a taller row: smaller, the beads and the eye would be blobs)
+                // the map dot and frame at 0.75 (a taller row: smaller, the vortex and the eye would be blobs)
                 ['Jove', `<svg width="34" height="34" viewBox="-17 -17 34 34">` +
                     `<g class="pf-region-map-node pf-region-map-sec-0 pf-region-map-node-jove" transform="scale(0.75)">` +
                     `<circle class="pf-region-map-dot" r="${RegionMap.dotRadius}"/><g class="pf-region-map-jove">${RegionMap.getJoveSvg()}</g></g></svg>`,
-                    'round frame with an eye on top (plain ring when zoomed out or selected): Jove Observatory, Drifter wormholes can spawn here'],
+                    'round frame with a vortex and an eye on top: Jove Observatory, Drifter wormholes can spawn here'],
                 ['You', svgIcon(dot('pf-region-map-sec-0 pf-region-map-node-current', badge(3))), 'you are there: green rings go out from the pilots count, green outline around it, name in green'],
                 // scans
                 ['Scanned', svgIcon(iconDot('pf-region-map-scan-fresh', 'scan')), `bright: signatures pasted in the last ${RegionMap.scanFreshAge / 3600}h`],
