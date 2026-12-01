@@ -81,6 +81,24 @@
         margin-left: auto;
       }
     }
+
+    // phones (the tab bar wraps): a line break, the tools get their own row below the tabs
+    @media screen and (max-width: variables.$screen-xs-max) {
+      &:not(.hidden) {
+        display: block;
+        flex-basis: 100%;
+        height: 0;
+        padding: 0;
+        overflow: hidden;
+      }
+    }
+  }
+
+  // phones: the legend drops down from the tab bar, not from its tool (would stick out on the left)
+  .pf-map-tab-bar > & {
+    @media screen and (max-width: variables.$screen-xs-max) {
+      position: static;
+    }
   }
 
   &:not(.hidden) ~ .noSort {
