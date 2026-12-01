@@ -1502,15 +1502,17 @@ define([
                 }
 
                 // check if the paste looks like it belongs to another system
-                let mismatch = this.getPasteMismatch(tableApi, signatureData, !!options.deleteOld);
-                if(mismatch){
-                    let msg = 'None of the ' + signatureData.length + ' pasted signatures match the ' +
-                        mismatch.recentCount + ' signatures updated here in the last 24 hours.';
-                    if(options.deleteOld){
-                        msg += ' <span class="txt-color txt-color-danger">Lazy delete is on: all ' +
-                            mismatch.existingCount + ' existing signatures will be removed.</span>';
+                // -> small pastes are often just a few newly scanned signatures, so only check them with lazy delete on
+                if(options.deleteOld || signatureData.length > SystemSignatureModule.pasteCheckThreshold){
+                    let existingCount = this.countUnmatchedPaste(tableApi, signatureData);
+                    if(existingCount){
+                        let msg = 'None of the ' + signatureData.length + ' pasted signatures match the ' +
+                            existingCount + ' signatures in this system.';
+                        if(options.deleteOld){
+                            msg += ' <span class="txt-color txt-color-danger">Lazy delete is on: all of them will be removed.</span>';
+                        }
+                        warnings.push(msg);
                     }
-                    warnings.push(msg);
                 }
 
                 if(warnings.length){
@@ -1533,34 +1535,17 @@ define([
         }
 
         /**
-         * check if pasted signatures look like they were scanned in another system:
-         * at least 2 signatures here were updated (seen in a paste) in the last 24 hours,
-         * and none of the pasted IDs match an existing one.
-         * Older signatures are ignored: most sites and wormholes are gone after a day.
-         * Small pastes are usually just a few newly scanned signatures, which never match,
-         * so they are only checked with lazy delete on (it would wipe the whole table).
+         * check if pasted signatures look like they were scanned in another system
          * @param tableApi
          * @param signatureData parsed paste
-         * @param deleteOld lazy delete is on
-         * @returns {{existingCount: number, recentCount: number}|null}
+         * @returns {number} existing signature count if none of them match the paste, else 0
          */
-        getPasteMismatch(tableApi, signatureData, deleteOld){
-            if(!deleteOld && signatureData.length < SystemSignatureModule.pasteMismatchMinSignatures){
-                return null;
-            }
-
-            let recentSince = Math.floor(Date.now() / 1000) - 24 * 60 * 60;
-            let existing = tableApi.rows().data().toArray();
+        countUnmatchedPaste(tableApi, signatureData){
             // compare the 3 letter prefix: manually added signatures often have just "abc", not "abc-123"
             let prefix = name => String(name || '').slice(0, 3).toLowerCase();
-            let existingNames = new Set(existing.map(rowData => prefix(rowData.name)));
-            let recentCount = existing.filter(rowData => (rowData.updated || {}).updated >= recentSince).length;
+            let existingNames = new Set(tableApi.rows().data().toArray().map(rowData => prefix(rowData.name)));
 
-            if(recentCount < 2 || signatureData.some(sig => existingNames.has(prefix(sig.name)))){
-                return null;
-            }
-
-            return {existingCount: existing.length, recentCount: recentCount};
+            return signatureData.some(sig => existingNames.has(prefix(sig.name))) ? 0 : existingNames.size;
         }
 
         /**
@@ -3496,7 +3481,7 @@ define([
         }
     };
 
-    SystemSignatureModule.pasteMismatchMinSignatures = 5;                       // smaller pastes skip the "wrong system?" check (unless lazy delete)
+    SystemSignatureModule.pasteCheckThreshold = 5;                       // pastes up to this size skip the "wrong system?" check (unless lazy delete)
 
     SystemSignatureModule.validSignatureNames = [                               // allowed signature type/names
         'Cosmic Anomaly',
