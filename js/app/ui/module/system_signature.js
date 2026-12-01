@@ -899,6 +899,9 @@ define([
                             module.editableConnectionOnShown(tableApi, cell);
                             module.editableConnectionOnSave(cell);
 
+                            // set by url() when a "Not connected" system was picked and its connection got created
+                            let createdConnectionId = 0;
+
                             $(cell).editable($.extend({
                                 mode: 'popup',
                                 type: 'select',
@@ -915,7 +918,26 @@ define([
                                 source: function(){
                                     let activeMap = Util.getMapModule().getActiveMap();
                                     let mapId = activeMap.data('id');
-                                    return SystemSignatureModule.getSignatureConnectionOptions(mapId, systemData);
+                                    // a new signature has no id yet -> it cannot create a connection on save
+                                    return SystemSignatureModule.getSignatureConnectionOptions(mapId, systemData, {
+                                        includeUnconnected: Boolean(rowData.id)
+                                    });
+                                },
+                                url: function(params){
+                                    createdConnectionId = 0;
+                                    let targetSystemId = -parseInt(params.value);
+                                    if(!params.pk || !(targetSystemId > 0)){
+                                        return SystemSignatureModule.editableDefaults.url.call(this, params);
+                                    }
+                                    // "Not connected" system picked -> create the connection, then link it
+                                    return module.createConnectionToSystem(targetSystemId)
+                                        .then(connectionId => {
+                                            createdConnectionId = connectionId;
+                                            return SystemSignatureModule.editableDefaults.url.call(
+                                                this, Object.assign({}, params, {value: connectionId})
+                                            );
+                                        })
+                                        .catch(error => Promise.reject(error instanceof Error ? {statusText: error.message} : error));
                                 },
                                 display: function(value, sourceData){
                                     let selected = $.fn.editableutils.itemsByValue(value, sourceData);
@@ -938,6 +960,12 @@ define([
                                     }
                                 },
                                 success: function(response, newValue){
+                                    if(createdConnectionId){
+                                        newValue = createdConnectionId;
+                                        // x-editable's display() runs after this, with a source that lacks the new connection
+                                        setTimeout(() => module.renderConnectionCell(cell, createdConnectionId), 0);
+                                    }
+
                                     tableApi.cell(cell).data(newValue);
 
                                     $(this).pulseBackgroundColor('changed');
@@ -957,6 +985,10 @@ define([
                                         module.syncConnectionMassType(newRowData);
                                     }
                                     tableApi.draw();
+
+                                    if(createdConnectionId){
+                                        return {newValue: createdConnectionId};
+                                    }
                                 }
                             }, SystemSignatureModule.editableDefaults));
                         }
@@ -3030,9 +3062,10 @@ define([
          * get all connection select options
          * @param mapId
          * @param systemData
+         * @param includeUnconnected  also list map systems without a wh connection to this system
          * @returns {[]}
          */
-        static getSignatureConnectionOptions(mapId, systemData){
+        static getSignatureConnectionOptions(mapId, systemData, {includeUnconnected = false} = {}){
             let map = Map.getMapInstance(mapId);
             let systemId = MapUtil.getSystemId(mapId, systemData.id);
             let systemConnections = MapUtil.searchConnectionsBySystems(map, [systemId], 'wh');
@@ -3090,7 +3123,54 @@ define([
                 newSelectOptions.push({text: 'System', children: connectionOptions});
             }
 
+            // other systems on the map without a wh connection to this system
+            // -> value is the negative map system id, picking one creates the connection on save
+            if(includeUnconnected){
+                let connectedSystemIds = new Set([systemData.id]);
+                for(let systemConnection of systemConnections){
+                    let connectionData = MapUtil.getDataByConnection(systemConnection);
+                    connectedSystemIds.add(connectionData.source).add(connectionData.target);
+                }
+
+                let unconnectedOptions = (Util.getObjVal(Util.getCurrentMapData(mapId), 'data.systems') || [])
+                    .filter(mapSystemData => !connectedSystemIds.has(mapSystemData.id))
+                    .map(mapSystemData => ({
+                        value: -mapSystemData.id,
+                        text: (mapSystemData.alias || mapSystemData.name) + ' - ' + mapSystemData.security,
+                        metaData: {type: []}
+                    }))
+                    .sort((a, b) => a.text.localeCompare(b.text));
+
+                if(unconnectedOptions.length > 0){
+                    newSelectOptions.push({text: 'Not connected', children: unconnectedOptions});
+                }
+            }
+
             return newSelectOptions;
+        }
+
+        /**
+         * draw + save a new wh connection from this system to another system on the map
+         * -> used when a "Not connected" system is picked as "leads to"
+         * @param targetSystemId
+         * @returns {Promise<number>} the new connectionId
+         */
+        createConnectionToSystem(targetSystemId){
+            let map = Map.getMapInstance(this._systemData.mapId);
+            return Map.drawConnection(map, {
+                source: this._systemData.id,
+                target: targetSystemId,
+                scope: 'wh',
+                type: [MapUtil.getDefaultConnectionTypeByScope('wh')]
+            })
+                .then(payload => Map.saveConnection(payload.data.connection))
+                .then(payload => {
+                    let connectionId = payload.data.connection.getParameter('connectionId');
+                    if(!connectionId){
+                        throw new Error('Connection could not be saved');
+                    }
+                    return connectionId;
+                });
         }
 
         /**
