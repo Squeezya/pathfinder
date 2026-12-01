@@ -1409,6 +1409,7 @@ define([
             let signatureData = this.parseSignatureString(clipboard);
             if(signatureData.length > 0){
                 // valid signature data parsed
+                let warnings = [];
 
                 // check if signatures will be added to a system where character is currently in
                 // if character is not in any system -> id === undefined -> no "confirmation required
@@ -1417,22 +1418,54 @@ define([
                     currentLocationData.id &&
                     currentLocationData.id !== this._systemData.systemId
                 ){
+                    warnings.push('This is not your current location, "' + currentLocationData.name + '".');
+                }
+
+                // check if the paste looks like it belongs to another system
+                // -> small pastes are often just a few newly scanned signatures, so only check them with lazy delete on
+                if(options.deleteOld || signatureData.length > SystemSignatureModule.pasteCheckThreshold){
+                    let existingCount = this.countUnmatchedPaste(tableApi, signatureData);
+                    if(existingCount){
+                        let msg = 'None of the ' + signatureData.length + ' pasted signatures match the ' +
+                            existingCount + ' signatures in this system.';
+                        if(options.deleteOld){
+                            msg += ' <span class="txt-color txt-color-danger">Lazy delete is on: all of them will be removed.</span>';
+                        }
+                        warnings.push(msg);
+                    }
+                }
+
+                if(warnings.length){
                     let systemNameStr = (this._systemData.name === this._systemData.alias) ?
                         '"' + this._systemData.name + '"' :
                         '"' + this._systemData.alias + '" (' + this._systemData.name + ')';
                     systemNameStr = '<span class="txt-color txt-color-warning">' + systemNameStr + '</span>';
 
-                    let msg = 'Update signatures in ' + systemNameStr + ' ? This is not your current location, "' + currentLocationData.name + '" !';
+                    let msg = 'Update signatures in ' + systemNameStr + '?<br><br>' + warnings.join('<br><br>');
                     bootbox.confirm(msg, result => {
                         if(result){
                             saveSignatureData(signatureData);
                         }
                     });
                 }else{
-                    // current system selected -> no "confirmation" required
+                    // no "confirmation" required
                     saveSignatureData(signatureData);
                 }
             }
+        }
+
+        /**
+         * check if pasted signatures look like they were scanned in another system
+         * @param tableApi
+         * @param signatureData parsed paste
+         * @returns {number} existing signature count if none of them match the paste, else 0
+         */
+        countUnmatchedPaste(tableApi, signatureData){
+            // compare the 3 letter prefix: manually added signatures often have just "abc", not "abc-123"
+            let prefix = name => String(name || '').slice(0, 3).toLowerCase();
+            let existingNames = new Set(tableApi.rows().data().toArray().map(rowData => prefix(rowData.name)));
+
+            return signatureData.some(sig => existingNames.has(prefix(sig.name))) ? 0 : existingNames.size;
         }
 
         /**
@@ -3358,6 +3391,8 @@ define([
             maxSize: 100
         }
     };
+
+    SystemSignatureModule.pasteCheckThreshold = 5;                       // pastes up to this size skip the "wrong system?" check (unless lazy delete)
 
     SystemSignatureModule.validSignatureNames = [                               // allowed signature type/names
         'Cosmic Anomaly',
