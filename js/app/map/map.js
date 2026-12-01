@@ -2409,7 +2409,7 @@ define([
                     {fill: '#3c3f41', stroke: '#63676a', strokeWidth: 2}
                 ],
                 Connector: ['Bezier', {curviness: 40}],                                 // default connector style (this is not used!) all connections have their own style (by scope)
-                ReattachConnections: false,                                             // re-attach connection if dragged with mouse to "nowhere"
+                ReattachConnections: true,                                              // re-attach connection if dragged with mouse to "nowhere" (delete: context menu "detach")
                 Scope: Init.defaultMapScope,                                            // default map scope for connections
                 LogEnabled: true
             });
@@ -2516,7 +2516,8 @@ define([
             // Notification a Connection was detached.
             // In the event that the Connection was new and had never been established between two Endpoints, it has a pending flag set on it.
             newJsPlumbInstance.bind('connectionDetached', function(info, e){
-                // a connection is manually (drag&drop) detached! otherwise this event should not be send!
+                // only a new, never saved connection gets here (e.g. dropped nowhere)
+                // -> saved connections re-attach ("ReattachConnections") and are deleted from the context menu
                 let connection = info.connection;
                 MapUtil.deleteConnections([connection]);
             });
