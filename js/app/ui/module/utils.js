@@ -231,7 +231,7 @@ define([
 
         listClassName: 'pf-utils-timer-list',
         timeClassName: 'pf-utils-timer-time',
-        defaultTimers: ['Mining', 'Exploration']
+        defaultTimers: ['Clock']
     };
 
     return UtilsModule;
