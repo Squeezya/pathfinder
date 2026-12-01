@@ -2187,7 +2187,9 @@ define([
                 if(whGoneByConnection.get(connection.id)){
                     continue;
                 }
-                whCount++;
+                if(connection.scope === 'wh'){
+                    whCount++;      // jump bridges and stargates are drawn, but are not wormholes
+                }
 
                 if(a && b){
                     // both ends on this region map -> curved line
