@@ -136,7 +136,7 @@
 // map background (outlines that separate marks from what is behind them)
 $map-bg: #0b0f14;
 
-// Jove Observatory mark
+// Jove Observatory frame
 $jove: #7fd4ff;
 
 // wormhole states (region map wormhole marks)
@@ -538,7 +538,7 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
       }
     }
 
-    // Jove Observatory mark (top left of the dot): solid blue diamond, nothing else on the map looks like it
+    // Jove Observatory frame: blue corner brackets around the dot, nothing else on the map looks like it
     .pf-region-map-jove {
       display: none;
       pointer-events: none;
@@ -548,15 +548,20 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
       display: inline;
     }
 
-    .pf-region-map-jove-bg {
-      fill: $jove;
-      stroke: $map-bg;
-      stroke-width: 1.5;
+    .pf-region-map-jove-outline, .pf-region-map-jove-line {
+      fill: none;
+      stroke-linecap: round;
       stroke-linejoin: round;
     }
 
-    .pf-region-map-jove-eye {
-      fill: $map-bg;
+    .pf-region-map-jove-outline {
+      stroke: $map-bg;
+      stroke-width: 4;
+    }
+
+    .pf-region-map-jove-line {
+      stroke: $jove;
+      stroke-width: 2;
     }
   }
 
