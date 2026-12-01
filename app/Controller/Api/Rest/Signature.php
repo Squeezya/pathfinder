@@ -14,6 +14,26 @@ use Exodus4D\Pathfinder\Model\Pathfinder;
 class Signature extends AbstractRestController {
 
     /**
+     * get all signatures of all active systems on a map
+     * @param \Base $f3
+     * @throws \Exception
+     */
+    public function get(\Base $f3): void{
+        $requestData = $this->getRequestData($f3);
+        $signaturesData = [];
+
+        if(
+            ($mapId = (int)($requestData['mapId'] ?? 0)) &&
+            ($activeCharacter = $this->getCharacter()) &&
+            !is_null($map = $activeCharacter->getMap($mapId))
+        ){
+            $signaturesData = $map->getSignaturesData();
+        }
+
+        $this->out($signaturesData);
+    }
+
+    /**
      * save or update a full signature data set
      * @param \Base $f3
      * @throws \Exception
