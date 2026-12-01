@@ -93,6 +93,24 @@
       }
     }
 
+    .pf-utils-lap-name {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      cursor: text;
+      outline: none;
+
+      // empty name: show "Lap n" as muted placeholder
+      &:empty:before {
+        content: attr(data-placeholder);
+        color: colors.$gray-light;
+      }
+
+      &:not(:empty) {
+        color: colors.$gray-lightest;
+      }
+    }
+
     .pf-utils-lap td {
       padding: 1px 0;
       border-top: none;

@@ -138,6 +138,7 @@ define([
                 this._timers.forEach(t => {
                     t.cat = this._config.categories[t.cat] ? t.cat : 'custom';
                     t.laps = Array.isArray(t.laps) ? t.laps : [];
+                    t.lapNames = Array.isArray(t.lapNames) ? t.lapNames : [];
                 });
                 this.renderTimers();
                 this.startTicking();
@@ -179,7 +180,7 @@ define([
             this._timers.push({
                 id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
                 label: (this._inputEl.value || '').trim() || this._config.categories[cat].label,
-                cat: cat, acc: 0, startedAt: Date.now(), laps: []
+                cat: cat, acc: 0, startedAt: Date.now(), laps: [], lapNames: []
             });
             this._inputEl.value = '';
             this.save();
@@ -199,6 +200,7 @@ define([
 
         lapTimer(timer){
             timer.laps.push(UtilsModule.elapsed(timer));
+            timer.lapNames.push('');
             this.save();
             this.renderTimers();
         }
@@ -207,6 +209,7 @@ define([
             timer.acc = 0;
             timer.startedAt = timer.startedAt ? Date.now() : null;
             timer.laps = [];
+            timer.lapNames = [];
             this.save();
             this.renderTimers();
         }
@@ -288,10 +291,29 @@ define([
                     }else if(splits.length >= 3 && splits[idx] === slowest){
                         lapTimeTd.classList.add('slowest');
                     }
+                    // lap name: empty by default, click to edit (empty shows "Lap n" as placeholder)
+                    let lapNameTd = this.el('td', 'pf-utils-lap-name', {
+                        textContent: timer.lapNames[idx] || '',
+                        contentEditable: 'true',
+                        spellcheck: false,
+                        title: 'click to name this lap'
+                    });
+                    lapNameTd.dataset.placeholder = `Lap ${idx + 1}`;
+                    lapNameTd.onkeydown = e => {
+                        if(e.key === 'Enter'){
+                            e.preventDefault();
+                            lapNameTd.blur();
+                        }
+                    };
+                    lapNameTd.onblur = () => {
+                        timer.lapNames[idx] = lapNameTd.textContent.trim().slice(0, 30);
+                        lapNameTd.textContent = timer.lapNames[idx];
+                        this.save();
+                    };
                     let lapTr = this.el('tr', 'pf-utils-lap');
                     lapTr.append(
                         this.el('td'),
-                        this.el('td', '', {textContent: `Lap ${idx + 1}`}),
+                        lapNameTd,
                         lapTimeTd,
                         this.el('td', 'pf-utils-cell-actions', {textContent: UtilsModule.formatLap(timer.laps[idx])})
                     );
