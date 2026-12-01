@@ -94,3 +94,17 @@ div.dataTables_paginate a.next:after {
 div.dataTables_paginate a.last:after {
   content: "\f101";
 }
+/*
+ * Filter row below the header (text inputs / selects per column)
+ */
+table.dataTable thead tr.pf-table-filter-row th {
+  padding: 2px 3px;
+  font-weight: normal;
+}
+
+table.dataTable thead tr.pf-table-filter-row .form-control {
+  width: 100%;
+  min-width: 0;
+  height: 24px;
+  padding: 1px 4px;
+}
