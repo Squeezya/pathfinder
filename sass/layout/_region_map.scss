@@ -646,9 +646,10 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
         stroke: none;
       }
 
-      // time left of the lifetime (bar along the bottom of the tag, shrinking), colored by the time left
+      // time left of the lifetime (tag fill from the left, shrinking), colored by the time left
       .pf-region-map-wh-tagfill {
         stroke: none;
+        opacity: 0.35;
         pointer-events: none;
       }
 

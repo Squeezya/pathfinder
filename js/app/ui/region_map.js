@@ -1787,11 +1787,9 @@ define([
                 let rect = {x: box.x - padX, y: box.y - padY, width: box.width + 2 * padX, height: box.height + 2 * padY};
                 let setRect = (el, attrs) => Object.entries(attrs).forEach(([key, value]) => el.setAttribute(key, value));
                 setRect(stubEl.pfTagEl, rect);
-                // time left: bar inside the bottom edge, as wide as the share of the lifetime left
+                // time left: fill from the left, same box, as wide as the share of the lifetime left
                 if(stubEl.pfFillEl){
-                    let inset = 3;
-                    setRect(stubEl.pfFillEl, {x: rect.x + inset, y: rect.y + rect.height - 3, height: 1.5,
-                        width: Math.max(0, (rect.width - 2 * inset) * stubEl.pfTimeLeft)});
+                    setRect(stubEl.pfFillEl, Object.assign({}, rect, {width: Math.max(0, rect.width * stubEl.pfTimeLeft)}));
                 }
                 stubEl.pfTagFitted = true;
             }
@@ -2277,9 +2275,9 @@ define([
                     let tagEl = svgEl('rect', {class: 'pf-region-map-wh-tag', rx: 4, ry: 4});
                     groupEl.pfLabelEl = textEl;
                     groupEl.pfTagEl = tagEl;
-                    // time left of the lifetime: bar along the bottom of the tag, shrinking, colored by the time left (see getTimeLevel())
+                    // time left of the lifetime: fill from the left, shrinking, colored by the time left (see getTimeLevel())
                     let timeLevel = row ? RegionMap.getTimeLevel(row) : '';
-                    let fillEl = timeLevel ? svgEl('rect', {class: `pf-region-map-wh-tagfill pf-region-map-timefill-${timeLevel}`, rx: 1, ry: 1}) : null;
+                    let fillEl = timeLevel ? svgEl('rect', {class: `pf-region-map-wh-tagfill pf-region-map-timefill-${timeLevel}`, rx: 4, ry: 4}) : null;
                     groupEl.pfFillEl = fillEl;
                     groupEl.pfTimeLeft = row && row.used !== null ? 1 - row.used : 0;
                     if(connection.id === this._whCardConnectionId){
