@@ -523,16 +523,21 @@ class ConnectionModel extends AbstractMapTrackingModel {
             }
 
             // like a system delete from the map: keep a system with a description, alias or signatures (hidden only)
-            $map = $system->mapId;
-            if(
-                !empty($system->description) ||
-                ($map->persistentAliases && !empty($system->alias) && $system->alias != $system->name) ||
-                ($map->persistentSignatures && !empty($system->getSignatures()))
-            ){
-                $system->setActive(false);
-                $system->save();
-            }else{
-                $system->erase();
+            // -> a failed cleanup must not fail the connection delete (or the cron run that deleted it)
+            try{
+                $map = $system->mapId;
+                if(
+                    !empty($system->description) ||
+                    ($map->persistentAliases && !empty($system->alias) && $system->alias != $system->name) ||
+                    ($map->persistentSignatures && !empty($system->getSignatures()))
+                ){
+                    $system->setActive(false);
+                    $system->save();
+                }else{
+                    $system->erase();
+                }
+            }catch(\Throwable $e){
+                error_log(sprintf('ConnectionModel::deleteOrphanRegionMapSystems system=%d %s: %s', $systemId, $e::class, $e->getMessage()));
             }
         }
     }
