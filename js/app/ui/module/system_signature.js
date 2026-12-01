@@ -919,25 +919,12 @@ define([
                                     let activeMap = Util.getMapModule().getActiveMap();
                                     let mapId = activeMap.data('id');
                                     // a new signature has no id yet -> it cannot create a connection on save
+                                    // -> only systems of the class the wh type leads to (if known)
+                                    let currentRowData = tableApi.row($(cell).closest('tr')).data() || rowData;
                                     return SystemSignatureModule.getSignatureConnectionOptions(mapId, systemData, {
-                                        includeUnconnected: Boolean(rowData.id)
+                                        includeUnconnected: Boolean(currentRowData.id),
+                                        unconnectedSecurity: SystemSignatureModule.getWormholeTargetSecurity(currentRowData.typeId)
                                     });
-                                },
-                                url: function(params){
-                                    createdConnectionId = 0;
-                                    let targetSystemId = -parseInt(params.value);
-                                    if(!params.pk || !(targetSystemId > 0)){
-                                        return SystemSignatureModule.editableDefaults.url.call(this, params);
-                                    }
-                                    // "Not connected" system picked -> create the connection, then link it
-                                    return module.createConnectionToSystem(targetSystemId)
-                                        .then(connectionId => {
-                                            createdConnectionId = connectionId;
-                                            return SystemSignatureModule.editableDefaults.url.call(
-                                                this, Object.assign({}, params, {value: connectionId})
-                                            );
-                                        })
-                                        .catch(error => Promise.reject(error instanceof Error ? {statusText: error.message} : error));
                                 },
                                 display: function(value, sourceData){
                                     let selected = $.fn.editableutils.itemsByValue(value, sourceData);
@@ -990,7 +977,25 @@ define([
                                         return {newValue: createdConnectionId};
                                     }
                                 }
-                            }, SystemSignatureModule.editableDefaults));
+                            }, SystemSignatureModule.editableDefaults, {
+                                // after editableDefaults, which has its own url()
+                                url: function(params){
+                                    createdConnectionId = 0;
+                                    let targetSystemId = -parseInt(params.value);
+                                    if(!params.pk || !(targetSystemId > 0)){
+                                        return SystemSignatureModule.editableDefaults.url.call(this, params);
+                                    }
+                                    // "Not connected" system picked -> create the connection, then link it
+                                    return module.createConnectionToSystem(targetSystemId)
+                                        .then(connectionId => {
+                                            createdConnectionId = connectionId;
+                                            return SystemSignatureModule.editableDefaults.url.call(
+                                                this, Object.assign({}, params, {value: connectionId})
+                                            );
+                                        })
+                                        .catch(error => Promise.reject(error instanceof Error ? {statusText: error.message} : error));
+                                }
+                            }));
                         }
                     },{
                         targets: 6,
@@ -3062,10 +3067,11 @@ define([
          * get all connection select options
          * @param mapId
          * @param systemData
-         * @param includeUnconnected  also list map systems without a wh connection to this system
+         * @param includeUnconnected   also list map systems without a wh connection to this system
+         * @param unconnectedSecurity  only list unconnected systems of this class (e.g. 'C16'), null for all
          * @returns {[]}
          */
-        static getSignatureConnectionOptions(mapId, systemData, {includeUnconnected = false} = {}){
+        static getSignatureConnectionOptions(mapId, systemData, {includeUnconnected = false, unconnectedSecurity = null} = {}){
             let map = Map.getMapInstance(mapId);
             let systemId = MapUtil.getSystemId(mapId, systemData.id);
             let systemConnections = MapUtil.searchConnectionsBySystems(map, [systemId], 'wh');
@@ -3134,6 +3140,7 @@ define([
 
                 let unconnectedOptions = (Util.getObjVal(Util.getCurrentMapData(mapId), 'data.systems') || [])
                     .filter(mapSystemData => !connectedSystemIds.has(mapSystemData.id))
+                    .filter(mapSystemData => !unconnectedSecurity || mapSystemData.security === unconnectedSecurity)
                     .map(mapSystemData => ({
                         value: -mapSystemData.id,
                         text: (mapSystemData.alias || mapSystemData.name) + ' - ' + mapSystemData.security,
@@ -3147,6 +3154,17 @@ define([
             }
 
             return newSelectOptions;
+        }
+
+        /**
+         * get the system class a wormhole type leads to (e.g. V928 -> 'C16')
+         * @param typeId  signature typeId
+         * @returns {string|null}  null if unknown (no type set, K162,..)
+         */
+        static getWormholeTargetSecurity(typeId){
+            typeId = parseInt(typeId) || 0;
+            let wormhole = typeId ? Object.values(Init.wormholes || {}).find(wh => parseInt(wh.typeId) === typeId) : null;
+            return (wormhole && wormhole.security) || null;
         }
 
         /**
