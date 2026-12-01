@@ -2475,6 +2475,15 @@ define([
             // This is called when the user starts to drag an existing Connection.
             // Returning false from beforeStartDetach prevents the Connection from being dragged.
             newJsPlumbInstance.bind('beforeStartDetach', function(info){
+                // keep the connection data while it is still attached
+                // -> needed to redraw it if the user cancels the delete (see 'connectionDetached')
+                let connection = info.connection;
+                if(connection){
+                    connection.pfDetachData = Object.assign(MapUtil.getDataByConnection(connection), {
+                        created: connection.getParameter('created'),
+                        eolUpdated: connection.getParameter('eolUpdated')
+                    });
+                }
                 return true;
             });
 
@@ -2518,7 +2527,34 @@ define([
             newJsPlumbInstance.bind('connectionDetached', function(info, e){
                 // a connection is manually (drag&drop) detached! otherwise this event should not be send!
                 let connection = info.connection;
-                MapUtil.deleteConnections([connection]);
+                let connectionData = connection.pfDetachData;
+                delete connection.pfDetachData;
+
+                if(!connectionData || !connectionData.id){
+                    // never saved (e.g. a new connection that was dropped nowhere) -> nothing to confirm
+                    MapUtil.deleteConnections([connection]);
+                    return;
+                }
+
+                // the connection is already removed from the map at this point
+                // -> ask first, then delete it on the server or draw it again
+                let map = newJsPlumbInstance;
+                let mapId = $(map.getContainer()).data('id');
+                bootbox.confirm({
+                    message: 'Delete this connection? It was dragged off its system.',
+                    buttons: {
+                        cancel: {label: 'Keep', className: 'btn-default'},
+                        confirm: {label: 'Delete', className: 'btn-danger'}
+                    },
+                    callback: result => {
+                        if(result){
+                            Util.request('DELETE', 'Connection', [connectionData.id], {mapId: mapId})
+                                .catch(Util.handleAjaxErrorResponse);
+                        }else{
+                            drawConnection(map, connectionData).catch(console.warn);
+                        }
+                    }
+                });
             });
 
             // Right-click on some given component. jsPlumb will report right clicks on both Connections and Endpoints.
