@@ -2900,8 +2900,8 @@ define([
                 // scans
                 ['Scanned', svgIcon(iconDot('pf-region-map-scan-fresh', 'scan')), `bright: signatures pasted in the last ${RegionMap.scanFreshAge / 3600}h`],
                 ['', svgIcon(iconDot('pf-region-map-scan-aging', 'scan')), `slightly dimmed: scanned in the last ${RegionMap.scanRecentAge / 3600}h`],
-                ['', svgIcon(iconDot('pf-region-map-scan-old', 'scan')), `muted (washed out): scanned in the last ${RegionMap.scanStaleAge / 3600}h`],
-                ['', svgIcon(iconDot('pf-region-map-scan-never', 'scan')), `dark: not scanned in ${RegionMap.scanStaleAge / 3600}h or never (the Scanning module shows the age)`],
+                ['', svgIcon(iconDot('pf-region-map-scan-old', 'scan')), `dark: scanned in the last ${RegionMap.scanStaleAge / 3600}h`],
+                ['', svgIcon(iconDot('pf-region-map-scan-never', 'scan')), `muted (washed out): not scanned in ${RegionMap.scanStaleAge / 3600}h or never (the Scanning module shows the age)`],
                 // wormholes: icon in the dot, glow, card rows and lines share the color
                 ['Wormholes', svgIcon(iconDot('pf-region-map-node-wh pf-region-map-wh-normal', 'wh')),
                     'wormholes here (icon and glow: most urgent wormhole)'],
@@ -3082,8 +3082,8 @@ define([
     RegionMap.dotRadius = 14;                                       // base dot radius (drawing units), scaled by getNodeScale()
     RegionMap.labelMinSpacing = 60;                                 // screen px between systems to show labels
     RegionMap.scanFreshAge = 4 * 3600;                              // s since the last scan: older -> slightly dimmed dot
-    RegionMap.scanRecentAge = 12 * 3600;                            // s since the last scan: older -> muted dot
-    RegionMap.scanStaleAge = 24 * 3600;                             // s since the last scan: older (or never) -> dark dot
+    RegionMap.scanRecentAge = 12 * 3600;                            // s since the last scan: older -> dark dot
+    RegionMap.scanStaleAge = 24 * 3600;                             // s since the last scan: older (or never) -> muted dot
     RegionMap.scanLevels = ['fresh', 'aging', 'old', 'never'];
     RegionMap.interestIcons = {drifter: '🛸', frigate: '🔹', wolfRayet: '✨'};   // map tags and card rows
     RegionMap.interestTags = Object.fromEntries(Object.entries({drifter: 'drifter', frigate: 'frigates only', wolfRayet: 'Wolf-Rayet'})
