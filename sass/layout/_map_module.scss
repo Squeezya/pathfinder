@@ -307,7 +307,8 @@ $mapModuleGridRowMinHeight: 38px;
   background: rgba(colors.$gray, 0.27);
   padding: 10px;
   width: 100%;
-  overflow: hidden;
+  overflow-x: auto;   // wide content (tables, long names) in a narrow column scrolls instead of being cut off
+  overflow-y: hidden; // keep the height clipped for the JS show/hide animation
   border-radius: 5px;
   border-top-left-radius: 0;
   opacity: 0; // animated by JS
