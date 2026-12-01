@@ -1708,9 +1708,9 @@ define([
          */
         getStubPlacement(node, usedAngles, label, placed){
             let scale = this._nodeScale || 1;
-            // estimate (9px font, tag), svg units. Emoji (wanted icons) are about two characters wide
-            let chars = [...label].reduce((sum, char) => sum + (char.codePointAt(0) > 0x2000 ? 2 : 1), 0);
-            let labelW = (chars * 5.4 + 4 + 2 * RegionMap.stubTagPadX) * scale;
+            // measured with the tag font (9px) + padding, svg units. Emoji (wanted icons) and the arrow are in the text.
+            // A little extra width: bold text and canvas rendering are slightly wider than measured
+            let labelW = (RegionMap.getTextWidth(label, 9) * 1.08 + 4 + 2 * RegionMap.stubTagPadX) * scale;
             let labelH = (9 + 2 * RegionMap.stubTagPadY) * scale;
             let maxLength = RegionMap.dotRadius + Math.max(...RegionMap.stubLengths);
             let reach = (maxLength + RegionMap.stubTagGap) * scale + labelW;
@@ -1724,6 +1724,7 @@ define([
             let taken = [...(node.angles || []), ...usedAngles];
             let angleDiff = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
             let dotHalf = (RegionMap.dotRadius + 3) * scale;
+            let tagGap = 3 * scale;
             let overlap = (a, b) => Math.max(0, Math.min(a.x2, b.x2) - Math.max(a.x1, b.x1)) *
                 Math.max(0, Math.min(a.y2, b.y2) - Math.max(a.y1, b.y1));
 
@@ -1752,8 +1753,13 @@ define([
                             cost += 3;
                         }
                     }
+                    // tags keep a gap to each other: touching or overlapping costs more than a longer stub or a
+                    // direction next to the system's other stubs
+                    let padded = {x1: rect.x1 - tagGap, y1: rect.y1 - tagGap, x2: rect.x2 + tagGap, y2: rect.y2 + tagGap};
                     for(let other of rects){
-                        cost += 3 * overlap(rect, other) / (labelW * labelH);
+                        if(overlap(padded, other) > 0){
+                            cost += 2 + 3 * overlap(rect, other) / (labelW * labelH);
+                        }
                     }
                     for(let [p, q] of lines){
                         cost += RegionMap.segmentHitsRect(p, q, rect) ? 1 : 0;
