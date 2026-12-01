@@ -3027,6 +3027,28 @@ define([
         }
 
         /**
+         * get the label of a signature type for a system (plain systemData object, e.g. from map data)
+         * @param systemData
+         * @param groupId
+         * @param typeId
+         * @param granularK162
+         * @returns {string}
+         */
+        static getSignatureTypeLabel(systemData, groupId, typeId, granularK162 = false){
+            typeId = parseInt(typeId) || 0;
+            if(!typeId){
+                return '';
+            }
+            let options = SystemSignatureModule.getSignatureTypeOptions(
+                Util.getObjVal(systemData, 'type.id'),
+                Util.getAreaIdBySecurity(systemData.security),
+                groupId,
+                Object.assign({}, systemData, {granularK162})
+            );
+            return Util.flattenXEditableSelectArray(options)[typeId] || '';
+        }
+
+        /**
          * get all connection select options
          * @param mapId
          * @param systemData
