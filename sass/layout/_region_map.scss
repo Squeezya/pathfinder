@@ -233,6 +233,11 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
       vector-effect: none;
     }
 
+    // Jove frame: drawn at map size and scaled down, keep its line widths (undoes the rule above)
+    .pf-region-map-jove path {
+      vector-effect: non-scaling-stroke;
+    }
+
     text {
       font-family: "Oxygen Bold", sans-serif;
     }
@@ -359,11 +364,11 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
     }
   }
 
-  // Jove frame: corners only when zoomed out (no names; the square and studs would be specks, hover and your
-  // location show them, like their names), and on the selected system (its ring would cut through the square)
+  // Jove frame: corners only when zoomed out (no names; the details would be specks, hover and your location show
+  // them, like their names), and on the selected system (its ring would cut through them)
   .pf-region-map-svg:not(.pf-region-map-labels) .pf-region-map-node:not(:hover):not(.pf-region-map-node-current),
   .pf-region-map-node.pf-region-map-node-active {
-    .pf-region-map-jove-square, .pf-region-map-jove-stud {
+    .pf-region-map-jove-detail {
       display: none;
     }
   }
@@ -557,7 +562,7 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
       display: inline;
     }
 
-    .pf-region-map-jove-square, .pf-region-map-jove-outline, .pf-region-map-jove-corner {
+    .pf-region-map-jove-square, .pf-region-map-jove-notch, .pf-region-map-jove-outline, .pf-region-map-jove-corner {
       fill: none;
       stroke: $jove;
       stroke-linecap: round;
@@ -569,20 +574,38 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
       stroke-width: 3;
     }
 
-    // subtle: a hairline square, the corners and studs a bit stronger
-    .pf-region-map-jove-square {
-      stroke-width: 1;
-      stroke-opacity: 0.3;
-    }
-
     .pf-region-map-jove-corner {
       stroke-width: 1.2;
-      stroke-opacity: 0.8;
+      stroke-opacity: 0.85;
     }
 
-    .pf-region-map-jove-stud {
+    // details: subtle hairlines, the eye and the wormhole spirals a bit stronger (dark inside: they cut the links)
+    .pf-region-map-jove-square {
+      stroke-width: 0.6;
+      stroke-opacity: 0.4;
+    }
+
+    .pf-region-map-jove-notch {
+      stroke-width: 0.7;
+      stroke-opacity: 0.6;
+    }
+
+    .pf-region-map-jove-mark {
+      fill: $map-bg;
+      stroke: $jove;
+      stroke-width: 0.8;
+      stroke-opacity: 0.9;
+    }
+
+    .pf-region-map-jove-pupil {
       fill: $jove;
-      fill-opacity: 0.8;
+    }
+
+    .pf-region-map-jove-glyph {
+      fill: none;
+      stroke: $jove;
+      stroke-width: 0.9;
+      stroke-linecap: round;
     }
   }
 
