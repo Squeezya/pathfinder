@@ -174,14 +174,14 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
   50% { fill: #{colors.$gray-lightest}; }
 }
 
-// your location ("you are here", like map apps): green rings going out from the dot, the dot tinted green
+// your location ("you are here", like map apps): green rings going out from the pilots badge, the badge tinted green
 @keyframes pf-region-map-location-ripple {
   0% { transform: scale(1); stroke-opacity: 0.9; }
   100% { transform: scale(2.6); stroke-opacity: 0; }
 }
 
-@keyframes pf-region-map-location-dot {
-  50% { fill: #{colors.$green-light}; }
+@keyframes pf-region-map-location-badge {
+  50% { fill: #{colors.$green-dark}; }
 }
 
 @keyframes pf-region-map-selected-ring {
@@ -384,8 +384,8 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
   $scan-filters: (
     fresh: (brightness: 1.45, saturate: 1.35),
     aging: (brightness: 1, saturate: 1),
-    old: (brightness: 0.42, saturate: 0.8),
-    never: (brightness: 0.62, saturate: 0.4, contrast: 0.8)
+    old: (brightness: 0.62, saturate: 0.4, contrast: 0.8),
+    never: (brightness: 0.42, saturate: 0.8)
   );
 
   @each $level, $color in $sec-colors {
@@ -462,8 +462,9 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
 
     // your location: green circle around the pilots badge, green name
     &.pf-region-map-node-current {
-      .pf-region-map-badge circle {
+      .pf-region-map-badge-bg {
         stroke: colors.$green-light;
+        animation: pf-region-map-location-badge 2s ease-in-out infinite;
         stroke-width: 2.5;
       }
 
@@ -471,19 +472,15 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
         fill: colors.$green-light;
       }
 
-      // easy to find, and not like the selected system (white, breathing): green rings going out, green tint
+      // easy to find, and not like the selected system (white, breathing): green rings going out from the badge, green tint
       .pf-region-map-locator {
         stroke: colors.$green-light;
         stroke-width: 2;
         animation: pf-region-map-location-ripple 2s ease-out infinite;
       }
 
-      .pf-region-map-dot {
-        animation: pf-region-map-location-dot 2s ease-in-out infinite;
-      }
-
       @media (prefers-reduced-motion: reduce) {
-        .pf-region-map-locator, .pf-region-map-dot {
+        .pf-region-map-locator, .pf-region-map-badge-bg {
           animation: none;
         }
       }
@@ -569,7 +566,7 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
     }
 
 
-    // scan age: lighter <4h, slightly dimmed <12h, dark <24h, muted if older or never (opaque: links stay hidden behind it)
+    // scan age: lighter <4h, slightly dimmed <12h, muted <24h, dark if older or never (opaque: links stay hidden behind it)
     // -> colors precomputed per security band: mobile Safari ignores CSS filter() on SVG shapes (all dots looked alike)
     @each $level, $color in $sec-colors {
       @each $scan, $steps in $scan-filters {
@@ -616,7 +613,7 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
     }
 
     .pf-region-map-badge {
-      circle {
+      .pf-region-map-badge-bg {
         fill: colors.$blue-dark;
         stroke: colors.$gray-darkest;
       }

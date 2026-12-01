@@ -816,7 +816,6 @@ define([
                     // soft glow behind systems with wormholes (shown by drawOverlays())
                     svgEl('circle', {class: 'pf-region-map-halo', r: RegionMap.dotRadius + 7}),
                     svgEl('circle', {class: 'pf-region-map-ring', r: RegionMap.dotRadius + 4}),
-                    svgEl('circle', {class: 'pf-region-map-locator', r: RegionMap.dotRadius + 2}),     // your location: ripple
                     svgEl('circle', {class: 'pf-region-map-dot', r: RegionMap.dotRadius}),
                     iconsEl,
                     joveEl,
@@ -937,7 +936,9 @@ define([
          * @returns {string}
          */
         static getCountBadgeSvg(count, x, y, radius){
-            return `<g class="pf-region-map-badge" transform="translate(${x},${y})"><circle r="${radius}"/>` +
+            // locator: green rings going out from the badge of your location (behind the badge)
+            return `<g class="pf-region-map-badge" transform="translate(${x},${y})">` +
+                `<circle class="pf-region-map-locator" r="${radius}"/><circle class="pf-region-map-badge-bg" r="${radius}"/>` +
                 `<text text-anchor="middle" dominant-baseline="central">${parseInt(count) || 0}</text></g>`;
         }
 
@@ -2874,7 +2875,7 @@ define([
             let legendEl = Object.assign(document.createElement('div'), {className: 'pf-region-map-legend pf-region-map-dropdown'});
             let svgIcon = content => `<svg width="34" height="18" viewBox="-17 -9 34 18">${content}</svg>`;
             let dot = (cls, extra = '') => `<g class="pf-region-map-node ${cls}">` +
-                `<circle class="pf-region-map-ring" r="8"/><circle class="pf-region-map-locator" r="6"/><circle class="pf-region-map-dot" r="5"/>${extra}</g>`;
+                `<circle class="pf-region-map-ring" r="8"/><circle class="pf-region-map-dot" r="5"/>${extra}</g>`;
             // system dot with icons inside, scaled down to fit the legend row
             let iconDot = (cls, icons) => {
                 let groupEl = svgEl('g', {class: `pf-region-map-node pf-region-map-sec-0 ${cls}`, transform: 'scale(0.55)'});
@@ -2895,12 +2896,12 @@ define([
                 ['Jove', svgIcon(dot('pf-region-map-sec-0 pf-region-map-node-jove',
                     `<g class="pf-region-map-jove" transform="translate(-6,-3) scale(0.7)">${RegionMap.getJoveSvg()}</g>`)),
                     'Jove Observatory (from the structures of the system, blue when zoomed in)'],
-                ['You', svgIcon(dot('pf-region-map-sec-0 pf-region-map-node-current', badge(3))), 'you are there: green rings go out from the dot, green circle around the pilots count, name in green'],
+                ['You', svgIcon(dot('pf-region-map-sec-0 pf-region-map-node-current', badge(3))), 'you are there: green rings go out from the pilots count, green circle around it, name in green'],
                 // scans
                 ['Scanned', svgIcon(iconDot('pf-region-map-scan-fresh', 'scan')), `bright: signatures pasted in the last ${RegionMap.scanFreshAge / 3600}h`],
                 ['', svgIcon(iconDot('pf-region-map-scan-aging', 'scan')), `slightly dimmed: scanned in the last ${RegionMap.scanRecentAge / 3600}h`],
-                ['', svgIcon(iconDot('pf-region-map-scan-old', 'scan')), `dark: scanned in the last ${RegionMap.scanStaleAge / 3600}h`],
-                ['', svgIcon(iconDot('pf-region-map-scan-never', 'scan')), `muted (washed out): not scanned in ${RegionMap.scanStaleAge / 3600}h or never (the Scanning module shows the age)`],
+                ['', svgIcon(iconDot('pf-region-map-scan-old', 'scan')), `muted (washed out): scanned in the last ${RegionMap.scanStaleAge / 3600}h`],
+                ['', svgIcon(iconDot('pf-region-map-scan-never', 'scan')), `dark: not scanned in ${RegionMap.scanStaleAge / 3600}h or never (the Scanning module shows the age)`],
                 // wormholes: icon in the dot, glow, card rows and lines share the color
                 ['Wormholes', svgIcon(iconDot('pf-region-map-node-wh pf-region-map-wh-normal', 'wh')),
                     'wormholes here (icon and glow: most urgent wormhole)'],
@@ -3081,8 +3082,8 @@ define([
     RegionMap.dotRadius = 14;                                       // base dot radius (drawing units), scaled by getNodeScale()
     RegionMap.labelMinSpacing = 60;                                 // screen px between systems to show labels
     RegionMap.scanFreshAge = 4 * 3600;                              // s since the last scan: older -> slightly dimmed dot
-    RegionMap.scanRecentAge = 12 * 3600;                            // s since the last scan: older -> dark dot
-    RegionMap.scanStaleAge = 24 * 3600;
+    RegionMap.scanRecentAge = 12 * 3600;                            // s since the last scan: older -> muted dot
+    RegionMap.scanStaleAge = 24 * 3600;                             // s since the last scan: older (or never) -> dark dot
     RegionMap.scanLevels = ['fresh', 'aging', 'old', 'never'];
     RegionMap.interestIcons = {drifter: '🛸', frigate: '🔹', wolfRayet: '✨'};   // map tags and card rows
     RegionMap.interestTags = Object.fromEntries(Object.entries({drifter: 'drifter', frigate: 'frigates only', wolfRayet: 'Wolf-Rayet'})
@@ -3091,7 +3092,7 @@ define([
     RegionMap.discordMaxLength = 2000;      // characters per message (without Nitro)
     RegionMap.stubTagGap = 8;                                       // px between the stub end and its label tag
     RegionMap.stubTagPadX = 3;                                      // px tag padding around the label text
-    RegionMap.stubTagPadY = 1;                             // s since the last scan: older (or never) -> muted dot
+    RegionMap.stubTagPadY = 1;                                      // px tag padding above and below the label text
     RegionMap.whNewAge = 2 * 3600;                                  // s since the wormhole sig was found: "new"
     // lifetime stages seen in game, least to most advanced -> type: time cap from when it was set, timestamp field,
     // card button, hover and report text
