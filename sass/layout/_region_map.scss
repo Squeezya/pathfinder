@@ -711,14 +711,10 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
     }
   }
 
-  // time fill colors (wormhole tags, card rows): fresh, a third used, two thirds used, under 4h left (EOL red)
+  // time fill colors (wormhole tags, card time bar): fresh, a third used, two thirds used, under 4h left (EOL red)
   @each $level, $color in $time-levels {
     .pf-region-map-timefill-#{$level} {
       fill: $color;
-
-      &.pf-region-map-whrow-track {
-        stroke: $color;
-      }
     }
   }
 
@@ -730,12 +726,11 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
     pointer-events: none;
   }
 
-  // wormhole card of a clicked wormhole: a row per wormhole (destination, size, time used, EOL, mass) ------------------
+  // wormhole card of a clicked wormhole: header, destination, info, time bar, size/time/mass buttons --------------------
+  // -> everything is written on the card (no hover texts): it has to work on touch screens
   @each $state, $color in $wh-states {
-    .pf-region-map-whstate-#{$state} {
-      &.pf-region-map-whrow {
-        color: $color;
-      }
+    .pf-region-map-whcard.pf-region-map-whstate-#{$state} {
+      color: $color;
     }
   }
 
@@ -754,37 +749,75 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
     -webkit-user-select: text;
 
     text {
+      font-size: 8px;
+      fill: colors.$gray-lighter;
+      stroke: none;
       pointer-events: auto;
       cursor: text;
     }
 
+    // border in the wormhole color
     .pf-region-map-whcard-bg {
-      fill: rgba(#0b0f14, 0.94);
-      stroke: colors.$gray-lightest;
+      fill: rgba(#0b0f14, 0.96);
+      stroke: currentColor;
       stroke-width: 1;
-      stroke-opacity: 0.6;
+      stroke-opacity: 0.55;
       vector-effect: non-scaling-stroke;
     }
 
-    .pf-region-map-whcard-title {
-      font-size: 8px;
+    // signature ID on this side: chip
+    .pf-region-map-whcard-sig {
+      rect {
+        fill: rgba(colors.$gray-lightest, 0.1);
+        stroke: rgba(colors.$gray-lightest, 0.25);
+        stroke-width: 0.6;
+      }
+
+      text {
+        fill: colors.$gray-lightest;
+        letter-spacing: 0.4px;
+      }
+    }
+
+    // destination: big, in the wormhole color
+    .pf-region-map-whcard-dest {
+      font-size: 11px;
+      fill: currentColor;
+    }
+
+    .pf-region-map-whcard-link {
+      cursor: pointer;
+    }
+
+    .pf-region-map-whcard-chevron {
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 1.3;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      opacity: 0.7;
+      pointer-events: none;
+    }
+
+    .pf-region-map-whcard-note {
       fill: colors.$gray-light;
+      font-style: italic;
     }
 
     // probably closed (older than its lifetime): name crossed out, "closed?" tag, buttons dimmed
-    .pf-region-map-whrow-strike {
+    .pf-region-map-whcard-strike {
       stroke: $wh-gone;
       stroke-width: 1.2;
       pointer-events: none;
     }
 
-    .pf-region-map-whrow-closed {
+    .pf-region-map-whcard-closed {
       pointer-events: none;
 
       rect {
         fill: rgba($wh-gone, 0.25);
         stroke: $wh-gone;
-        stroke-width: 1;
+        stroke-width: 0.8;
       }
 
       text {
@@ -794,23 +827,29 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
       }
     }
 
-    .pf-region-map-whstate-gone {
-      .pf-region-map-whseg, .pf-region-map-whrow-time, .pf-region-map-whrow-mass {
-        opacity: 0.4;
-      }
+    // time left of the whole lifetime
+    .pf-region-map-whcard-track {
+      fill: rgba(colors.$gray-light, 0.35);
+      pointer-events: none;
     }
 
-    // size and lifetime stage buttons
+    .pf-region-map-whcard-fill {
+      pointer-events: none;
+    }
+
+    .pf-region-map-whcard-label {
+      font-size: 7px;
+      fill: colors.$gray-light;
+      letter-spacing: 0.6px;
+      pointer-events: none;
+    }
+
+    // segmented buttons: size, lifetime stage, mass
     .pf-region-map-whseg {
       rect {
-        fill: transparent;
-        stroke: rgba(colors.$gray-light, 0.5);
-        stroke-width: 0.7;
-      }
-
-      text {
-        font-size: 7px;
-        fill: colors.$gray-light;
+        fill: rgba(colors.$gray-lightest, 0.04);
+        stroke: rgba(colors.$gray-light, 0.8);
+        stroke-width: 0.6;
       }
 
       &.pf-region-map-whseg-on {
@@ -824,123 +863,83 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
         }
       }
 
-      // lifetime stage: under 1 day (amber), 4h and 1h (EOL red)
-      &.pf-region-map-whstage-1d.pf-region-map-whseg-on rect {
+      // amber: under 1 day left, mass reduced. Red: under 4h/1h left, mass critical
+      &.pf-region-map-whstage-1d.pf-region-map-whseg-on rect,
+      &.pf-region-map-whmass-reduced.pf-region-map-whseg-on rect {
         fill: $wh-reduced;
         stroke: $wh-reduced;
       }
 
       &.pf-region-map-whstage-4h.pf-region-map-whseg-on rect,
-      &.pf-region-map-whstage-1h.pf-region-map-whseg-on rect {
+      &.pf-region-map-whstage-1h.pf-region-map-whseg-on rect,
+      &.pf-region-map-whmass-critical.pf-region-map-whseg-on rect {
         fill: $wh-eol;
         stroke: $wh-eol;
       }
     }
 
-    [data-wh-action], [data-wh-copy] {
+    // header buttons: connection menu (touch screens have no right click), close
+    .pf-region-map-whcard-icon {
+      rect {
+        fill: transparent;
+      }
+
+      path {
+        fill: none;
+        stroke: colors.$gray-lighter;
+        stroke-width: 1.3;
+        stroke-linecap: round;
+      }
+
+      circle {
+        fill: colors.$gray-lighter;
+      }
+    }
+
+    [data-wh-action], [data-wh-menu], [data-wh-close] {
       cursor: pointer;
       user-select: none;
       -webkit-user-select: none;
+      -webkit-tap-highlight-color: transparent;
+
+      rect {
+        transition: fill 0.12s;
+      }
 
       text {
-        cursor: pointer;
+        pointer-events: none;
       }
 
-      &:hover rect {
+      &:active rect {
+        fill: rgba(colors.$gray-lightest, 0.2);
+      }
+    }
+
+    // hover only where there is one (no sticky hover after a tap)
+    @media (hover: hover) {
+      [data-wh-action]:not(.pf-region-map-whseg-on):hover rect,
+      [data-wh-menu]:hover rect,
+      [data-wh-close]:hover rect {
+        fill: rgba(colors.$gray-lightest, 0.1);
         stroke: colors.$gray-lightest;
       }
-    }
 
-    .pf-region-map-whbar-hit {
-      fill: transparent;
-      stroke: none !important;
-    }
-
-    .pf-region-map-whrow-static .pf-region-map-whseg,
-    .pf-region-map-whrow-static .pf-region-map-whrow-mass {
-      opacity: 0.45;
-    }
-
-    text {
-      font-size: 9px;
-      fill: currentColor;
-    }
-
-    .pf-region-map-whrow {
-      &:hover .pf-region-map-whrow-hit {
-        fill: rgba(colors.$gray-lightest, 0.08);
-      }
-    }
-
-    // destination name with a known system: click selects it
-    .pf-region-map-whrow-dest {
-      cursor: pointer;
-
-      &:hover {
+      .pf-region-map-whcard-link:hover {
         text-decoration: underline;
       }
     }
 
-    // time left of the lifetime (row background), colored by the time left
-    .pf-region-map-whrow-fill {
-      opacity: 0.2;
-      pointer-events: none;
-    }
-
-    // full lifetime behind the fill: faint box with an outline in the same color
-    .pf-region-map-whrow-track {
-      fill-opacity: 0.05;
-      stroke-width: 0.6;
-      stroke-opacity: 0.35;
-      pointer-events: none;
-    }
-
-    .pf-region-map-whrow-hit {
-      fill: transparent;
-      cursor: default; // card rows have no click action, only their buttons
-    }
-
-    // signature ID on this side: neutral, the destination keeps the wormhole color
-    .pf-region-map-whrow-sig {
-      fill: colors.$gray-lighter;
-
-      &.pf-region-map-whrow-sig-none {
-        fill: colors.$gray-light;
-      }
-    }
-
-    .pf-region-map-whrow-time {
-      circle {
-        fill: none;
-        stroke: colors.$gray-light;
-        stroke-width: 0.8;
-      }
-
-      .pf-region-map-whrow-used {
-        fill: colors.$gray-lighter;
-        stroke: none;
-      }
-    }
-
-    .pf-region-map-time-eol .pf-region-map-whrow-time {
-      circle {
-        stroke: $wh-eol;
-      }
-
-      .pf-region-map-whrow-used {
-        fill: $wh-eol;
-      }
+    // probably closed, or no connection yet (signature without "Leads to"): buttons dimmed
+    &.pf-region-map-whstate-gone .pf-region-map-whseg,
+    &.pf-region-map-whcard-static .pf-region-map-whseg {
+      opacity: 0.45;
     }
   }
 
-  // mass bars (cards and legend)
-  .pf-region-map-whrow-mass rect {
-    fill: rgba(colors.$gray-light, 0.35);
+  .pf-region-map-legend-card {
+    display: block;
+    margin-bottom: 4px;
   }
-
-  .pf-region-map-mass-stable .pf-region-map-whrow-mass .pf-region-map-whrow-full { fill: colors.$gray-lighter; }
-  .pf-region-map-mass-reduced .pf-region-map-whrow-mass .pf-region-map-whrow-full { fill: $wh-reduced; }
-  .pf-region-map-mass-critical .pf-region-map-whrow-mass .pf-region-map-whrow-full { fill: $wh-eol; }
 }
 
 // "Scanning" module (js/app/ui/module/system_scanning.js): scan state and wormholes of the selected system ----------
