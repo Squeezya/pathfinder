@@ -1723,6 +1723,12 @@ define([
             let lines = placed.segments.filter(([p, q]) => inReach(p, q));
             let rects = placed.rects.filter(rect => inReach({x: rect.x1, y: rect.y1}, {x: rect.x2, y: rect.y2}));
             let taken = [...(node.angles || []), ...usedAngles];
+            // stubs of close systems (drawn so far): pointing the same way crowds the space between the two
+            let neighbourReach = RegionMap.stubNeighbourReach * RegionMap.systemSpacing;
+            let neighbourAngles = [...this._whLayerEl.querySelectorAll('.pf-region-map-wh-stub')]
+                .filter(el => el.pfNode && el.pfNode !== node && el.pfAngle !== undefined &&
+                    Math.hypot(el.pfNode.x - node.x, el.pfNode.y - node.y) < neighbourReach)
+                .map(el => el.pfAngle);
             let angleDiff = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
             let dotHalf = (RegionMap.dotRadius + 3) * scale;
             let tagGap = 3 * scale;
@@ -1736,6 +1742,8 @@ define([
                 let cos = Math.cos(angle), sin = Math.sin(angle);
                 // away from the system's gate lines and other stubs (radians, 0: on one)
                 let spread = taken.length ? Math.min(...taken.map(t => angleDiff(angle, t))) : Math.PI;
+                // within ~35 degrees of a neighbour's stub: up to RegionMap.stubNeighbourCost
+                let neighbourClose = neighbourAngles.length ? Math.max(0, 1 - Math.min(...neighbourAngles.map(t => angleDiff(angle, t))) / 0.6) : 0;
                 RegionMap.stubLengths.forEach((extra, lengthIndex) => {
                     let length = RegionMap.dotRadius + extra;
                     let end = {x: node.x + cos * length * scale, y: node.y + sin * length * scale};
@@ -1746,7 +1754,7 @@ define([
                     let x1 = cos > 0.35 ? lx : (cos < -0.35 ? lx - labelW : lx - labelW / 2);
                     let rect = {x1, y1: ly - labelH / 2, x2: x1 + labelW, y2: ly + labelH / 2};
 
-                    let cost = (Math.PI - spread) * 0.3 + lengthIndex * 0.15 + (1 + sin) * 0.02;   // small preference for up
+                    let cost = (Math.PI - spread) * 0.3 + neighbourClose * RegionMap.stubNeighbourCost + lengthIndex * 0.15 + (1 + sin) * 0.02;   // small preference for up
                     for(let other of near){
                         let box = {x1: other.x - dotHalf, y1: other.y - dotHalf, x2: other.x + dotHalf, y2: other.y + dotHalf};
                         cost += 3 * overlap(rect, box) / (labelW * labelH);
@@ -3465,6 +3473,8 @@ define([
     RegionMap.stubAngleSteps = 24;                                  // wormhole stub directions tried
     RegionMap.stubLengths = [22, 34, 48];                           // base px past the dot radius tried, short first
     RegionMap.curveBends = [0.2, -0.2, 0.32, -0.32, 0.1, -0.1, 0.45, -0.45];  // wormhole curve bends tried, usual first
+    RegionMap.stubNeighbourReach = 2.2;                             // x systemSpacing: systems whose stubs count as neighbours
+    RegionMap.stubNeighbourCost = 0.5;                              // cost of pointing the same way as a neighbour's stub
     RegionMap.stubTagNear = 14;                                     // px: tags closer than this are avoided when there is room
     RegionMap.stubTagGap = 8;                                       // px between the stub end and its label tag
     RegionMap.stubTagPadX = 5;                                      // px tag padding around the label text
