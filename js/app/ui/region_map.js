@@ -740,7 +740,7 @@ define([
                 this._linkLayerEl.append(svgEl('line', {x1: a.x, y1: a.y, x2: b.x, y2: b.y, class: cls.join(' ')}));
             }
 
-            let joveSvg = RegionMap.getJoveSvg(RegionMap.dotRadius + 3, 6);
+            let joveSvg = RegionMap.getJoveSvg(RegionMap.dotRadius + 3, 5, 1.6);
             for(let node of nodes.values()){
                 let system = node.system;
                 let groupEl = svgEl('g', {
@@ -765,7 +765,7 @@ define([
                 let iconsEl = svgEl('g', {class: 'pf-region-map-icons'});
                 iconsEl.innerHTML = RegionMap.getIconsSvg();
 
-                // Jove Observatory frame (corner brackets around the dot, shown by drawOverlays())
+                // Jove Observatory frame (thin square, corners and studs around the dot, shown by drawOverlays())
                 let joveEl = svgEl('g', {class: 'pf-region-map-jove'});
                 joveEl.innerHTML = joveSvg;
 
@@ -886,7 +886,7 @@ define([
 
         /**
          * pilots count badge (map and legend): pill with a person glyph and the count, its left end at x
-         * -> a pill, so it is not mistaken for the Jove Observatory frame (corner brackets around the dot)
+         * -> a pill, so it is not mistaken for the Jove Observatory frame (thin frame around the dot)
          * @param count
          * @param x
          * @param y
@@ -1559,17 +1559,24 @@ define([
         }
 
         /**
-         * svg of the Jove Observatory frame: four corner brackets around the dot, like a portrait frame
+         * svg of the Jove Observatory frame: thin square, corner brackets and small diamond studs in the middle of
+         * each side, like a portrait frame around the dot
          * -> not a badge, so it is not mistaken for the pilots count (pill, top right)
          * @param half  distance from the center to each side
          * @param arm   length of each bracket arm
+         * @param stud  half size of the diamond studs
          * @returns {string}
          */
-        static getJoveSvg(half, arm){
-            let d = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([sx, sy]) =>
+        static getJoveSvg(half, arm, stud){
+            let brackets = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([sx, sy]) =>
                 `M${sx * half},${sy * (half - arm)} L${sx * half},${sy * half} L${sx * (half - arm)},${sy * half}`).join(' ');
-            // dark outline under the blue line: readable on top of links and dots
-            return `<path class="pf-region-map-jove-outline" d="${d}"/><path class="pf-region-map-jove-line" d="${d}"/>`;
+            let studs = [[0, -half], [half, 0], [0, half], [-half, 0]].map(([x, y]) =>
+                `M${x},${y - stud} L${x + stud},${y} L${x},${y + stud} L${x - stud},${y} Z`).join(' ');
+            // square as a path (not a rect): same fixed screen stroke width as the other map lines (non-scaling-stroke)
+            // dark outline under the corners: readable on top of links
+            return `<path class="pf-region-map-jove-square" d="M${-half},${-half} H${half} V${half} H${-half} Z"/>` +
+                `<path class="pf-region-map-jove-outline" d="${brackets}"/><path class="pf-region-map-jove-corner" d="${brackets}"/>` +
+                `<path class="pf-region-map-jove-stud" d="${studs}"/>`;
         }
 
         /**
@@ -3133,8 +3140,8 @@ define([
                 ['Pilots', svgIcon(dot('pf-region-map-sec-0', badge(2))), 'pill with a person and the count, top right: pilots with access to this map in that system'],
                 ['Jove', svgIcon(dot('pf-region-map-sec-0 pf-region-map-node-jove',
                     // frame around the legend dot (r 5) with about the same gap as on the map
-                    `<g class="pf-region-map-jove">${RegionMap.getJoveSvg(7, 3)}</g>`)),
-                    'blue corner frame around the dot: Jove Observatory (from the structures of the system)'],
+                    `<g class="pf-region-map-jove">${RegionMap.getJoveSvg(7, 2.5, 1)}</g>`)),
+                    'thin blue frame around the dot (corners only when zoomed out or selected): Jove Observatory (from the structures of the system)'],
                 ['You', svgIcon(dot('pf-region-map-sec-0 pf-region-map-node-current', badge(3))), 'you are there: green rings go out from the pilots count, green outline around it, name in green'],
                 // scans
                 ['Scanned', svgIcon(iconDot('pf-region-map-scan-fresh', 'scan')), `bright: signatures pasted in the last ${RegionMap.scanFreshAge / 3600}h`],
