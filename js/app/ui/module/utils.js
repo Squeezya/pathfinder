@@ -107,6 +107,7 @@ define([
                 placeholder: 'Name, then Enter to start',
                 maxLength: 30
             });
+            this.isolateKeys(this._inputEl);
             this._inputEl.onkeydown = e => {
                 if(e.key === 'Enter'){
                     this.addTimer();
@@ -222,6 +223,57 @@ define([
 
         // ---- rendering --------------------------------------------------------------------------------------------
 
+        /**
+         * keep keystrokes inside an input (Pathfinder/page shortcuts must not swallow them)
+         * @param el
+         */
+        isolateKeys(el){
+            for(let type of ['keydown', 'keyup', 'keypress']){
+                el.addEventListener(type, e => e.stopPropagation());
+            }
+        }
+
+        /**
+         * name display (button-like) that switches to an input on click
+         * @param cellEl
+         * @param value
+         * @param emptyText   shown (muted) when value is empty
+         * @param onSave      (newValue) => void ; returns the value to display
+         * @param maxLength
+         */
+        renderEditableName(cellEl, value, emptyText, onSave, maxLength = 30){
+            let showDisplay = current => {
+                let btnEl = this.el('span', `pf-utils-name-btn${current ? '' : ' empty'}`, {title: 'click to edit'});
+                btnEl.append(this.el('span', 'pf-utils-name-text', {textContent: current || emptyText}), this.newIconElement(['fa-pen', 'fa-fw']));
+                btnEl.onclick = () => showEdit(current);
+                cellEl.replaceChildren(btnEl);
+            };
+            let showEdit = current => {
+                let inputEl = this.el('input', 'form-control input-sm pf-utils-name-input', {type: 'text', value: current, maxLength: maxLength, placeholder: emptyText});
+                this.isolateKeys(inputEl);
+                let done = false;
+                let finish = commit => {
+                    if(done){
+                        return;
+                    }
+                    done = true;
+                    showDisplay(commit ? onSave(inputEl.value.trim()) : current);
+                };
+                inputEl.onkeydown = e => {
+                    if(e.key === 'Enter'){
+                        finish(true);
+                    }else if(e.key === 'Escape'){
+                        finish(false);
+                    }
+                };
+                inputEl.onblur = () => finish(true);
+                cellEl.replaceChildren(inputEl);
+                inputEl.focus();
+                inputEl.select();
+            };
+            showDisplay(value);
+        }
+
         actionIcon(icon, title, fn){
             let iconEl = this.newIconElement([icon, 'fa-fw', 'pf-module-icon-button']);
             iconEl.title = title;
@@ -251,18 +303,12 @@ define([
                 let iconTd = this.el('td', 'pf-utils-cell-icon');
                 iconTd.append(this.newIconElement([cat.icon, 'fa-fw']));
 
-                let nameTd = this.el('td', 'pf-utils-cell-name', {textContent: timer.label, contentEditable: 'true', spellcheck: false, title: 'click to rename'});
-                nameTd.onkeydown = e => {
-                    if(e.key === 'Enter'){
-                        e.preventDefault();
-                        nameTd.blur();
-                    }
-                };
-                nameTd.onblur = () => {
-                    timer.label = nameTd.textContent.trim().slice(0, 30) || cat.label;
-                    nameTd.textContent = timer.label;
+                let nameTd = this.el('td', 'pf-utils-cell-name');
+                this.renderEditableName(nameTd, timer.label, cat.label, value => {
+                    timer.label = value || cat.label;
                     this.save();
-                };
+                    return timer.label;
+                });
 
                 let timeTd = this.el('td', 'pf-utils-cell-time');
                 this._timeEls.set(timer.id, timeTd);
@@ -278,46 +324,48 @@ define([
                 tr.append(iconTd, nameTd, timeTd, actionsTd);
                 rows.push(tr);
 
-                // laps as a vertical list (newest first): lap number | lap time | overall time
-                // -> fastest / slowest lap are highlighted (3+ laps)
-                let splits = timer.laps.map((total, idx) => total - (idx > 0 ? timer.laps[idx - 1] : 0));
-                let fastest = Math.min(...splits);
-                let slowest = Math.max(...splits);
-                let offset = Math.max(0, timer.laps.length - this._config.maxLapsShown);
-                for(let idx = timer.laps.length - 1; idx >= offset; idx--){
-                    let lapTimeTd = this.el('td', 'pf-utils-cell-time', {textContent: UtilsModule.formatLap(splits[idx])});
-                    if(splits.length >= 3 && splits[idx] === fastest){
-                        lapTimeTd.classList.add('fastest');
-                    }else if(splits.length >= 3 && splits[idx] === slowest){
-                        lapTimeTd.classList.add('slowest');
-                    }
-                    // lap name: empty by default, click to edit (empty shows "Lap n" as placeholder)
-                    let lapNameTd = this.el('td', 'pf-utils-lap-name', {
-                        textContent: timer.lapNames[idx] || '',
-                        contentEditable: 'true',
-                        spellcheck: false,
-                        title: 'click to name this lap'
-                    });
-                    lapNameTd.dataset.placeholder = `Lap ${idx + 1}`;
-                    lapNameTd.onkeydown = e => {
-                        if(e.key === 'Enter'){
-                            e.preventDefault();
-                            lapNameTd.blur();
+                // laps (newest first): Lap | Name | Lap time | Total
+                // -> name is empty by default and editable, fastest / slowest lap highlighted (3+ laps)
+                if(timer.laps.length){
+                    let splits = timer.laps.map((total, idx) => total - (idx > 0 ? timer.laps[idx - 1] : 0));
+                    let fastest = Math.min(...splits);
+                    let slowest = Math.max(...splits);
+                    let offset = Math.max(0, timer.laps.length - this._config.maxLapsShown);
+
+                    let lapTableEl = this.el('table', 'pf-utils-laps');
+                    let headTr = this.el('tr', 'pf-utils-laps-head');
+                    ['Lap', 'Name', 'Lap time', 'Total'].forEach(text => headTr.append(this.el('th', '', {textContent: text})));
+                    lapTableEl.append(headTr);
+
+                    for(let idx = timer.laps.length - 1; idx >= offset; idx--){
+                        let lapNameTd = this.el('td', 'pf-utils-lap-name');
+                        this.renderEditableName(lapNameTd, timer.lapNames[idx] || '', 'Add name', value => {
+                            timer.lapNames[idx] = value;
+                            this.save();
+                            return value;
+                        });
+
+                        let lapTimeTd = this.el('td', 'pf-utils-lap-time', {textContent: UtilsModule.formatLap(splits[idx])});
+                        if(splits.length >= 3 && splits[idx] === fastest){
+                            lapTimeTd.classList.add('fastest');
+                        }else if(splits.length >= 3 && splits[idx] === slowest){
+                            lapTimeTd.classList.add('slowest');
                         }
-                    };
-                    lapNameTd.onblur = () => {
-                        timer.lapNames[idx] = lapNameTd.textContent.trim().slice(0, 30);
-                        lapNameTd.textContent = timer.lapNames[idx];
-                        this.save();
-                    };
-                    let lapTr = this.el('tr', 'pf-utils-lap');
-                    lapTr.append(
-                        this.el('td'),
-                        lapNameTd,
-                        lapTimeTd,
-                        this.el('td', 'pf-utils-cell-actions', {textContent: UtilsModule.formatLap(timer.laps[idx])})
-                    );
-                    rows.push(lapTr);
+
+                        let lapTr = this.el('tr');
+                        lapTr.append(
+                            this.el('td', 'pf-utils-lap-no', {textContent: `Lap ${idx + 1}`}),
+                            lapNameTd,
+                            lapTimeTd,
+                            this.el('td', 'pf-utils-lap-total', {textContent: UtilsModule.formatLap(timer.laps[idx])})
+                        );
+                        lapTableEl.append(lapTr);
+                    }
+
+                    let lapsTr = this.el('tr', 'pf-utils-laps-row');
+                    lapsTr.append(this.el('td'), this.el('td', '', {colSpan: 3}));
+                    lapsTr.lastChild.append(lapTableEl);
+                    rows.push(lapsTr);
                 }
             }
             this._tbodyEl.replaceChildren(...rows);
