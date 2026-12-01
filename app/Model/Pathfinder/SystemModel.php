@@ -42,11 +42,6 @@ class SystemModel extends AbstractMapTrackingModel {
     const SIGNATURE_GROUPS_ANOMALY          = [1, 6];
 
     /**
-     * NPC corporation of the Jove Empire faction (owner of Jove Observatories)
-     */
-    const JOVE_CORPORATION_ID               = 1000149;
-
-    /**
      * TTL for history signature data
      */
     const TTL_SIGNATURES_HISTORY            = 7200;
@@ -978,7 +973,7 @@ class SystemModel extends AbstractMapTrackingModel {
     }
 
     /**
-     * system has a Jove Observatory (structure intel: owned by Jove Navy, or named "Jove Observatory")
+     * system has a Jove Observatory (structure intel named "Jove Observatory"; an NPC structure, no owner)
      * -> static in EVE, so any corporation's entry counts
      * @return bool
      */
@@ -988,9 +983,9 @@ class SystemModel extends AbstractMapTrackingModel {
         }
         $rows = $this->db->exec(
             'SELECT 1 FROM `structure`
-            WHERE `systemId` = :systemId AND `active` = 1 AND (`corporationId` = :jove OR `name` LIKE :name)
+            WHERE `systemId` = :systemId AND `active` = 1 AND `name` LIKE :name
             LIMIT 1',
-            [':systemId' => (int)$this->systemId, ':jove' => self::JOVE_CORPORATION_ID, ':name' => 'Jove Observatory%']
+            [':systemId' => (int)$this->systemId, ':name' => 'Jove Observatory%']
         );
         return !empty($rows);
     }
