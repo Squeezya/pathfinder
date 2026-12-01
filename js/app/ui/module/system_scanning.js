@@ -27,7 +27,7 @@ define([
             let toolbarEl = this.newHeadlineToolbarElement();
             this._infoEl = Object.assign(document.createElement('span'), {className: this._config.infoClass});
             this._copyEl = this.newIconElement(['fa-copy', 'fa-fw', this._config.moduleHeadlineIconClass]);
-            this._copyEl.title = 'copy these wormholes as text for Discord (markdown)';
+            this._copyEl.setAttribute('aria-label', 'copy these wormholes as text for Discord (markdown)');
             toolbarEl.append(this._infoEl, this._copyEl);
             headEl.append(toolbarEl);
             return headEl;
@@ -93,9 +93,9 @@ define([
             this._otherSystemName = otherSystem ? systemWormholes.name : '';
             // the region map redraws every few seconds: only rebuild when something shown changed (keeps hover)
             let key = systemWormholes ? JSON.stringify([systemWormholes.rows.map(row => [row.name, row.label, row.type, row.to,
-                row.text, row.state, row.timeEol, row.estimated, row.size, row.stageType, row.mass, row.connectionId,
+                row.state, row.timeEol, row.estimated, row.size, row.stageType, row.mass, row.connectionId,
                 row.destSystemId, row.destClass, row.destEffect,
-                row.used === null ? null : Math.round(row.used * 100), row.closes ? RegionMap.formatAge(Math.max(0, row.closes - Date.now() / 1000)) : '']),
+                row.used === null ? null : Math.round(row.used * 100), RegionMap.formatTimeLeft(row)]),
                 systemWormholes.pilots, systemWormholes.jove, systemWormholes.signatures, this._otherSystemName,
                 systemWormholes.lastScanned ? RegionMap.formatAge(Math.max(0, Date.now() / 1000 - systemWormholes.lastScanned)) : '']) : '';
             if(this._wormholes !== undefined && key === this._renderKey){
@@ -149,9 +149,9 @@ define([
          */
         newSummaryElement(systemWormholes){
             let summaryEl = Object.assign(document.createElement('div'), {className: this._config.summaryClass});
-            let stat = (text, className = '', title = '') => {
+            let stat = (text, className = '') => {
                 summaryEl.append(Object.assign(document.createElement('span'), {
-                    className: `${this._config.statClass} ${className}`.trim(), textContent: text, title
+                    className: `${this._config.statClass} ${className}`.trim(), textContent: text
                 }));
             };
             let signatures = systemWormholes.signatures;
@@ -161,14 +161,14 @@ define([
                 Math.abs((signatures.lastUpdated || 0) - systemWormholes.lastScanned) < SystemScanningModule.sameScanTime;
             stat(scanAge === Infinity ? 'never scanned' :
                 `scanned ${RegionMap.formatAge(scanAge)} ago` + (scannedBy ? ` by ${signatures.lastBy}` : ''),
-            `${this._config.statClass}-scan-${RegionMap.getScanLevel(scanAge)}`, 'last signature paste or add in this system');
+            `${this._config.statClass}-scan-${RegionMap.getScanLevel(scanAge)}`);
             if(signatures){
                 stat(RegionMap.plural(signatures.total, 'signature'));
                 if(signatures.unknown){
-                    stat(`${signatures.unknown} to identify`, `${this._config.statClass}-todo`, 'signatures without a group yet: probe them');
+                    stat(`${signatures.unknown} to identify`, `${this._config.statClass}-todo`);
                 }
                 stat(RegionMap.plural(signatures.wormholes, 'wormhole'));
-                stat(RegionMap.plural(signatures.anomalies, 'anomaly', 'anomalies'), '', 'combat and ore sites');
+                stat(RegionMap.plural(signatures.anomalies, 'anomaly', 'anomalies'));
             }
             if(systemWormholes.jove){
                 stat('Jove Observatory', `${this._config.statClass}-jove`);
@@ -185,10 +185,7 @@ define([
             let editable = !!row.connectionId;
             let cls = this._config.rowClass;
             let rowEl = Object.assign(document.createElement('tr'), {
-                className: `${cls} ${cls}-${row.state}` + (row.timeEol ? ` ${cls}-eol` : '') + (editable ? '' : ` ${cls}-static`),
-                title: `${row.name ? row.name.toUpperCase() + ' → ' : ''}${row.to}${row.type ? ` (${row.type})` : ''}` +
-                    `${row.size ? `, size ${row.size}` : ''}: ${row.text}` +
-                    (editable ? '' : '\nno connection yet: set "Leads to" in the signature first')
+                className: `${cls} ${cls}-${row.state}` + (row.timeEol ? ` ${cls}-eol` : '') + (editable ? '' : ` ${cls}-static`)
             });
             if(editable){
                 rowEl.dataset.connectionId = row.connectionId;
@@ -198,11 +195,10 @@ define([
                 tdEl.append(...children);
                 return tdEl;
             };
-            let button = (text, action, active, title = '') => {
+            let button = (text, action, active) => {
                 let buttonEl = Object.assign(document.createElement('span'), {
                     className: `${this._config.buttonClass}` + (active ? ' active' : ''),
-                    textContent: text,
-                    title
+                    textContent: text
                 });
                 if(editable){
                     buttonEl.dataset.whAction = action;
@@ -217,11 +213,14 @@ define([
             });
             if(row.destSystemId){
                 destEl.dataset.destSystemId = row.destSystemId;
-                destEl.title = `select ${row.to} (signatures, killboard, ...)`;
             }
             let destCellEls = [destEl];
             if(row.state === 'gone'){
                 destCellEls.push(Object.assign(document.createElement('span'), {className: 'label label-default', textContent: RegionMap.whClosedTag}));
+            }
+            if(!editable){
+                // no hover text: say why the buttons do nothing
+                destCellEls.push(Object.assign(document.createElement('span'), {className: this._config.typeClass, textContent: 'set "Leads to" first'}));
             }
             if(row.type){
                 destCellEls.push(Object.assign(document.createElement('span'), {className: this._config.typeClass, textContent: row.type}));
@@ -236,8 +235,7 @@ define([
                 }));
                 barEl.firstChild.style.width = `${Math.round((row.used === null ? 1 : 1 - row.used) * 100)}%`;
             }
-            let timeText = row.closes ? `${row.estimated ? '~' : ''}${RegionMap.formatAge(Math.max(0, row.closes - Date.now() / 1000))}` :
-                (row.state === 'gone' ? 'closed?' : '');
+            let timeText = RegionMap.formatTimeLeft(row);
             barEl.append(Object.assign(document.createElement('span'), {textContent: timeText}));
 
             let stages = Object.entries(RegionMap.whStages).filter(([, stage]) => stage.button);
@@ -253,9 +251,9 @@ define([
                 td('', ...destCellEls),
                 td(this._config.timeClass, barEl),
                 td('', groupEl(RegionMap.whSizes.map(([label, type]) => button(label, `size:${type}`, row.size === label)))),
-                td('', groupEl(stages.map(([type, stage]) => button(stage.button, `stage:${type}`, row.stageType === type, stage.text)))),
+                td('', groupEl(stages.map(([type, stage]) => button(stage.button, `stage:${type}`, row.stageType === type)))),
                 td('', groupEl(RegionMap.whMasses.map(([mass, type]) => button(mass === 'critical' ? 'crit' : mass, `mass:${type}`,
-                    editable && row.mass === mass, `mass ${mass}`))))
+                    editable && row.mass === mass))))
             );
             return rowEl;
         }
