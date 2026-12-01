@@ -3702,7 +3702,8 @@ define([
         getMapDataForSync: getMapDataForSync,
         saveSystemCallback: saveSystemCallback,
         drawConnection: drawConnection,
-        saveConnection: saveConnection
+        saveConnection: saveConnection,
+        setConnectionScope: setConnectionScope
     };
 
 });

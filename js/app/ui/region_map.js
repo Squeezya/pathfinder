@@ -2,8 +2,10 @@ define([
     'jquery',
     'app/init',
     'app/util',
-    'app/map/util'
-], ($, Init, Util, MapUtil) => {
+    'bootbox',
+    'app/map/util',
+    'app/map/map'
+], ($, Init, Util, bootbox, MapUtil, MapModule) => {
     'use strict';
 
     const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -43,7 +45,7 @@ define([
             this._map = options.map;
             this._regionData = null;
             this._layout = null;
-            this._pendingTypes = new Map();     // connectionId => {types, time}: set from the card, not yet in the map data
+            this._pendingTypes = new Map();     // connectionId => {types, scope, time}: set from the card, not yet in the map data
             this._systemWormholes = undefined;  // wormholes of the selected system, see setSystemWormholes()
             RegionMap.instances.set(parseInt(this._mapId), this);
 
@@ -206,25 +208,15 @@ define([
         }
 
         /**
-         * context menu of a wormhole connection (same as on the standard map: mass, EOL, jump mass, delete, ...)
-         * @param connectionId
-         * @param e     mouse event (menu position)
-         */
-        openConnectionMenu(connectionId, e){
-            let connection = connectionId ? $().getConnectionById(this._mapId, connectionId) : null;
-            if(connection && this._map){
-                this._map.fire('contextmenu', connection, e);
-            }
-        }
-
-        /**
          * standard map element (DOM)
          * @returns {HTMLElement|null}
          */
         /**
-         * set size, lifetime stage (<1d, <4h, <1h) or mass of a wormhole connection (card buttons), saved with the next map update
+         * card and Scanning module buttons: size, lifetime stage (>1d, <1d, <4h, <1h, 0h), mass, preserve mass, scope, detach
+         * -> saved with the next map update, detach right away (after a confirm, like scope)
          * @param connectionId
-         * @param action    "size:wh_jump_mass_l", "stage:wh_eol1", "mass:wh_reduced"
+         * @param action    "size:wh_jump_mass_l", "stage:wh_eol1", "mass:wh_reduced", "flag:preserve_mass",
+         *                  "scope:jumpbridge", "detach:"
          */
         setWormholeType(connectionId, action){
             let connection = connectionId ? $().getConnectionById(this._mapId, connectionId) : null;
@@ -233,7 +225,30 @@ define([
                 return;
             }
             let [kind, type] = action.split(':');
-            if(kind === 'size'){
+            if(kind === 'detach'){
+                bootbox.confirm('Is this connection really gone?', result => {
+                    if(result){
+                        MapUtil.deleteConnections([connection]);
+                        this.hideCard();
+                    }
+                });
+                return;
+            }
+            if(kind === 'scope'){
+                if(connection.scope !== type){
+                    let label = scope => MapUtil.getScopeInfoForConnection(scope, 'label');
+                    bootbox.confirm(`Change scope from ${label(connection.scope)} to ${label(type)}?`, result => {
+                        if(result){
+                            MapModule.setConnectionScope(connection, type);
+                            this.setPendingTypes(connection);
+                        }
+                    });
+                }
+                return;
+            }
+            if(kind === 'flag'){
+                MapUtil.toggleConnectionType(connection, type);
+            }else if(kind === 'size'){
                 // click the active size again: unknown
                 MapUtil.setConnectionJumpMassType(connection, connection.hasType(type) ? undefined : type);
             }else if(kind === 'stage'){
@@ -244,9 +259,19 @@ define([
             }else{
                 return;
             }
+            this.setPendingTypes(connection);
+        }
+
+        /**
+         * connection changed on the card: save it with the next map update, show it right away (the map data has it
+         * after that update, see getMapData())
+         * @param connection    jsPlumb connection
+         */
+        setPendingTypes(connection){
             MapUtil.markAsChanged(connection);
-            // show it right away: the map data has it after the next map update
-            this._pendingTypes.set(connectionId, {types: connection.getType().filter(type => type.startsWith('wh_')), time: Date.now()});
+            this._pendingTypes.set(connection.getParameter('connectionId'), {
+                types: connection.getType().filter(RegionMap.isCardType), scope: connection.scope, time: Date.now()
+            });
             this.drawOverlays();
         }
 
@@ -971,7 +996,7 @@ define([
                 let pending = this._pendingTypes.get(connectionData.id);
                 if(pending){
                     if(Date.now() - pending.time < RegionMap.pendingTypesTime){
-                        let other = (connectionData.type || []).filter(type => !type.startsWith('wh_'));
+                        let other = (connectionData.type || []).filter(type => !RegionMap.isCardType(type));
                         let stamps = {};
                         // stage just set here: its timer starts now (the server sets the same on save)
                         let eolTypes = MapUtil.allConnectionEolStatusTypes();
@@ -986,7 +1011,7 @@ define([
                         if(newDecay && newDecay !== oldDecay){
                             stamps.decayUpdated = Math.floor(pending.time / 1000);
                         }
-                        connectionData = Object.assign({}, connectionData, stamps, {type: [...other, ...pending.types]});
+                        connectionData = Object.assign({}, connectionData, stamps, {type: [...other, ...pending.types], scope: pending.scope});
                     }else{
                         this._pendingTypes.delete(connectionData.id);
                     }
@@ -1128,7 +1153,8 @@ define([
                 let size = sizeType && Init.wormholeSizes[sizeType] ? Init.wormholeSizes[sizeType].label :
                     (whType && whType.size ? whType.size.label : '');
 
-                return {name: sig.name, connectionId: connection ? connection.id : null, to, destSystemId, eolMarked: eol, destClass, destEffect,
+                return {name: sig.name, connectionId: connection ? connection.id : null, scope: connection ? connection.scope : 'wh',
+                    preserveMass: connectionTypes.includes('preserve_mass'), to, destSystemId, eolMarked: eol, destClass, destEffect,
                     type: [type, typeTo !== to ? typeTo : ''].filter(Boolean).join(' '), label, size,
                     mass: critical ? 'critical' : (reduced ? 'reduced' : 'stable'),
                     used: RegionMap.getTimeUsed(left, fullSec), timeEol: eol || (left > 0 && left < RegionMap.whEolTime),
@@ -1136,6 +1162,15 @@ define([
                     estimated: !knownLifetime && stage.left === null && !atLeast, atLeast, stageType: stage.type,
                     markedLate: seenAfterLifetime ? lifetime : 0, state};
             });
+        }
+
+        /**
+         * connection type set on the card: size, lifetime stage, mass (wh_*), preserve mass
+         * @param type
+         * @returns {boolean}
+         */
+        static isCardType(type){
+            return type.startsWith('wh_') || type === 'preserve_mass';
         }
 
         /**
@@ -1282,7 +1317,8 @@ define([
             let timeKnown = age > 0 || stage.left !== null || atLeast;
             let sizeType = types.find(type => type.startsWith('wh_jump_mass_'));
             let state = connection.scope === 'wh' ? RegionMap.getConnectionState(connection) : 'normal';
-            return {name: '', connectionId: connection.id, to: other.name, destSystemId: other.systemId || 0, type: '', eolMarked: eol,
+            return {name: '', connectionId: connection.id, scope: connection.scope, preserveMass: types.includes('preserve_mass'),
+                to: other.name, destSystemId: other.systemId || 0, type: '', eolMarked: eol,
                 destClass: other.security || '', destEffect: other.effect || '',
                 label: (connection.scope === 'wh' ? '' : 'JB ') + RegionMap.getSystemLabel(other),
                 size: sizeType && Init.wormholeSizes[sizeType] ? Init.wormholeSizes[sizeType].label : '',
@@ -1349,6 +1385,9 @@ define([
          * @returns {string[]}
          */
         static getCardInfo(row){
+            if(row.scope && row.scope !== 'wh'){
+                return [MapUtil.getScopeInfoForConnection(row.scope, 'label')];
+            }
             let left = row.closes ? `${RegionMap.formatTimeLeft(row)} left (${RegionMap.getTimePrefix(row)}${RegionMap.formatEveTime(row.closes)} ET)` :
                 (row.state === 'gone' ? 'past its lifetime' : 'age unknown');
             let lines = [[row.type, row.born ? `${RegionMap.formatAge(Math.max(0, Date.now() / 1000 - row.born))} old` : '', left]
@@ -1395,8 +1434,11 @@ define([
          *   type · age · time left (EVE time it closes), notes
          *   time left bar
          *   SIZE  S | M | L | XL
-         *   TIME  <1d | <4h | <1h     (lifetime seen in game)
+         *   TIME  >1d | <1d | <4h | <1h | 0h     (lifetime seen in game)
          *   MASS  stable | reduced | critical
+         *   SCOPE wh | JB | gate
+         *   preserve mass | detach
+         * -> jump bridges: scope and detach only, abyssal: detach only (the standard map's connection menu, no menu here)
          * -> buttons are data-wh-action if the row has a connection, close: data-wh-close
          * -> drawn at 0,0 in base px, placed by placeWormholeCards()
          * @param row       getWormholes() row
@@ -1405,6 +1447,7 @@ define([
          */
         static newWormholeCard(row, from = ''){
             let editable = !!row.connectionId;
+            let wormhole = !row.scope || row.scope === 'wh';
             let pad = 8, btnH = 16, gap = 4, labelColW = 30, iconBtn = 16;
             let textW = RegionMap.getTextWidth;
             let sigText = row.name ? row.name.toUpperCase() : '';
@@ -1477,26 +1520,13 @@ define([
                 y += 11;
             });
 
-            // time left of the whole lifetime, colored by the time left (see getTimeLevel())
-            y += 2;
-            let timeLevel = RegionMap.getTimeLevel(row);
-            cardEl.append(svgEl('rect', {class: 'pf-region-map-whcard-track', x: pad, y, width: innerW, height: 4, rx: 2}));
-            if(timeLevel && row.used !== null){
-                cardEl.append(svgEl('rect', {class: `pf-region-map-whcard-fill pf-region-map-timefill-${timeLevel}`,
-                    x: pad, y, width: Math.max(0, innerW * (1 - row.used)), height: 4, rx: 2}));
-            }
-            y += 4 + 8;
-
-            // segmented buttons: equal widths over the row, active one filled
-            let stages = Object.entries(RegionMap.whStages).filter(([, stage]) => stage.button);
-            let groups = [
-                ['size', RegionMap.whSizes.map(([label, type]) => [label, `size:${type}`, row.size === label, ''])],
-                ['time', stages.map(([type, stage]) => [stage.button, `stage:${type}`, row.stageType === type, `pf-region-map-whstage-${type}`])],
-                ['mass', RegionMap.whMasses.map(([mass, type]) => [mass, `mass:${type}`, editable && row.mass === mass, `pf-region-map-whmass-${mass}`])]
-            ];
-            for(let [name, buttons] of groups){
-                cardEl.append(text('pf-region-map-whcard-label', pad, y + btnH / 2, name.toUpperCase(), {'dominant-baseline': 'central'}));
-                let x = pad + labelColW;
+            // segmented buttons: equal widths over the row (label column if named), active one filled
+            let segRow = (name, buttons) => {
+                let x = pad;
+                if(name){
+                    cardEl.append(text('pf-region-map-whcard-label', pad, y + btnH / 2, name.toUpperCase(), {'dominant-baseline': 'central'}));
+                    x += labelColW;
+                }
                 let segW = (w - pad - x - (buttons.length - 1) * 2) / buttons.length;
                 for(let [label, action, on, cls] of buttons){
                     let segEl = svgEl('g', {class: `pf-region-map-whseg ${cls}` + (on ? ' pf-region-map-whseg-on' : ''), transform: `translate(${x},${y})`});
@@ -1509,6 +1539,35 @@ define([
                     x += segW + 2;
                 }
                 y += btnH + gap;
+            };
+
+            if(wormhole){
+                // time left of the whole lifetime, colored by the time left (see getTimeLevel())
+                y += 2;
+                let timeLevel = RegionMap.getTimeLevel(row);
+                cardEl.append(svgEl('rect', {class: 'pf-region-map-whcard-track', x: pad, y, width: innerW, height: 4, rx: 2}));
+                if(timeLevel && row.used !== null){
+                    cardEl.append(svgEl('rect', {class: `pf-region-map-whcard-fill pf-region-map-timefill-${timeLevel}`,
+                        x: pad, y, width: Math.max(0, innerW * (1 - row.used)), height: 4, rx: 2}));
+                }
+                y += 4 + 8;
+
+                let stages = Object.entries(RegionMap.whStages).filter(([, stage]) => stage.button);
+                segRow('size', RegionMap.whSizes.map(([label, type]) => [label, `size:${type}`, row.size === label, '']));
+                segRow('time', stages.map(([type, stage]) => [stage.button, `stage:${type}`, row.stageType === type, `pf-region-map-whstage-${type}`]));
+                segRow('mass', RegionMap.whMasses.map(([mass, type]) => [mass, `mass:${type}`, editable && row.mass === mass, `pf-region-map-whmass-${mass}`]));
+            }else{
+                y += 4;
+            }
+            if(editable){
+                // scope (not abyssal: it stays abyssal), preserve mass (wormholes), detach (delete the connection)
+                if(wormhole || row.scope === 'jumpbridge'){
+                    segRow('scope', RegionMap.whScopes.map(([label, scope]) => [label, `scope:${scope}`, (row.scope || 'wh') === scope, '']));
+                }
+                segRow('', [
+                    ...(wormhole ? [['preserve mass', 'flag:preserve_mass', row.preserveMass, 'pf-region-map-whflag-preserve']] : []),
+                    ['detach', 'detach:', false, 'pf-region-map-whseg-detach']
+                ]);
             }
 
             if(!editable){
@@ -2134,15 +2193,14 @@ define([
                     // both ends on this region map -> curved line
                     let {c: {x: cx, y: cy}} = RegionMap.getCurve(a, b, curveBends.get(connection.id), 1);
                     let groupEl = svgEl('g', {class: 'pf-region-map-wh-link', 'data-connection-id': connection.id});
-                    if(connection.scope === 'wh'){
-                        groupEl.dataset.whCard = '1';       // click: card (jump bridges: menu)
-                    }
                     let mid = {x: (a.x + 2 * cx + b.x) / 4, y: (a.y + 2 * cy + b.y) / 4};     // middle of the curve
                     // card: the side with a signature ID, if any
                     let lineSides = [a, b].flatMap(node => (whRowsByNode.get(node) || [])
                         .filter(row => row.connectionId === connection.id).map(row => ({node, row})));
-                    if(connection.id === this._whCardConnectionId && lineSides.length){
-                        let side = lineSides.find(side => side.row.name) || lineSides[0];
+                    if(connection.id === this._whCardConnectionId){
+                        // jump bridges: no signature rows, card from the connection
+                        let side = lineSides.find(side => side.row.name) || lineSides[0] ||
+                            {node: a, row: RegionMap.getConnectionWormhole(connection, connection.source.systemId, mapData)};
                         whCard = {row: side.row, from: side.node.system.name, anchor: mid, nodes: [a, b]};
                     }
                     let d = `M${a.x},${a.y} Q${cx},${cy} ${b.x},${b.y}`;
@@ -2188,9 +2246,6 @@ define([
 
                     let groupEl = svgEl('g', {class: cls + ' pf-region-map-wh-stub', transform: this.getNodeTransform(node), 'data-connection-id': connection.id});
                     groupEl.pfNode = node;
-                    if(connection.scope === 'wh'){
-                        groupEl.dataset.whCard = '1';       // click: card (jump bridges: menu)
-                    }
                     // label outside the stub end, anchored away from the system
                     let textEl = svgEl('text', {
                         x: x2 + cos * (RegionMap.stubTagGap + RegionMap.stubTagPadX * Math.abs(cos)),
@@ -2206,10 +2261,12 @@ define([
                     let fillEl = timeLevel ? svgEl('rect', {class: `pf-region-map-wh-tagfill pf-region-map-timefill-${timeLevel}`, rx: 1, ry: 1}) : null;
                     groupEl.pfFillEl = fillEl;
                     groupEl.pfTimeLeft = row && row.used !== null ? 1 - row.used : 0;
-                    if(connection.id === this._whCardConnectionId && row){
-                        // end of the stub, scaled like the node (zoom)
+                    if(connection.id === this._whCardConnectionId){
+                        // end of the stub, scaled like the node (zoom). Jump bridges: card from the connection
                         let rm = this;
-                        whCard = {row, from: node.system.name, nodes: [node],
+                        let cardRow = row || RegionMap.getConnectionWormhole(connection, node === a ? connection.source.systemId :
+                            connection.target.systemId, mapData);
+                        whCard = {row: cardRow, from: node.system.name, nodes: [node],
                             anchor: {
                                 get x(){ return node.x + x2 * rm.getCurrentNodeScale(); },
                                 get y(){ return node.y + y2 * rm.getCurrentNodeScale(); }
@@ -2728,9 +2785,8 @@ define([
             for(let type of ['gesturestart', 'gesturechange', 'gestureend']){
                 this._svgEl.addEventListener(type, e => e.preventDefault(), {passive: false});
             }
-            // wormhole card buttons (size, EOL, mass) -> set on the connection
-            // wormhole line or card row -> connection menu
-            // -> on "click" (not pointerup): the menu closes on document clicks, stop this one from getting there
+            // wormhole card buttons (size, EOL, mass, scope, detach) -> set on the connection
+            // wormhole or jump bridge line -> its card. No connection menu on this map: the card has all of it
             this._svgEl.addEventListener('click', e => {
                 // pointer capture (pan) -> the click target is the svg, look up what is under the mouse
                 let targetEl = document.elementFromPoint(e.clientX, e.clientY);
@@ -2754,31 +2810,14 @@ define([
                     this.setWormholeType(parseInt(rowEl.dataset.connectionId), actionEl.dataset.whAction);
                     return;
                 }
-                // wormhole line or stub -> its card (click again: close). Right click: menu. Card rows: buttons only
+                // wormhole or jump bridge line, stub -> its card (click again: close). Card rows: buttons only
                 let whEl = targetEl ? targetEl.closest('[data-connection-id]') : null;
                 if(whEl && !this._lastDragMoved && !targetEl.closest('.pf-region-map-node, .pf-region-map-whcard')){
                     e.stopPropagation();
                     let connectionId = parseInt(whEl.dataset.connectionId);
-                    if(!whEl.dataset.whCard){
-                        // jump bridge: no card rows -> menu
-                        this.openConnectionMenu(connectionId, e);
-                        return;
-                    }
                     this._whCardConnectionId = this._whCardConnectionId === connectionId ? 0 : connectionId;
                     this._whCardSystemId = this.getActiveSystemId();
                     this.drawOverlays();
-                }
-            });
-            this._svgEl.addEventListener('contextmenu', e => {
-                // wormhole name (and signature ID) on the card: no menu
-                if(e.target.closest('.pf-region-map-whcard text')){
-                    return;
-                }
-                let whEl = e.target.closest('[data-connection-id]');
-                if(whEl){
-                    e.preventDefault();
-                    e.stopPropagation();
-                    this.openConnectionMenu(parseInt(whEl.dataset.connectionId), e);
                 }
             });
             this._svgEl.addEventListener('pointercancel', endDrag);
@@ -3138,7 +3177,7 @@ define([
                     'wanted wormholes (tags, lines and cards): 🛸 drifter space, 🔹 frigates only (S holes and C13), ✨ Wolf-Rayet. The share button lists them'],
                 ['', RegionMap.getLegendCard(), 'card of a clicked wormhole (the selected system\'s wormholes are in the Scanning module below the map): ' +
                     'signature ID on this side, where it leads (tap it to select that system), type, age, time left and the EVE time it closes. ' +
-                    'Tap a size, time or mass button to set it, tap it again to clear it. Right click the wormhole line for the connection menu', true],
+                    'Tap a size, time or mass button to set it, tap it again to clear it. Scope, preserve mass and detach are on the card too', true],
                 ['', '<span class="pf-region-map-legend-size">&gt;1d &lt;1d &lt;4h &lt;1h</span>', 'lifetime seen in game (show info): at least 1 day, under 1 day, 4 hours, 1 hour left. ' +
                     'Counted from when it was set (>1d: at least 24h from then, ≥ before the time), so set it again when it changes'],
                 ['', '<span class="pf-region-map-legend-size">S M L XL</span>', 'size: largest ships that fit (small, medium, large, capitals)'],
@@ -3160,7 +3199,7 @@ define([
                 `<tr><th>${title}</th><td colspan="2">${icon}<div>${text}</div></td></tr>` :
                 `<tr><th>${title}</th><td>${icon}</td><td>${text}</td></tr>`).join('') + '</table>' +
                 '<div class="pf-region-map-legend-hint">' +
-                'Tap a system for its details and wormholes (below the map), tap a wormhole line or tag for its card (size, time and mass buttons). ' +
+                'Tap a system for its details and wormholes (below the map), tap a wormhole or jump bridge line or tag for its card (size, time, mass, scope, detach). ' +
                 'Add where a wormhole leads with the + in the signature "Leads to" field. ' +
                 'Scroll or pinch to zoom, drag to pan, drag the bottom right corner to change the map height.</div>';
             return legendEl;
@@ -3320,13 +3359,14 @@ define([
     RegionMap.getInstance = mapId => RegionMap.instances.get(parseInt(mapId)) || null;
     RegionMap.systemWormholesListeners = new Map();                 // mapId => Set of listeners, see onSystemWormholes()
     RegionMap.whSizes = [['S', 'wh_jump_mass_s'], ['M', 'wh_jump_mass_m'], ['L', 'wh_jump_mass_l'], ['XL', 'wh_jump_mass_xl']];
+    RegionMap.whScopes = [['wh', 'wh'], ['JB', 'jumpbridge'], ['gate', 'stargate']];  // scope buttons
     RegionMap.whMasses = [['stable', 'wh_fresh'], ['reduced', 'wh_reduced'], ['critical', 'wh_critical']];  // mass status buttons
     RegionMap.whStages = {
         wh_young: {time: 24 * 3600, updated: 'decayUpdated', button: '>1d', report: '⏳ >1d', floor: true},     // at least, not at most
         wh_decay: {time: 24 * 3600, updated: 'decayUpdated', button: '<1d', report: '⏳ <1d'},
         wh_eol1: {time: 4 * 3600, updated: 'eolUpdated', button: '<4h', report: '⌛ <4h'},
         wh_eol2: {time: 3600, updated: 'eolUpdated', button: '<1h', report: '⌛ <1h'},
-        wh_eol3: {time: 0, updated: 'eolUpdated', button: '', report: '⌛ zombie'}
+        wh_eol3: {time: 0, updated: 'eolUpdated', button: '0h', report: '⌛ zombie'}
     };
     RegionMap.whEolTime = 4 * 3600;                                 // s left: "end of life" (in-game EOL is the last 4h)
     RegionMap.whDefaultLifetime = 16;                               // h, lifetime if the wormhole type is unknown (K162)
