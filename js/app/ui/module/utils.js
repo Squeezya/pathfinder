@@ -7,7 +7,7 @@ define([
      * UtilsModule class
      * -> small personal helpers that run completely in the browser (no server requests)
      *    - live EVE time (UTC) clock
-     *    - activity timers (mining, exploration, ...) with laps and an optional goal
+     *    - activity timers (mining, exploration, ...) with laps
      * -> timers are stored in the browser (LocalStore) and keep running across reloads
      * @type {UtilsModule}
      */
@@ -16,8 +16,7 @@ define([
             super(Object.assign({}, new.target.defaultConfig, config));
             this._timers = [];
             this._tickInterval = null;
-            this._newCat = 'mining';
-            this._cards = new Map();
+            this._timeEls = new Map();
         }
 
         // ---- helpers ----------------------------------------------------------------------------------------------
@@ -37,23 +36,6 @@ define([
         }
 
         /**
-         * parse "45", "45m", "1h", "1h30", "1:30" into ms (a bare number means minutes)
-         * @param str
-         * @returns {number|null}
-         */
-        static parseDuration(str){
-            str = String(str || '').trim().toLowerCase();
-            let m;
-            if((m = str.match(/^(\d+):(\d{1,2})$/))){
-                return (parseInt(m[1], 10) * 60 + parseInt(m[2], 10)) * 60000;
-            }
-            if((m = str.match(/^(?:(\d+(?:\.\d+)?)\s*h)?\s*(?:(\d+)\s*m?)?$/)) && (m[1] || m[2])){
-                return ((parseFloat(m[1] || 0) * 60) + parseInt(m[2] || 0, 10)) * 60000;
-            }
-            return null;
-        }
-
-        /**
          * elapsed time of a timer in ms
          * @param timer
          * @returns {number}
@@ -66,48 +48,33 @@ define([
             return Object.assign(document.createElement(tag), props, cls ? {className: cls} : {});
         }
 
-        iconBtn(icon, title, cls, fn){
-            let btnEl = this.el('button', `pf-utils-btn ${cls}`, {type: 'button', title: title});
-            btnEl.append(this.newIconElement([icon, 'fa-fw']));
-            btnEl.onclick = fn;
-            return btnEl;
-        }
-
         // ---- lifecycle --------------------------------------------------------------------------------------------
 
         render(mapId, systemData){
             this._systemData = systemData;
 
-            let bodyEl = this.el('div', this._config.bodyClassName);
+            let bodyEl = this.el('div', `${this._config.bodyClassName} grid`);
 
-            // clock ----------------------------------------------------------------------------------------------
-            let clockEl = this.el('div', 'pf-utils-clock');
+            // clock section ----------------------------------------------------------------------------------------
+            let clockAreaEl = this.el('div', 'pf-dynamic-area');
             this._clockTimeEl = this.el('div', 'pf-utils-clock-time');
-            this._clockDateEl = this.el('div', 'pf-utils-clock-date');
-            this._clockLocalEl = this.el('div', 'pf-utils-clock-local');
-            let clockLabelEl = this.el('div', 'pf-utils-clock-label');
-            clockLabelEl.append(this.newIconElement(['fa-clock', 'fa-fw']), ' EVE time');
-            let clockMainEl = this.el('div', 'pf-utils-clock-main');
-            clockMainEl.append(clockLabelEl, this._clockTimeEl);
-            let clockSideEl = this.el('div', 'pf-utils-clock-side');
-            clockSideEl.append(this._clockDateEl, this._clockLocalEl);
-            clockEl.append(clockMainEl, clockSideEl);
+            this._clockMetaEl = this.el('div', 'pf-utils-clock-meta');
+            clockAreaEl.append(this.newHeadlineElement('EVE time'), this._clockTimeEl, this._clockMetaEl);
 
-            this._summaryEl = this.el('div', 'pf-utils-summary');
-            this._listEl = this.el('div', 'pf-utils-list');
+            // timers section ---------------------------------------------------------------------------------------
+            let timerAreaEl = this.el('div', 'pf-dynamic-area');
+            this._tableEl = this.el('table', 'pf-utils-table');
+            this._tbodyEl = this.el('tbody');
+            this._tableEl.append(this._tbodyEl);
 
-            // add form -------------------------------------------------------------------------------------------
             let addEl = this.el('div', 'pf-utils-add');
-            this._catBtnEls = {};
-            let catsEl = this.el('div', 'pf-utils-cats');
+            this._selectEl = this.el('select', 'form-control input-sm');
             for(let [key, cat] of Object.entries(this._config.categories)){
-                let btnEl = this.iconBtn(cat.icon, cat.label, 'pf-utils-cat', () => this.selectCategory(key));
-                this._catBtnEls[key] = btnEl;
-                catsEl.append(btnEl);
+                this._selectEl.append(this.el('option', '', {value: key, textContent: cat.label}));
             }
-            this._inputEl = this.el('input', 'form-control pf-utils-input', {
+            this._inputEl = this.el('input', 'form-control input-sm', {
                 type: 'text',
-                placeholder: 'Name a new timer, press Enter',
+                placeholder: 'Name (optional), Enter to start',
                 maxLength: 30
             });
             this._inputEl.onkeydown = e => {
@@ -115,10 +82,20 @@ define([
                     this.addTimer();
                 }
             };
-            addEl.append(catsEl, this._inputEl, this.iconBtn('fa-plus', 'add timer', 'pf-utils-add-btn', () => this.addTimer()));
-            this.selectCategory(this._newCat);
+            let addIconEl = this.newIconElement(['fa-plus', 'fa-fw', 'pf-module-icon-button']);
+            addIconEl.title = 'start timer';
+            addIconEl.style.alignSelf = 'center';
+            addIconEl.onclick = () => this.addTimer();
+            addEl.append(this._selectEl, this._inputEl, addIconEl);
 
-            bodyEl.append(clockEl, this._summaryEl, this._listEl, addEl);
+            this._summaryEl = this.el('span', 'pf-utils-summary');
+            let toolbarEl = this.newHeadlineToolbarElement();
+            toolbarEl.append(this._summaryEl);
+            let headlineEl = this.newHeadlineElement('Timers');
+            headlineEl.append(toolbarEl);
+            timerAreaEl.append(headlineEl, this._tableEl, addEl);
+
+            bodyEl.append(clockAreaEl, timerAreaEl);
             this.moduleElement.append(bodyEl);
             this.tickClock();
             return this.moduleElement;
@@ -157,166 +134,121 @@ define([
             return this._timers.find(t => t.id === id);
         }
 
-        selectCategory(key){
-            this._newCat = key;
-            for(let [k, btnEl] of Object.entries(this._catBtnEls)){
-                btnEl.classList.toggle('active', k === key);
-            }
-        }
-
         addTimer(){
-            let label = (this._inputEl.value || '').trim() || this._config.categories[this._newCat].label;
+            let cat = this._selectEl.value;
             this._timers.push({
                 id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
-                label, cat: this._newCat, acc: 0, startedAt: Date.now(), laps: [], goal: null, goalHit: false
+                label: (this._inputEl.value || '').trim() || this._config.categories[cat].label,
+                cat: cat, acc: 0, startedAt: Date.now(), laps: []
             });
             this._inputEl.value = '';
             this.save();
             this.renderTimers();
         }
 
-        toggleTimer(id){
-            let timer = this.getTimer(id);
-            if(timer){
-                if(timer.startedAt){
-                    timer.acc = UtilsModule.elapsed(timer);
-                    timer.startedAt = null;
-                }else{
-                    timer.startedAt = Date.now();
-                }
-                this.save();
-                this.renderTimers();
+        toggleTimer(timer){
+            if(timer.startedAt){
+                timer.acc = UtilsModule.elapsed(timer);
+                timer.startedAt = null;
+            }else{
+                timer.startedAt = Date.now();
             }
+            this.save();
+            this.renderTimers();
         }
 
-        lapTimer(id){
-            let timer = this.getTimer(id);
-            if(timer){
-                timer.laps.push(UtilsModule.elapsed(timer));
-                this.save();
-                this.renderTimers();
-            }
+        lapTimer(timer){
+            timer.laps.push(UtilsModule.elapsed(timer));
+            this.save();
+            this.renderTimers();
         }
 
-        resetTimer(id){
-            let timer = this.getTimer(id);
-            if(timer){
-                timer.acc = 0;
-                timer.startedAt = timer.startedAt ? Date.now() : null;
-                timer.laps = [];
-                timer.goalHit = false;
-                this.save();
-                this.renderTimers();
-            }
+        resetTimer(timer){
+            timer.acc = 0;
+            timer.startedAt = timer.startedAt ? Date.now() : null;
+            timer.laps = [];
+            this.save();
+            this.renderTimers();
         }
 
-        removeTimer(id){
-            this._timers = this._timers.filter(t => t.id !== id);
+        removeTimer(timer){
+            this._timers = this._timers.filter(t => t !== timer);
             this.save();
             this.renderTimers();
         }
 
         // ---- rendering --------------------------------------------------------------------------------------------
 
-        renderTimers(){
-            if(!this._listEl){
-                return;
-            }
-            this._cards.clear();
-
-            if(!this._timers.length){
-                let emptyEl = this.el('div', 'pf-utils-empty');
-                emptyEl.append(this.newIconElement(['fa-stopwatch', 'fa-2x']), this.el('div', '', {
-                    textContent: 'No timers yet. Pick an activity below and give it a name to start timing.'
-                }));
-                this._listEl.replaceChildren(emptyEl);
-            }else{
-                this._listEl.replaceChildren(...this._timers.map(timer => this.newCard(timer)));
-            }
-            this.tick();
+        actionIcon(icon, title, fn){
+            let iconEl = this.newIconElement([icon, 'fa-fw', 'pf-module-icon-button']);
+            iconEl.title = title;
+            iconEl.onclick = fn;
+            return iconEl;
         }
 
-        newCard(timer){
-            let cat = this._config.categories[timer.cat];
-            let cardEl = this.el('div', 'pf-utils-card');
-            cardEl.dataset.cat = timer.cat;
-            cardEl.classList.toggle('running', !!timer.startedAt);
-
-            // head: icon, label, remove
-            let headEl = this.el('div', 'pf-utils-card-head');
-            let iconEl = this.el('span', 'pf-utils-card-icon');
-            iconEl.append(this.newIconElement([cat.icon, 'fa-fw']));
-            let labelEl = this.el('span', 'pf-utils-card-label', {textContent: timer.label, title: 'click to rename', contentEditable: 'true', spellcheck: false});
-            labelEl.onkeydown = e => {
-                if(e.key === 'Enter'){
-                    e.preventDefault();
-                    labelEl.blur();
-                }
-            };
-            labelEl.onblur = () => {
-                timer.label = labelEl.textContent.trim().slice(0, 30) || cat.label;
-                labelEl.textContent = timer.label;
-                this.save();
-            };
-            headEl.append(iconEl, labelEl, this.iconBtn('fa-times', 'remove timer', 'pf-utils-remove', () => this.removeTimer(timer.id)));
-
-            let timeEl = this.el('div', 'pf-utils-card-time');
-
-            // goal progress bar
-            let barEl = this.el('div', 'pf-utils-bar');
-            let barFillEl = this.el('div', 'pf-utils-bar-fill');
-            barEl.append(barFillEl);
-
-            // controls
-            let ctrlEl = this.el('div', 'pf-utils-card-ctrl');
-            ctrlEl.append(
-                this.iconBtn(timer.startedAt ? 'fa-pause' : 'fa-play', timer.startedAt ? 'pause' : 'start', 'pf-utils-play', () => this.toggleTimer(timer.id)),
-                this.iconBtn('fa-flag-checkered', 'lap', 'pf-utils-lap-btn', () => this.lapTimer(timer.id)),
-                this.iconBtn('fa-undo', 'reset', 'pf-utils-reset', () => this.resetTimer(timer.id))
-            );
-
-            // goal input
-            let goalEl = this.el('label', 'pf-utils-field', {title: 'Goal, e.g. 45m, 1h30, 1:30. You get a notification when it is reached'});
-            goalEl.append(this.newIconElement(['fa-bullseye', 'fa-fw']));
-            let goalInputEl = this.el('input', '', {
-                type: 'text',
-                placeholder: 'goal, e.g. 45m',
-                maxLength: 8,
-                value: timer.goal ? UtilsModule.formatDuration(timer.goal).replace(/^00:/, '') : ''
-            });
-            goalInputEl.onkeydown = e => {
-                if(e.key === 'Enter'){
-                    goalInputEl.blur();
-                }
-            };
-            goalInputEl.onchange = () => {
-                timer.goal = UtilsModule.parseDuration(goalInputEl.value);
-                timer.goalHit = false;
-                this.save();
-                this.tick();
-            };
-            goalEl.append(goalInputEl);
-
-            // laps (newest first)
-            let lapsEl = this.el('div', 'pf-utils-laps');
-            let offset = Math.max(0, timer.laps.length - this._config.maxLapsShown);
-            timer.laps.slice(offset).forEach((total, i) => {
-                let idx = offset + i;
-                let lapEl = this.el('div', 'pf-utils-lap');
-                lapEl.append(
-                    this.el('span', '', {textContent: `#${idx + 1}`}),
-                    this.el('span', '', {textContent: `+${UtilsModule.formatDuration(total - (idx > 0 ? timer.laps[idx - 1] : 0))}`}),
-                    this.el('span', '', {textContent: UtilsModule.formatDuration(total)})
-                );
-                lapsEl.prepend(lapEl);
-            });
-
-            cardEl.append(headEl, timeEl, barEl, ctrlEl, goalEl);
-            if(timer.laps.length){
-                cardEl.append(lapsEl);
+        renderTimers(){
+            if(!this._tbodyEl){
+                return;
             }
-            this._cards.set(timer.id, {cardEl, timeEl, barEl, barFillEl});
-            return cardEl;
+            this._timeEls = new Map();
+
+            if(!this._timers.length){
+                let tr = this.el('tr');
+                tr.append(this.el('td', 'pf-utils-empty', {colSpan: 4, textContent: 'No timers yet. Pick an activity below and press Enter to start one.'}));
+                this._tbodyEl.replaceChildren(tr);
+                this.tick();
+                return;
+            }
+
+            let rows = [];
+            for(let timer of this._timers){
+                let cat = this._config.categories[timer.cat];
+                let tr = this.el('tr');
+
+                let iconTd = this.el('td', 'pf-utils-cell-icon');
+                iconTd.append(this.newIconElement([cat.icon, 'fa-fw']));
+
+                let nameTd = this.el('td', 'pf-utils-cell-name', {textContent: timer.label, contentEditable: 'true', spellcheck: false, title: 'click to rename'});
+                nameTd.onkeydown = e => {
+                    if(e.key === 'Enter'){
+                        e.preventDefault();
+                        nameTd.blur();
+                    }
+                };
+                nameTd.onblur = () => {
+                    timer.label = nameTd.textContent.trim().slice(0, 30) || cat.label;
+                    nameTd.textContent = timer.label;
+                    this.save();
+                };
+
+                let timeTd = this.el('td', 'pf-utils-cell-time');
+                this._timeEls.set(timer.id, timeTd);
+
+                let actionsTd = this.el('td', 'pf-utils-cell-actions');
+                actionsTd.append(
+                    this.actionIcon(timer.startedAt ? 'fa-pause' : 'fa-play', timer.startedAt ? 'pause' : 'start', () => this.toggleTimer(timer)),
+                    this.actionIcon('fa-flag', 'lap', () => this.lapTimer(timer)),
+                    this.actionIcon('fa-undo', 'reset', () => this.resetTimer(timer)),
+                    this.actionIcon('fa-times', 'remove', () => this.removeTimer(timer))
+                );
+
+                tr.append(iconTd, nameTd, timeTd, actionsTd);
+                rows.push(tr);
+
+                // last laps, newest first
+                if(timer.laps.length){
+                    let offset = Math.max(0, timer.laps.length - this._config.maxLapsShown);
+                    let text = timer.laps.slice(offset).map((total, i) => {
+                        let idx = offset + i;
+                        return `#${idx + 1} +${UtilsModule.formatDuration(total - (idx > 0 ? timer.laps[idx - 1] : 0))}`;
+                    }).reverse().join('   ');
+                    let lapTr = this.el('tr', 'pf-utils-laps');
+                    lapTr.append(this.el('td', '', {colSpan: 4, textContent: `Laps: ${text}`}));
+                    rows.push(lapTr);
+                }
+            }
+            this._tbodyEl.replaceChildren(...rows);
+            this.tick();
         }
 
         // ---- ticking ----------------------------------------------------------------------------------------------
@@ -324,8 +256,7 @@ define([
         tickClock(){
             let now = new Date();
             this._clockTimeEl.textContent = [now.getUTCHours(), now.getUTCMinutes(), now.getUTCSeconds()].map(n => UtilsModule.pad(n)).join(':');
-            this._clockDateEl.textContent = `${now.getUTCFullYear()}.${UtilsModule.pad(now.getUTCMonth() + 1)}.${UtilsModule.pad(now.getUTCDate())}`;
-            this._clockLocalEl.textContent = `local ${now.toLocaleTimeString('en-GB')}`;
+            this._clockMetaEl.textContent = `${now.getUTCFullYear()}.${UtilsModule.pad(now.getUTCMonth() + 1)}.${UtilsModule.pad(now.getUTCDate())} · local ${now.toLocaleTimeString('en-GB')}`;
         }
 
         /**
@@ -333,39 +264,15 @@ define([
          */
         tick(){
             let running = 0;
-            let total = 0;
             for(let timer of this._timers){
-                let elapsed = UtilsModule.elapsed(timer);
-                total += elapsed;
                 running += timer.startedAt ? 1 : 0;
-
-                let refs = this._cards.get(timer.id);
-                if(!refs){
-                    continue;
-                }
-                refs.timeEl.textContent = UtilsModule.formatDuration(elapsed);
-                refs.barEl.classList.toggle('active', !!timer.goal);
-                if(timer.goal){
-                    refs.barFillEl.style.width = `${(Math.min(1, elapsed / timer.goal) * 100).toFixed(1)}%`;
-                    let done = elapsed >= timer.goal;
-                    refs.cardEl.classList.toggle('goal-reached', done);
-                    if(done && !timer.goalHit){
-                        timer.goalHit = true;
-                        this.save();
-                        this.showNotify({title: 'Timer goal reached', text: timer.label, type: 'success'});
-                    }
-                }else{
-                    refs.cardEl.classList.remove('goal-reached');
+                let timeEl = this._timeEls && this._timeEls.get(timer.id);
+                if(timeEl){
+                    timeEl.textContent = UtilsModule.formatDuration(UtilsModule.elapsed(timer));
+                    timeEl.classList.toggle('running', !!timer.startedAt);
                 }
             }
-
-            this._summaryEl.textContent = '';
-            if(this._timers.length){
-                this._summaryEl.append(
-                    this.newIconElement(['fa-hourglass-half', 'fa-fw']),
-                    ` ${running} running · ${UtilsModule.formatDuration(total)} tracked in total`
-                );
-            }
+            this._summaryEl.textContent = this._timers.length ? `${running} running` : '';
         }
 
         startTicking(){
