@@ -1706,12 +1706,13 @@ define([
          *                      tag and stub are added
          * @returns {{angle: number, length: number}}   radians, base px
          */
-        getStubPlacement(node, usedAngles, label, placed){
+        getStubPlacement(node, usedAngles, label, placed, size = null){
             let scale = this._nodeScale || 1;
             // measured with the tag font (9px) + padding, svg units. Emoji (wanted icons) and the arrow are in the text.
             // A little extra width: bold text and canvas rendering are slightly wider than measured
-            let labelW = (RegionMap.getTextWidth(label, 9) * 1.08 + 4 + 2 * RegionMap.stubTagPadX) * scale;
-            let labelH = (9 + 2 * RegionMap.stubTagPadY) * scale;
+            // size: the drawn tag box (base px) when it is known (placed again, see separateStubTags())
+            let labelW = (size ? size.w : RegionMap.getTextWidth(label, 9) * 1.08 + 4 + 2 * RegionMap.stubTagPadX) * scale;
+            let labelH = (size ? size.h : 9 + 2 * RegionMap.stubTagPadY) * scale;
             let maxLength = RegionMap.dotRadius + Math.max(...RegionMap.stubLengths);
             let reach = (maxLength + RegionMap.stubTagGap) * scale + labelW;
             let inReach = (p, q) => Math.max(p.x, q.x) > node.x - reach && Math.min(p.x, q.x) < node.x + reach &&
@@ -1776,7 +1777,87 @@ define([
             }
             placed.rects.push(best.rect);
             placed.segments.push(best.segment);
-            return {angle: best.angle, length: best.length};
+            return {angle: best.angle, length: best.length, segment: best.segment};
+        }
+
+        /**
+         * stub end and label position for an angle and length (base px, relative to the node)
+         * @param angle
+         * @param length
+         * @returns {{x2: number, y2: number, x: number, y: number, anchor: string}}
+         */
+        static getStubGeometry(angle, length){
+            let cos = Math.cos(angle), sin = Math.sin(angle);
+            let x2 = Math.round(cos * length);
+            let y2 = Math.round(sin * length);
+            return {
+                x2, y2,
+                x: x2 + cos * (RegionMap.stubTagGap + RegionMap.stubTagPadX * Math.abs(cos)),
+                y: y2 + sin * RegionMap.stubTagGap + 3 + (sin > 0.5 ? 4 : (sin < -0.5 ? -2 : 0)),
+                anchor: cos > 0.35 ? 'start' : (cos < -0.35 ? 'end' : 'middle')
+            };
+        }
+
+        /**
+         * move a drawn stub (line, end dot, label, tag) to another angle and length
+         * @param stubEl
+         * @param angle
+         * @param length
+         */
+        moveStub(stubEl, angle, length){
+            let geo = RegionMap.getStubGeometry(angle, length);
+            for(let lineEl of stubEl.querySelectorAll('line')){
+                lineEl.setAttribute('x2', geo.x2);
+                lineEl.setAttribute('y2', geo.y2);
+            }
+            let dotEl = stubEl.querySelector('circle');
+            dotEl.setAttribute('cx', geo.x2);
+            dotEl.setAttribute('cy', geo.y2);
+            stubEl.pfLabelEl.setAttribute('x', geo.x);
+            stubEl.pfLabelEl.setAttribute('y', geo.y);
+            stubEl.pfLabelEl.setAttribute('text-anchor', geo.anchor);
+            stubEl.pfAngle = angle;
+            stubEl.pfEnd = {x: geo.x2, y: geo.y2};
+            // the tag box follows the text
+            stubEl.pfTagFitted = false;
+            this.fitStubTag(stubEl);
+        }
+
+        /**
+         * stub tags that still touch another one when drawn (the size and position used for placing are estimates):
+         * placed again with the real tag boxes of all others as obstacles
+         * @param placed    {rects, segments} of drawOverlays()
+         */
+        separateStubTags(placed){
+            let scale = this._nodeScale || 1;
+            let gap = 3 * scale;
+            let stubs = [...this._whLayerEl.querySelectorAll('.pf-region-map-wh-stub')].filter(el => el.pfNode && el.pfTagEl && el.pfSegment);
+            let rectOf = el => {
+                this.fitStubTag(el);
+                let box = el.pfTagEl.getBBox();
+                let n = el.pfNode;
+                return box && box.width ? {x1: n.x + box.x * scale, y1: n.y + box.y * scale, x2: n.x + (box.x + box.width) * scale,
+                    y2: n.y + (box.y + box.height) * scale, el, w: box.width, h: box.height} : null;
+            };
+            let touches = (a, b) => a.x1 - gap < b.x2 && a.x2 + gap > b.x1 && a.y1 - gap < b.y2 && a.y2 + gap > b.y1;
+            for(let el of stubs){
+                let mine = rectOf(el);
+                if(!mine){
+                    continue;
+                }
+                let others = stubs.filter(other => other !== el).map(rectOf).filter(Boolean);
+                if(!others.some(other => touches(mine, other))){
+                    continue;
+                }
+                let index = placed.segments.indexOf(el.pfSegment);
+                if(index >= 0){
+                    placed.segments.splice(index, 1);
+                }
+                let usedAngles = stubs.filter(other => other !== el && other.pfNode === el.pfNode).map(other => other.pfAngle);
+                let result = this.getStubPlacement(el.pfNode, usedAngles, '', {rects: others, segments: placed.segments}, {w: mine.w, h: mine.h});
+                el.pfSegment = result.segment;
+                this.moveStub(el, result.angle, result.length);
+            }
         }
 
         /**
@@ -2263,19 +2344,20 @@ define([
                     // base px, relative to the node (scaled like the node)
                     // interesting ("wanted") wormhole: icons in the tag, bold
                     let tagText = `⇄ ${icons ? icons + ' ' : ''}${label}${size ? ` ${size}` : ''}`;     // width only (getStubAngle())
-                    let {angle, length} = this.getStubPlacement(node, usedAngles, tagText, placed);
+                    let {angle, length, segment} = this.getStubPlacement(node, usedAngles, tagText, placed);
                     usedAngles.push(angle);
-                    let cos = Math.cos(angle), sin = Math.sin(angle);
-                    let x2 = Math.round(cos * length);
-                    let y2 = Math.round(sin * length);
+                    let {x2, y2, x: textX, y: textY, anchor} = RegionMap.getStubGeometry(angle, length);
 
                     let groupEl = svgEl('g', {class: cls + ' pf-region-map-wh-stub', transform: this.getNodeTransform(node), 'data-connection-id': connection.id});
                     groupEl.pfNode = node;
+                    groupEl.pfAngle = angle;
+                    groupEl.pfSegment = segment;
+                    groupEl.pfEnd = {x: x2, y: y2};
                     // label outside the stub end, anchored away from the system
                     let textEl = svgEl('text', {
-                        x: x2 + cos * (RegionMap.stubTagGap + RegionMap.stubTagPadX * Math.abs(cos)),
-                        y: y2 + sin * RegionMap.stubTagGap + 3 + (sin > 0.5 ? 4 : (sin < -0.5 ? -2 : 0)),
-                        'text-anchor': cos > 0.35 ? 'start' : (cos < -0.35 ? 'end' : 'middle')
+                        x: textX,
+                        y: textY,
+                        'text-anchor': anchor
                     });
                     // label in a tag (pill with a border in the wormhole color): not mistaken for a system name
                     let tagEl = svgEl('rect', {class: 'pf-region-map-wh-tag', rx: 4, ry: 4});
@@ -2293,8 +2375,8 @@ define([
                             connection.target.systemId, mapData);
                         whCard = {row: cardRow, from: node.system.name, nodes: [node],
                             anchor: {
-                                get x(){ return node.x + x2 * rm.getCurrentNodeScale(); },
-                                get y(){ return node.y + y2 * rm.getCurrentNodeScale(); }
+                                get x(){ return node.x + groupEl.pfEnd.x * rm.getCurrentNodeScale(); },
+                                get y(){ return node.y + groupEl.pfEnd.y * rm.getCurrentNodeScale(); }
                             }};
                     }
                     // ⇄ in the wormhole color, destination light (readable on any background), size muted
@@ -2319,6 +2401,8 @@ define([
                     this.fitStubTag(groupEl);
                 }
             }
+
+            this.separateStubTags(placed);
 
             // region report (share button): systems of this region, interesting wormholes that are not closed or mass critical
             // -> low time (EOL, <4h) ones too: the row shows the ⌛ stage and when it closes. Not when that time ran
