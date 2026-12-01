@@ -29,6 +29,7 @@ define([
         mapInfoId: 'pf-map-info',                                               // id for map info
         mapInfoSystemsId: 'pf-map-info-systems',                                // id for map info systems box
         mapInfoConnectionsId: 'pf-map-info-connections',                        // id for map info connections box
+        mapInfoSignaturesId: 'pf-map-info-signatures',                          // id for map info signatures box
         mapInfoUsersId: 'pf-map-info-users',                                    // id for map info users box
         mapInfoLogsId: 'pf-map-info-logs',                                      // id for map info logs box
 
@@ -702,6 +703,186 @@ define([
     };
 
     /**
+     * build signature table rows: add system and label data to each signature
+     * @param mapData        client map data, fallback for systems/connections that are not synced yet
+     * @param signaturesData
+     * @returns {[]}
+     */
+    let getSignatureTableData = (mapData, signaturesData) => {
+        // module is loaded by module_map.js, a dependency here would be circular (same as in map/util.js)
+        let SystemSignatureModule = require('module/system_signature');
+        let currentMapData = Util.getCurrentMapData(mapData.config.id);
+        let granularK162 = Boolean(Util.getObjVal(currentMapData, 'config.granularK162'));
+        // id lookups, the map data arrays would be searched several times per signature
+        // -> server data (has statics, needed for type labels) wins over client data
+        let byId = key => new Map(
+            (Util.getObjVal(mapData, 'data.' + key) || [])
+                .concat(Util.getObjVal(currentMapData, 'data.' + key) || [])
+                .map(data => [data.id, data])
+        );
+        let systemsById = byId('systems');
+        let connectionsById = byId('connections');
+
+        return signaturesData.map(signatureData => {
+            let systemId = parseInt(signatureData.system.id);
+            let systemData = systemsById.get(systemId) || {};
+
+            let leadsTo = '';
+            let connectionData = connectionsById.get(parseInt(Util.getObjVal(signatureData, 'connection.id')));
+            if(connectionData){
+                let targetId = connectionData.source === systemId ? connectionData.target : connectionData.source;
+                leadsTo = Util.getObjVal(systemsById.get(targetId), 'name') || '';
+            }
+
+            return Object.assign({}, signatureData, {
+                systemId: systemId,
+                systemName: systemData.name || '',
+                systemAlias: systemData.alias !== systemData.name ? systemData.alias : '',
+                security: systemData.security || '',
+                groupLabel: Util.getObjVal(Init.signatureGroups, signatureData.groupId + '.label') || '',
+                typeLabel: SystemSignatureModule.getSignatureTypeLabel(systemData, signatureData.groupId, signatureData.typeId, granularK162),
+                leadsTo: leadsTo
+            });
+        });
+    };
+
+    /**
+     * loads signature info table into an element
+     * -> signatures are not part of the client map data, they are requested for the whole map
+     * @param mapData
+     */
+    $.fn.initSignatureInfoTable = function(mapData){
+        let signaturesElement = $(this);
+        let mapId = mapData.config.id;
+        let tableApi = Util.getDataTableInstance(config.tableId, mapId, '', 'signatures');
+
+        // create the (empty) table now: the request is async, and the dialog can be closed or refreshed meanwhile
+        if(!tableApi){
+            let signatureTable = $('<table>', {
+                id: Util.getTableId(config.tableId, 'signatures', mapId),
+                class: ['compact', 'stripe', 'order-column', 'row-border'].join(' ')
+            });
+            signaturesElement.append(signatureTable);
+
+            tableApi = signatureTable.DataTable({
+                pageLength: 20,
+                paging: true,
+                lengthMenu: [[5, 10, 20, 50, -1], [5, 10, 20, 50, 'All']],
+                ordering: true,
+                order: [[1, 'asc'], [2, 'asc']],
+                autoWidth: false,
+                hover: false,
+                data: [],
+                language: {
+                    emptyTable:  'No signatures',
+                    zeroRecords: 'No signatures found',
+                    lengthMenu:  'Show _MENU_ signatures',
+                    info:        'Showing _START_ to _END_ of _TOTAL_ signatures'
+                },
+                columns: [
+                    {
+                        name: 'security',
+                        title: '',
+                        width: 1,
+                        searchable: false,
+                        data: 'security',
+                        render: {
+                            display: cellData => '<span class="' + Util.getSecurityClassForSystem(cellData) + '">' + Util.htmlEncode(cellData) + '</span>'
+                        }
+                    },{
+                        name: 'system',
+                        title: 'system',
+                        width: 90,
+                        data: 'systemName',
+                        className: [config.tableCellLinkClass].join(' '),
+                        render: {
+                            _: (cellData, type, rowData) => Util.htmlEncode(rowData.systemAlias ? cellData + ' ' + rowData.systemAlias : cellData),
+                            display: (cellData, type, rowData) => {
+                                let value = Util.htmlEncode(cellData);
+                                if(rowData.systemAlias){
+                                    value += ' <span class="txt-color txt-color-grayLight">' + Util.htmlEncode(rowData.systemAlias) + '</span>';
+                                }
+                                return value;
+                            }
+                        },
+                        createdCell: function(cell, cellData, rowData){
+                            $(cell).on('click', function(){
+                                Util.triggerMenuAction(Util.getMapModule().getActiveMap(), 'SelectSystem', {systemId: rowData.systemId});
+                            });
+                        }
+                    },{
+                        name: 'name',
+                        title: 'id',
+                        width: 40,
+                        data: 'name',
+                        // all types encoded: DataTables 1.10 puts filter data containing '&' into innerHTML
+                        render: cellData => Util.htmlEncode(cellData)
+                    },{
+                        name: 'group',
+                        title: 'group',
+                        width: 70,
+                        data: 'groupLabel'
+                    },{
+                        name: 'type',
+                        title: 'type',
+                        data: 'typeLabel',
+                        // all types encoded: DataTables 1.10 puts filter data containing '&' into innerHTML
+                        render: cellData => Util.htmlEncode(cellData)
+                    },{
+                        name: 'description',
+                        title: 'description',
+                        data: 'description',
+                        defaultContent: '',
+                        className: [config.tableCellEllipsisClass].join(' '),
+                        // all types encoded: DataTables 1.10 puts filter data containing '&' into innerHTML
+                        render: cellData => Util.htmlEncode(cellData)
+                    },{
+                        name: 'leadsTo',
+                        title: 'leads to',
+                        width: 70,
+                        data: 'leadsTo',
+                        // all types encoded: DataTables 1.10 puts filter data containing '&' into innerHTML
+                        render: cellData => Util.htmlEncode(cellData)
+                    },{
+                        name: 'updated',
+                        title: 'updated',
+                        width: 80,
+                        searchable: false,
+                        className: ['text-right', config.tableCellCounterClass].join(' '),
+                        data: 'updated.updated',
+                        defaultContent: ''
+                    }
+                ],
+                initComplete: function(){
+                    Counter.initTableCounter(this, ['updated:name']);
+                }
+            });
+        }
+
+        // only the latest request fills the table (refresh clicked while loading)
+        let requestId = (signaturesElement.data('requestId') || 0) + 1;
+        signaturesElement.data('requestId', requestId);
+        let isLatest = () => signaturesElement.data('requestId') === requestId && $.contains(document, signaturesElement[0]);
+
+        signaturesElement.showLoadingAnimation(config.loadingOptions);
+
+        Util.request('GET', 'Signature', [], {mapId: mapId}).then(payload => {
+            if(!isLatest()){
+                return;
+            }
+            tableApi.clear();
+            tableApi.rows.add(getSignatureTableData(mapData, payload.data || []));
+            tableApi.draw();
+            signaturesElement.hideLoadingAnimation();
+        }).catch(payload => {
+            if(isLatest()){
+                signaturesElement.hideLoadingAnimation();
+            }
+            Util.handleAjaxErrorResponse(payload);
+        });
+    };
+
+    /**
      * loads user info table into an element
      * @param mapData
      */
@@ -1343,6 +1524,7 @@ define([
                     mapInfoId: config.mapInfoId,
                     mapInfoSystemsId: config.mapInfoSystemsId,
                     mapInfoConnectionsId: config.mapInfoConnectionsId,
+                    mapInfoSignaturesId: config.mapInfoSignaturesId,
                     mapInfoUsersId: config.mapInfoUsersId,
                     mapInfoLogsId: config.mapInfoLogsId,
 
@@ -1376,6 +1558,7 @@ define([
                     let mapElement = $('#' + config.mapInfoId);
                     let systemsElement = $('#' + config.mapInfoSystemsId);
                     let connectionsElement = $('#' + config.mapInfoConnectionsId);
+                    let signaturesElement = $('#' + config.mapInfoSignaturesId);
                     let usersElement = $('#' + config.mapInfoUsersId);
 
                     // set refresh button observer
@@ -1393,6 +1576,7 @@ define([
                             mapElement.initMapInfoData(mapData);
                             systemsElement.initSystemInfoTable(mapData);
                             connectionsElement.initConnectionInfoTable(mapData);
+                            signaturesElement.initSignatureInfoTable(mapData);
                             usersElement.initUsersInfoTable(mapData);
                         }
                     });
@@ -1405,6 +1589,9 @@ define([
 
                     // load connection table
                     connectionsElement.initConnectionInfoTable(mapData);
+
+                    // load signature table
+                    signaturesElement.initSignatureInfoTable(mapData);
 
                     // load users table
                     usersElement.initUsersInfoTable(mapData);

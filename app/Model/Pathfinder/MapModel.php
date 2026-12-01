@@ -698,6 +698,28 @@ class MapModel extends AbstractMapTrackingModel {
     }
 
     /**
+     * get signature data for all signatures in all active systems on this map
+     * @return \stdClass[]
+     */
+    public function getSignaturesData() : array {
+        $signaturesData = [];
+
+        foreach($this->getSystems() as $system){
+            /**
+             * @var SystemModel $system
+             */
+            foreach($system->getSignatures() as $signature){
+                // systems from getSystems() have no filterRel() -> inactive signatures are included
+                if($signature->active){
+                    $signaturesData[] = $signature->getData();
+                }
+            }
+        }
+
+        return $signaturesData;
+    }
+
+    /**
      * search for a connection by id
      * @param int $id
      * @return ConnectionModel|null
