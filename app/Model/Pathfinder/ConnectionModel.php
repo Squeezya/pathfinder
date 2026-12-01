@@ -510,7 +510,7 @@ class ConnectionModel extends AbstractMapTrackingModel {
              */
             $system = self::getNew('SystemModel');
             $system->getById($systemId, 0);
-            if($system->dry() || (int)$system->regionId === $erased['regionId']){
+            if($system->dry() || !$system->active || $system->locked || (int)$system->regionId === $erased['regionId']){
                 continue;
             }
 
@@ -518,7 +518,20 @@ class ConnectionModel extends AbstractMapTrackingModel {
                 'SELECT COUNT(*) AS `count` FROM `connection` WHERE `active` = 1 AND (`source` = :id OR `target` = :id)',
                 [':id' => $systemId]
             );
-            if(!(int)($rows[0]['count'] ?? 0)){
+            if((int)($rows[0]['count'] ?? 0)){
+                continue;
+            }
+
+            // like a system delete from the map: keep a system with a description, alias or signatures (hidden only)
+            $map = $system->mapId;
+            if(
+                !empty($system->description) ||
+                ($map->persistentAliases && !empty($system->alias) && $system->alias != $system->name) ||
+                ($map->persistentSignatures && !empty($system->getSignatures()))
+            ){
+                $system->setActive(false);
+                $system->save();
+            }else{
                 $system->erase();
             }
         }
