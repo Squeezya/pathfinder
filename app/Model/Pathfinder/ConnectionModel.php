@@ -201,11 +201,12 @@ class ConnectionModel extends AbstractMapTrackingModel {
             $this->touch('eolUpdated');
         }
 
-        // set decay timestamp ("under 1 day left") when it gets marked
-        $decay = ConnectionType::WhDecay->value;
-        if(!in_array($decay, $type)){
+        // set decay timestamp ("at least 1 day left", "under 1 day left") when a stage gets marked or changed
+        $decayValues = [ConnectionType::WhYoung->value, ConnectionType::WhDecay->value];
+        $newDecayType = array_values(array_intersect($type, $decayValues));
+        if(empty($newDecayType)){
             $this->decayUpdated = null;
-        }elseif(!in_array($decay, (array)$this->type)){
+        }elseif($newDecayType !== array_values(array_intersect((array)$this->type, $decayValues))){
             $this->touch('decayUpdated');
         }
 

@@ -1292,11 +1292,11 @@ define([
     };
 
     /**
-     * all wormhole lifetime stages: "under 1 day left" (wh_decay) and the EOL phases
+     * all wormhole lifetime stages: "at least 1 day left" (wh_young), "under 1 day left" (wh_decay) and the EOL phases
      * @returns {string[]}
      */
     let allConnectionLifetimeTypes = () => {
-        return ['wh_decay', ...allConnectionEolStatusTypes()];
+        return ['wh_young', 'wh_decay', ...allConnectionEolStatusTypes()];
     };
 
     /**
