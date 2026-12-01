@@ -882,20 +882,33 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
       }
 
       &.pf-region-map-whstage-wh_decay.pf-region-map-whseg-on rect,
-      &.pf-region-map-whmass-reduced.pf-region-map-whseg-on rect {
+      &.pf-region-map-whmass-reduced.pf-region-map-whseg-on rect,
+      &.pf-region-map-whflag-preserve.pf-region-map-whseg-on rect {
         fill: $wh-reduced;
         stroke: $wh-reduced;
       }
 
       &.pf-region-map-whstage-wh_eol1.pf-region-map-whseg-on rect,
       &.pf-region-map-whstage-wh_eol2.pf-region-map-whseg-on rect,
+      &.pf-region-map-whstage-wh_eol3.pf-region-map-whseg-on rect,
       &.pf-region-map-whmass-critical.pf-region-map-whseg-on rect {
         fill: $wh-eol;
         stroke: $wh-eol;
       }
+
+      // detach: deletes the connection (after a confirm)
+      &.pf-region-map-whseg-detach {
+        rect {
+          stroke: rgba($wh-eol, 0.8);
+        }
+
+        text {
+          fill: $wh-eol;
+        }
+      }
     }
 
-    // header buttons: connection menu (touch screens have no right click), close
+    // header button: close
     .pf-region-map-whcard-icon {
       rect {
         fill: transparent;
@@ -907,13 +920,9 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
         stroke-width: 1.3;
         stroke-linecap: round;
       }
-
-      circle {
-        fill: colors.$gray-lighter;
-      }
     }
 
-    [data-wh-action], [data-wh-menu], [data-wh-close] {
+    [data-wh-action], [data-wh-close] {
       cursor: pointer;
       user-select: none;
       -webkit-user-select: none;
@@ -935,7 +944,6 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
     // hover only where there is one (no sticky hover after a tap)
     @media (hover: hover) {
       [data-wh-action]:not(.pf-region-map-whseg-on):hover rect,
-      [data-wh-menu]:hover rect,
       [data-wh-close]:hover rect {
         fill: rgba(colors.$gray-lightest, 0.1);
         stroke: colors.$gray-lightest;
