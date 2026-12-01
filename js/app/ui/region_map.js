@@ -764,8 +764,8 @@ define([
                 let iconsEl = svgEl('g', {class: 'pf-region-map-icons'});
                 iconsEl.innerHTML = RegionMap.getIconsSvg();
 
-                // Jove Observatory beacon (top left of the dot, shown by drawOverlays())
-                let joveEl = svgEl('g', {class: 'pf-region-map-jove', transform: `translate(${-RegionMap.dotRadius + 1},${-RegionMap.dotRadius + 1}) scale(0.7)`});
+                // Jove Observatory mark (top left of the dot, shown by drawOverlays())
+                let joveEl = svgEl('g', {class: 'pf-region-map-jove', transform: `translate(${-RegionMap.dotRadius + 1},${-RegionMap.dotRadius + 1})`});
                 joveEl.innerHTML = RegionMap.getJoveSvg();
 
                 groupEl.append(
@@ -884,18 +884,55 @@ define([
         }
 
         /**
-         * pilots count badge (map and legend)
+         * pilots count badge (map and legend): pill with a person glyph and the count, its left end at x
+         * -> not round, so it is not mistaken for the Jove Observatory mark (diamond, other corner)
          * @param count
          * @param x
          * @param y
-         * @param radius
+         * @param scale
          * @returns {string}
          */
-        static getCountBadgeSvg(count, x, y, radius){
+        static getCountBadgeSvg(count, x, y, scale = 1){
+            let groupEl = svgEl('g', {class: 'pf-region-map-badge', transform: `translate(${x},${y}) scale(${scale})`});
             // locator: green rings going out from the badge of your location (behind the badge)
-            return `<g class="pf-region-map-badge" transform="translate(${x},${y})">` +
-                `<circle class="pf-region-map-locator" r="${radius}"/><circle class="pf-region-map-badge-bg" r="${radius}"/>` +
-                `<text text-anchor="middle" dominant-baseline="central">${parseInt(count) || 0}</text></g>`;
+            groupEl.innerHTML = '<circle class="pf-region-map-locator" r="7"/>' +
+                '<rect class="pf-region-map-badge-bg" x="0" y="-6" height="12" rx="6"/>' +
+                '<circle class="pf-region-map-badge-icon" cx="5.5" cy="-2" r="1.6"/>' +
+                '<path class="pf-region-map-badge-icon" d="M2.8,3.4 Q2.8,0.4 5.5,0.4 Q8.2,0.4 8.2,3.4 Z"/>' +
+                '<text text-anchor="middle" dominant-baseline="central"/>';
+            RegionMap.setCountBadge(groupEl, count);
+            return groupEl.outerHTML;
+        }
+
+        /**
+         * set the count of a pilots badge, the pill width follows the digits
+         * -> updates in place, so the location animations of the badge keep running
+         * @param badgeEl
+         * @param count
+         */
+        static setCountBadge(badgeEl, count){
+            count = String(parseInt(count) || 0);
+            if(badgeEl.dataset.count === count){
+                return;
+            }
+            badgeEl.dataset.count = count;
+            let width = RegionMap.getCountBadgeWidth(count);
+            badgeEl.querySelector('.pf-region-map-badge-bg').setAttribute('width', width);
+            // locator: same size whatever the count, centered on the pill
+            badgeEl.querySelector('.pf-region-map-locator').setAttribute('cx', width / 2);
+            // count centered right of the person glyph
+            let textEl = badgeEl.querySelector('text');
+            textEl.setAttribute('x', width / 2 + 3.5);
+            textEl.textContent = count;
+        }
+
+        /**
+         * width of a pilots badge (pill), in badge units
+         * @param count
+         * @returns {number}
+         */
+        static getCountBadgeWidth(count){
+            return 12 + 4.6 * String(count).length;
         }
 
         /**
@@ -1521,13 +1558,13 @@ define([
         }
 
         /**
-         * svg of the Jove Observatory beacon: tower with signal arcs on a dark disc
+         * svg of the Jove Observatory mark: solid diamond with a dark eye
+         * -> no disc and no number, so it is not mistaken for the pilots badge (pill, other corner)
          * @returns {string}
          */
         static getJoveSvg(){
-            return '<circle class="pf-region-map-jove-bg" r="7"/>' +
-                '<path class="pf-region-map-jove-tower" d="M0,-3 L2.4,3.6 H-2.4 Z"/>' +
-                '<path class="pf-region-map-jove-arcs" d="M-2.6,-5 Q-4.6,-2.4 -2.6,0.2 M2.6,-5 Q4.6,-2.4 2.6,0.2"/>';
+            return '<path class="pf-region-map-jove-bg" d="M0,-7 L7,0 L0,7 L-7,0 Z"/>' +
+                '<circle class="pf-region-map-jove-eye" r="2"/>';
         }
 
         /**
@@ -1878,6 +1915,14 @@ define([
             let dotHalf = (RegionMap.dotRadius + 3) * scale;
             for(let node of nodes){
                 rects.push({x1: node.x - dotHalf, y1: node.y - dotHalf, x2: node.x + dotHalf, y2: node.y + dotHalf, node});
+                // pilots badge (top right): no node, so it also keeps the system's own name away
+                let badgeEl = node.el.querySelector('.pf-region-map-badge');
+                if(badgeEl){
+                    let x = node.x + (RegionMap.dotRadius - 5) * scale;
+                    let y = node.y + (-RegionMap.dotRadius - 1) * scale;
+                    let width = RegionMap.getCountBadgeWidth(badgeEl.dataset.count);
+                    rects.push({x1: x, y1: y - 6 * scale, x2: x + width * scale, y2: y + 6 * scale});
+                }
             }
             rects.push(...this.getStubLabelRects());
             for(let rect of this._cardRects || []){
@@ -2056,11 +2101,11 @@ define([
                     userCount = Math.max(userCount, 1);
                 }
                 if(userCount){
-                    if(!badgeEl){
-                        el.insertAdjacentHTML('beforeend', RegionMap.getCountBadgeSvg(0, RegionMap.dotRadius + 1, -RegionMap.dotRadius - 1, 7));
-                        badgeEl = el.querySelector('.pf-region-map-badge');
+                    if(badgeEl){
+                        RegionMap.setCountBadge(badgeEl, userCount);
+                    }else{
+                        el.insertAdjacentHTML('beforeend', RegionMap.getCountBadgeSvg(userCount, RegionMap.dotRadius - 5, -RegionMap.dotRadius - 1));
                     }
-                    badgeEl.querySelector('text').textContent = userCount;
                 }else if(badgeEl){
                     badgeEl.remove();
                 }
@@ -3073,18 +3118,18 @@ define([
             let line = (cls, tag = 'line') => tag === 'line' ?
                 `<line x1="-15" y1="0" x2="15" y2="0" class="${cls}"/>` :
                 `<path d="M-15,4 Q0,-8 15,4" class="${cls}"/>`;
-            let badge = count => RegionMap.getCountBadgeSvg(count, 7, -3, 6);
+            let badge = count => RegionMap.getCountBadgeSvg(count, 3, -5, 0.6);
             let rows = [
                 // systems
                 ['Security', svgIcon([10, 5, 4, 1, 0].map((level, i) =>
                     `<circle cx="${-14 + i * 7}" cy="0" r="3" class="pf-region-map-sec-${level}" fill="currentColor"/>`).join('')),
                     'system color: 1.0 … 0.5 highsec, 0.4 … 0.1 lowsec, nullsec'],
                 ['Selected', svgIcon(dot('pf-region-map-sec-0 pf-region-map-node-active')), 'white pulsing ring: selected system (its details are below the map)'],
-                ['Pilots', svgIcon(dot('pf-region-map-sec-0', badge(2))), 'pilots with access to this map in that system'],
+                ['Pilots', svgIcon(dot('pf-region-map-sec-0', badge(2))), 'pill with a person and a count, top right: pilots with access to this map in that system'],
                 ['Jove', svgIcon(dot('pf-region-map-sec-0 pf-region-map-node-jove',
-                    `<g class="pf-region-map-jove" transform="translate(-6,-3) scale(0.7)">${RegionMap.getJoveSvg()}</g>`)),
-                    'Jove Observatory (from the structures of the system, blue when zoomed in)'],
-                ['You', svgIcon(dot('pf-region-map-sec-0 pf-region-map-node-current', badge(3))), 'you are there: green rings go out from the pilots count, green circle around it, name in green'],
+                    `<g class="pf-region-map-jove" transform="translate(-5,-5) scale(0.5)">${RegionMap.getJoveSvg()}</g>`)),
+                    'blue diamond, top left: Jove Observatory (from the structures of the system)'],
+                ['You', svgIcon(dot('pf-region-map-sec-0 pf-region-map-node-current', badge(3))), 'you are there: green rings go out from the pilots count, green outline around it, name in green'],
                 // scans
                 ['Scanned', svgIcon(iconDot('pf-region-map-scan-fresh', 'scan')), `bright: signatures pasted in the last ${RegionMap.scanFreshAge / 3600}h`],
                 ['', svgIcon(iconDot('pf-region-map-scan-aging', 'scan')), `slightly dimmed: scanned in the last ${RegionMap.scanRecentAge / 3600}h`],
