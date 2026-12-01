@@ -2113,13 +2113,13 @@ define([
                         }
                     }
                 }
-                // probably closed wormholes (older than their lifetime): not on the map (icon, glow, lines), card only
-                let shown = wormholes.filter(wh => wh.state !== 'gone');
-                let whState = shown.length ? RegionMap.whStateOrder.find(state => shown.some(wh => wh.state === state)) : '';
+                // probably closed wormholes (older than their lifetime): grey icon only (no glow, line or tag), and only
+                // when the system has no other wormholes ('gone' is last in whStateOrder)
+                let whState = wormholes.length ? RegionMap.whStateOrder.find(state => wormholes.some(wh => wh.state === state)) : '';
                 for(let state of RegionMap.whStateOrder){
                     el.classList.toggle(`pf-region-map-wh-${state}`, whState === state);
                 }
-                el.classList.toggle('pf-region-map-node-wh', shown.length > 0);
+                el.classList.toggle('pf-region-map-node-wh', wormholes.length > 0);
                 let jove = !!Util.getObjVal(mapData.systems.get(systemId) || {}, 'jove');
                 el.classList.toggle('pf-region-map-node-jove', jove);
 
@@ -3185,7 +3185,7 @@ define([
                     ['normal', 'wormhole'],
                     ['reduced', 'mass reduced'],
                     ['eol', `end of life: under ${RegionMap.whEolTime / 3600}h left, marked EOL, or mass critical`],
-                    ['gone', 'probably closed (older than its lifetime): only on the card, not on the map']
+                    ['gone', 'probably closed (older than its lifetime): grey system icon and the card, no line']
                 ].map(([state, text]) => ['',
                     svgIcon(line(`pf-region-map-wh pf-region-map-wh-wh pf-region-map-whstate-${state}`, 'path')), `${text} (label, card and line color)`]),
                 ['', svgIcon(line('pf-region-map-wh pf-region-map-wh-wh pf-region-map-whstate-eol pf-region-map-wh-eol', 'path')), 'dashed: marked EOL (4h or 1h) on the connection'],
