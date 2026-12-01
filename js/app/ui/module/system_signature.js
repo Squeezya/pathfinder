@@ -1435,6 +1435,17 @@ define([
                     }
                 }
 
+                // lazy delete also deletes the connections of signatures missing from the paste
+                // -> e.g. the wormhole row was not selected when the scan was copied
+                if(options.deleteConnection){
+                    let connectedNames = this.getConnectedSignaturesMissingFromPaste(tableApi, signatureData);
+                    if(connectedNames.length){
+                        warnings.push('<span class="txt-color txt-color-danger">Lazy delete will remove ' +
+                            (connectedNames.length === 1 ? 'this signature and its connection' : 'these signatures and their connections') +
+                            ': ' + connectedNames.join(', ') + '</span>');
+                    }
+                }
+
                 if(warnings.length){
                     let systemNameStr = (this._systemData.name === this._systemData.alias) ?
                         '"' + this._systemData.name + '"' :
@@ -1466,6 +1477,22 @@ define([
             let existingNames = new Set(tableApi.rows().data().toArray().map(rowData => prefix(rowData.name)));
 
             return signatureData.some(sig => existingNames.has(prefix(sig.name))) ? 0 : existingNames.size;
+        }
+
+        /**
+         * get names of existing signatures with a connection that are not in the paste
+         * -> the server matches names exactly, so these are deleted with "deleteOld"
+         * @param tableApi
+         * @param signatureData parsed paste
+         * @returns {string[]}
+         */
+        getConnectedSignaturesMissingFromPaste(tableApi, signatureData){
+            let pastedNames = new Set(signatureData.map(sig => String(sig.name || '').toLowerCase()));
+
+            return tableApi.rows().data().toArray()
+                .filter(rowData => Util.getObjVal(rowData, 'connection.id') &&
+                    !pastedNames.has(String(rowData.name || '').toLowerCase()))
+                .map(rowData => String(rowData.name || '').toUpperCase());
         }
 
         /**
