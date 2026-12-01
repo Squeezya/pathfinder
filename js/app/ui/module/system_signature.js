@@ -3071,13 +3071,17 @@ define([
                     // check whether "source" or "target" system is relevant for this connection
                     // -> hint "source" === 'target' --> loop
                     if(systemData.id !== connectionData.target){
-                        let targetSystemData = MapUtil.getSystemData(mapId, connectionData.target);
+                        // a system added moments ago is not in the cached map data until the next sync
+                        // -> fall back to the system element on the map
+                        let targetSystemData = MapUtil.getSystemData(mapId, connectionData.target) ||
+                            $(systemConnection.target).getSystemData();
                         if(targetSystemData){
                             // take target...
                             connectionOptions.push(getOption('target', connectionData, targetSystemData));
                         }
                     }else if(systemData.id !== connectionData.source){
-                        let sourceSystemData = MapUtil.getSystemData(mapId, connectionData.source);
+                        let sourceSystemData = MapUtil.getSystemData(mapId, connectionData.source) ||
+                            $(systemConnection.source).getSystemData();
                         if(sourceSystemData){
                             // take source...
                             connectionOptions.push(getOption('source', connectionData, sourceSystemData));
