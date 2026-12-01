@@ -14,6 +14,7 @@ define([
     'slidebars',
     'text!templates/layout/header_map.html',
     'text!templates/layout/footer_map.html',
+    'app/ui/region_map',
     'dialog/notification',
     'dialog/stats',
     'dialog/map_info',
@@ -27,7 +28,7 @@ define([
     'dialog/credit',
     'xEditable',
     'app/module_map'
-], ($, Init, Util, Counter, Logging, Mustache, MapUtil, MapContextMenu, SlideBars, TplHead, TplFooter) => {
+], ($, Init, Util, Counter, Logging, Mustache, MapUtil, MapContextMenu, SlideBars, TplHead, TplFooter, RegionMap) => {
 
     'use strict';
 
@@ -541,6 +542,11 @@ define([
 
                 // ... we need to the PF systemId for 'SelectSystem' trigger
                 let activeMap = Util.getMapModule().getActiveMap();
+                // region map: select the system in the region view (also systems not on the map) and center on it
+                let regionMap = activeMap ? RegionMap.getInstance(activeMap.data('id')) : null;
+                if(regionMap && regionMap.focusSystem(systemId)){
+                    return;
+                }
                 if(activeMap) {
                     let mapData = Util.getCurrentMapData(activeMap.data('id'));
                     let systemData = MapUtil.getSystemDataFromMapData(mapData, systemId, 'systemId');

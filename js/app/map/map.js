@@ -1160,6 +1160,7 @@ define([
      * set map area observer
      * @param areaMap
      * @param mapConfig
+     * @returns {HTMLDivElement}    touch resize handle, to append once the scrollbar is set up
      */
     let setMapAreaObserver = (areaMap, mapConfig) => {
 
@@ -1204,6 +1205,59 @@ define([
             });
         };
 
+        // touch resize handle (bottom right) -------------------------------------------------------------------------
+        // -> CSS "resize: vertical" has no handle on touch screens. Sets the same inline height, saved below
+        let handleEl = Object.assign(document.createElement('div'), {className: 'pf-map-area-resize-handle'});
+        let handleDrag = null;
+        let startHandleDrag = y => handleDrag = {y: y, height: areaMap[0].getBoundingClientRect().height};
+        let moveHandleDrag = y => {
+            if(handleDrag){
+                let style = getComputedStyle(areaMap[0]);
+                let min = parseFloat(style.minHeight) || 0;
+                let max = parseFloat(style.maxHeight) || Infinity;
+                areaMap[0].style.height = `${Math.round(Math.min(max, Math.max(min, handleDrag.height + y - handleDrag.y)))}px`;
+            }
+        };
+        let endHandleDrag = () => handleDrag = null;
+
+        // touch: touch events with preventDefault(). iOS Safari does not hand the drag to pointer events here
+        // (it keeps the touch for page scrolling), so the handle did not move
+        handleEl.addEventListener('touchstart', e => {
+            e.preventDefault();
+            e.stopPropagation();
+            startHandleDrag(e.touches[0].clientY);
+        }, {passive: false});
+        handleEl.addEventListener('touchmove', e => {
+            e.preventDefault();
+            moveHandleDrag(e.touches[0].clientY);
+        }, {passive: false});
+        handleEl.addEventListener('touchend', endHandleDrag);
+        handleEl.addEventListener('touchcancel', endHandleDrag);
+
+        // mouse and pen (touch: above)
+        handleEl.addEventListener('pointerdown', e => {
+            if(e.pointerType === 'touch'){
+                return;
+            }
+            e.preventDefault();
+            e.stopPropagation();
+            startHandleDrag(e.clientY);
+            handleEl.setPointerCapture(e.pointerId);
+        });
+        handleEl.addEventListener('pointermove', e => {
+            if(e.pointerType !== 'touch'){
+                moveHandleDrag(e.clientY);
+            }
+        });
+        handleEl.addEventListener('pointerup', endHandleDrag);
+        handleEl.addEventListener('pointercancel', e => {
+            if(e.pointerType !== 'touch'){
+                endHandleDrag();
+            }
+        });
+        // appended after the scrollbar init (see newMapElement()): mCustomScrollbar moves the existing children into
+        // its scrolled container, where the handle would sit at the bottom right of the whole map canvas, off screen
+
         // map resize observer ----------------------------------------------------------------------------------------
         if(window.ResizeObserver){
             // ResizeObserver() supported
@@ -1229,6 +1283,8 @@ define([
 
             checkMapSize(areaMap[0]);
         }
+
+        return handleEl;
     };
 
     /**
@@ -1255,7 +1311,7 @@ define([
 
                 areaMap.css('height', height);
 
-                setMapAreaObserver(areaMap, mapConfig);
+                let resizeHandleEl = setMapAreaObserver(areaMap, mapConfig);
 
                 let mapId = mapConfig.config.id;
 
@@ -1272,6 +1328,7 @@ define([
 
                 // init custom scrollbars and add overlay
                 initMapScrollbar(areaMap);
+                areaMap[0].append(resizeHandleEl);      // after the scrollbar: in the visible corner of the map area
 
                 // set map observer
                 setMapObserver(mapConfig.map);
@@ -2613,6 +2670,59 @@ define([
     };
 
     /**
+     * characters in the systems of a region map (map systems and region systems), grouped by jump distance from the
+     * current system: shortest path over map connections (wormholes, jump bridges) and stargate links, by EVE systemId.
+     * Same format as Util.getNearByCharacterData()
+     * -> no path to the current system: MapUtil.config.localJumpsUnknown
+     * @param currentSystemId   EVE systemId
+     * @param mapData
+     * @param stargateLinks     [[systemId, systemId], ...] EVE systemIds (RegionMap.getStargateLinks())
+     * @param regionSystemIds   EVE systemIds of the region view
+     * @param userSystems       map user data systems [{id: EVE systemId, user: [...]}]
+     * @returns {{}}            {jumps: [characterData, ...]}
+     */
+    let getCharacterDataByDistance = (currentSystemId, mapData, stargateLinks, regionSystemIds, userSystems) => {
+        let systemIdById = new Map(mapData.data.systems.map(system => [system.id, system.systemId]));
+        let neighbours = new Map();
+        let link = (a, b) => {
+            if(a && b){
+                neighbours.set(a, [...(neighbours.get(a) || []), b]);
+                neighbours.set(b, [...(neighbours.get(b) || []), a]);
+            }
+        };
+        for(let connection of mapData.data.connections){
+            link(systemIdById.get(connection.source), systemIdById.get(connection.target));
+        }
+        for(let [a, b] of stargateLinks){
+            link(a, b);
+        }
+
+        // breadth first: the first visit is the shortest path
+        let distance = new Map([[currentSystemId, 0]]);
+        let queue = [currentSystemId];
+        for(let i = 0; i < queue.length; i++){
+            for(let next of (neighbours.get(queue[i]) || [])){
+                if(!distance.has(next)){
+                    distance.set(next, distance.get(queue[i]) + 1);
+                    queue.push(next);
+                }
+            }
+        }
+
+        let shownSystemIds = new Set([...systemIdById.values(), ...regionSystemIds]);
+        let data = {};
+        for(let systemUserData of (userSystems || [])){
+            if(!shownSystemIds.has(systemUserData.id)){
+                continue;
+            }
+            let jumps = distance.has(systemUserData.id) ? distance.get(systemUserData.id) : MapUtil.config.localJumpsUnknown;
+            data[jumps] = [...(data[jumps] || []), ...(systemUserData.user || [])];
+        }
+        return data;
+    };
+
+
+    /**
      * set observer for a map container
      * @param map
      */
@@ -3020,9 +3130,26 @@ define([
                         // current user system is on this map
                         currentSystemData = currentSystemData[0];
 
-                        // check for active users "nearby" (x jumps radius)
-                        let nearBySystemData = Util.getNearBySystemData(currentSystemData, currentMapData, MapUtil.config.defaultLocalJumpRadius);
-                        let nearByCharacterData = Util.getNearByCharacterData(nearBySystemData, userData.data.systems);
+                        // region map: "nearby" lists everyone in a system of the map or of the region view, with the
+                        // jump distance over wormholes, jump bridges and the region's stargates (not map connections)
+                        // -> the RegionMap instance is on an ancestor of the map element, see syncRegionMap() (module_map.js)
+                        let regionMap = null;
+                        for(let el = mapElement[0]; el && !regionMap; el = el.parentElement){
+                            regionMap = el.pfRegionMap || null;
+                        }
+
+                        let nearByCharacterData;
+                        if(regionMap){
+                            nearByCharacterData = getCharacterDataByDistance(currentSystemData.systemId, currentMapData,
+                                regionMap.getStargateLinks(), regionMap.getRegionSystemIds(), userData.data.systems);
+                        }else{
+                            // check for active users "nearby" (x jumps radius)
+                            let nearBySystemData = Util.getNearBySystemData(currentSystemData, currentMapData, MapUtil.config.defaultLocalJumpRadius);
+                            nearByCharacterData = Util.getNearByCharacterData(nearBySystemData, userData.data.systems);
+                        }
+                        mapOverlay.find('.pf-map-overlay-local-jumps .badge')
+                            .text(regionMap ? 'all' : MapUtil.config.defaultLocalJumpRadius)
+                            .attr('title', regionMap ? 'everyone in the region and on this map' : 'jumps');
 
                         // update "local" table in overlay
                         mapOverlay.updateLocalTable(currentSystemData, nearByCharacterData);

@@ -90,6 +90,10 @@ class ConnectionModel extends AbstractMapTrackingModel {
             'type' => Schema::DT_TIMESTAMP,
             'default' => null
         ],
+        'decayUpdated' => [
+            'type' => Schema::DT_TIMESTAMP,
+            'default' => null
+        ],
         'nominalLifespan' => [
             'type' => Schema::DT_INT,
             'default' => null
@@ -147,6 +151,7 @@ class ConnectionModel extends AbstractMapTrackingModel {
         $connectionData->updated        = strtotime($this->updated);
         $connectionData->created        = strtotime($this->created);
         $connectionData->eolUpdated     = $this->eolUpdated ? strtotime($this->eolUpdated) : false;
+        $connectionData->decayUpdated   = $this->decayUpdated ? strtotime($this->decayUpdated) : false;
 
         if( !empty($endpointsData = $this->getEndpointsData()) ){
             $connectionData->endpoints = $endpointsData;
@@ -194,6 +199,14 @@ class ConnectionModel extends AbstractMapTrackingModel {
         }elseif($newEolType !== $currentEolType){
             // phase added or changed -> reset per-phase timer
             $this->touch('eolUpdated');
+        }
+
+        // set decay timestamp ("under 1 day left") when it gets marked
+        $decay = ConnectionType::WhDecay->value;
+        if(!in_array($decay, $type)){
+            $this->decayUpdated = null;
+        }elseif(!in_array($decay, (array)$this->type)){
+            $this->touch('decayUpdated');
         }
 
         return $type;
@@ -454,9 +467,61 @@ class ConnectionModel extends AbstractMapTrackingModel {
      * @param self $self
      * @param array<string, mixed> $pkeys
      */
+    public function beforeEraseEvent($self, $pkeys): bool {
+        // field values are cleared before "aftererase" -> keep what the region map cleanup needs
+        $map = $self->get('mapId');
+        $self->erasedEndpoints = [
+            'regionId'  => is_object($map) ? (int)$map->regionId : 0,
+            'systemIds' => [(int)$self->get('source', true), (int)$self->get('target', true)]
+        ];
+        return parent::beforeEraseEvent($self, $pkeys);
+    }
+
+    /**
+     * @see beforeEraseEvent()
+     * @var array{regionId: int, systemIds: int[]}|null
+     */
+    protected ?array $erasedEndpoints = null;
+
     public function afterEraseEvent($self, $pkeys): void {
         $self->clearCacheData();
         $self->logActivity('connectionDelete');
+        $self->deleteOrphanRegionMapSystems();
+    }
+
+    /**
+     * region maps: remove systems from outside the region (wormhole destinations) that have no connection left
+     * -> they were only added for this connection (signature "Leads to") and would pile up otherwise
+     * -> region systems always stay
+     */
+    protected function deleteOrphanRegionMapSystems() : void {
+        $erased = $this->erasedEndpoints;
+        $this->erasedEndpoints = null;
+        if(!$erased || !$erased['regionId']){
+            return;
+        }
+
+        foreach($erased['systemIds'] as $systemId){
+            if(!$systemId){
+                continue;
+            }
+            /**
+             * @var SystemModel $system
+             */
+            $system = self::getNew('SystemModel');
+            $system->getById($systemId, 0);
+            if($system->dry() || (int)$system->regionId === $erased['regionId']){
+                continue;
+            }
+
+            $rows = $this->db->exec(
+                'SELECT COUNT(*) AS `count` FROM `connection` WHERE `active` = 1 AND (`source` = :id OR `target` = :id)',
+                [':id' => $systemId]
+            );
+            if(!(int)($rows[0]['count'] ?? 0)){
+                $system->erase();
+            }
+        }
     }
 
     /**
