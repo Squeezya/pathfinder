@@ -43,17 +43,9 @@
 
 // tools of a region map next to the map tabs (tab style), see RegionMap.attachTabTools()
 .pf-region-map-tabtool {
-  position: relative;   // dropdowns (legend, pilots)
+  position: relative;   // dropdown (legend)
   flex: 0 0 auto;
   z-index: 10;
-
-  > a {
-    .badge {
-      margin-left: 4px;
-      font-family: Arial, sans-serif;
-      background-color: colors.$gray-darker;
-    }
-  }
 
   // drawn icon (maximize), sized like a fixed width Font Awesome icon
   .pf-region-map-tabtool-svg {
@@ -69,23 +61,9 @@
     color: colors.$teal-lightest;
   }
 
-  // share and pilots: after the map actions, a bit apart
+  // share: after the map actions, a bit apart
   &.pf-region-map-tabtool-group {
     margin-left: 12px;
-  }
-
-  // pilots of the map: green when you are alone, orange when others are on the map
-  &.pf-region-map-pilots-alone > a {
-    color: colors.$green;
-  }
-
-  &.pf-region-map-pilots-others > a {
-    color: colors.$orange;
-
-    .badge {
-      color: colors.$gray-darkest;
-      background-color: colors.$orange;
-    }
   }
 
   &.pf-region-map-tabinfo {
@@ -266,45 +244,6 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
   .pf-region-map-legend-hint {
     margin-top: 6px;
     max-width: 300px;
-    color: colors.$gray-light;
-  }
-}
-
-// map pilots list
-.pf-region-map-pilots-list {
-  min-width: 260px;
-
-  .pf-region-map-pilots-row {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    padding: 2px 0;
-    white-space: nowrap;
-
-    &[data-system-id] {
-      cursor: pointer;
-
-      &:hover .pf-region-map-pilots-name {
-        color: colors.$orange;
-      }
-    }
-  }
-
-  .pf-region-map-shape-icon {
-    margin-right: 0;
-    flex: 0 0 auto;
-  }
-
-  .pf-region-map-pilots-name {
-    color: colors.$gray-lightest;
-  }
-
-  .pf-region-map-pilots-system {
-    color: colors.$teal-lightest;
-  }
-
-  .pf-region-map-pilots-ship,
-  .pf-region-map-pilots-empty {
     color: colors.$gray-light;
   }
 }
