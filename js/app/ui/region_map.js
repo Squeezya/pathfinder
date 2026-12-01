@@ -1631,11 +1631,13 @@ define([
             if(box && box.width){
                 let padX = RegionMap.stubTagPadX, padY = RegionMap.stubTagPadY;
                 let rect = {x: box.x - padX, y: box.y - padY, width: box.width + 2 * padX, height: box.height + 2 * padY};
-                // time fill: same box, as wide as the share of the lifetime left
-                for(let [el, width] of [[stubEl.pfTagEl, rect.width], [stubEl.pfFillEl, rect.width * stubEl.pfTimeLeft]]){
-                    if(el){
-                        Object.entries(Object.assign({}, rect, {width: Math.max(0, width)})).forEach(([key, value]) => el.setAttribute(key, value));
-                    }
+                let setRect = (el, attrs) => Object.entries(attrs).forEach(([key, value]) => el.setAttribute(key, value));
+                setRect(stubEl.pfTagEl, rect);
+                // time left: bar inside the bottom edge, as wide as the share of the lifetime left
+                if(stubEl.pfFillEl){
+                    let inset = 3;
+                    setRect(stubEl.pfFillEl, {x: rect.x + inset, y: rect.y + rect.height - 3, height: 1.5,
+                        width: Math.max(0, (rect.width - 2 * inset) * stubEl.pfTimeLeft)});
                 }
                 stubEl.pfTagFitted = true;
             }
@@ -1660,6 +1662,26 @@ define([
         }
 
         /**
+         * part of the map on screen in svg units, inside margins: the svg can be wider or taller than its viewBox
+         * (preserveAspectRatio "meet": the viewBox is centered)
+         * @param top       px
+         * @param right     px
+         * @param bottom    px
+         * @param left      px
+         * @returns {{x: number, y: number, w: number, h: number}|null}
+         */
+        getVisibleArea(top = 0, right = 0, bottom = 0, left = 0){
+            let vb = this._viewBox;
+            let rect = this._svgEl.getBoundingClientRect();
+            if(!vb || !rect.width || !rect.height){
+                return vb || null;
+            }
+            let k = Math.max(vb.w / rect.width, vb.h / rect.height);     // svg units per px
+            let x = vb.x - (rect.width * k - vb.w) / 2, y = vb.y - (rect.height * k - vb.h) / 2;
+            return {x: x + left * k, y: y + top * k, w: Math.max(0, (rect.width - left - right) * k), h: Math.max(0, (rect.height - top - bottom) * k)};
+        }
+
+        /**
          * place the wormhole card of the selected system next to it: free space away from dots, wormhole labels and
          * the system's gate lines, with a leader line from the dot. Same size on screen at any zoom
          */
@@ -1675,11 +1697,12 @@ define([
             let dotHalf = (RegionMap.dotRadius + 3) * nodeScale;
             let dotR = RegionMap.dotRadius * nodeScale;
             let gap = 10 * cardScale;
+            // the card stays inside the visible map, clear of the bottom bar (selected system) and the resize corner
+            let view = this.getVisibleArea(RegionMap.cardMargin, RegionMap.cardMargin, RegionMap.cardMarginBottom, RegionMap.cardMargin);
             let dots = nodes.map(node => ({x1: node.x - dotHalf, y1: node.y - dotHalf, x2: node.x + dotHalf, y2: node.y + dotHalf, weight: 1, node}));
             for(let rect of this.getStubLabelRects()){
                 dots.push(Object.assign({weight: 0.5}, rect));
             }
-            let view = this._viewBox;
             let overlap = (a, b) => Math.max(0, Math.min(a.x2, b.x2) - Math.max(a.x1, b.x1)) *
                 Math.max(0, Math.min(a.y2, b.y2) - Math.max(a.y1, b.y1));
             let angleDiff = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
@@ -1728,10 +1751,16 @@ define([
                     cost += (1 - Math.abs(cos)) * 0.05 + (cos < 0 ? 0.02 : 0);
                     if(cost < bestCost){
                         bestCost = cost;
-                        best = {rect, cos, sin};
+                        best = {rect};
                     }
                 }
-                let {rect, cos, sin} = best;
+                let {rect} = best;
+                // still outside (map smaller than the card's spots around the anchor): pushed in, left/top first
+                if(view){
+                    let dx = Math.max(0, view.x - rect.x1) - Math.max(0, Math.min(rect.x2 - view.x - view.w, rect.x1 - view.x));
+                    let dy = Math.max(0, view.y - rect.y1) - Math.max(0, Math.min(rect.y2 - view.y - view.h, rect.y1 - view.y));
+                    rect = {x1: rect.x1 + dx, y1: rect.y1 + dy, x2: rect.x2 + dx, y2: rect.y2 + dy};
+                }
                 cardEl.setAttribute('transform', `translate(${rect.x1},${rect.y1}) scale(${cardScale})`);
                 placed.push(rect);
 
@@ -2040,14 +2069,11 @@ define([
                     let sizeType = connection.types.find(type => type.startsWith('wh_jump_mass_'));
                     let size = sizeType && Init.wormholeSizes[sizeType] ? Init.wormholeSizes[sizeType].label :
                         (whSizeByConnection.get(connection.id) || '');
-                    if(size){
-                        label = `${label} · ${size}`;
-                    }
 
                     // base px, relative to the node (scaled like the node)
                     let length = RegionMap.dotRadius + 22;
                     // interesting ("wanted") wormhole: icons in the tag, bold
-                    let tagText = `⇄ ${icons ? icons + ' ' : ''}${label}`;
+                    let tagText = `⇄ ${icons ? icons + ' ' : ''}${label}${size ? ` ${size}` : ''}`;     // width only (getStubAngle())
                     let angle = this.getStubAngle(node, usedAngles, length, tagText, stubLabelRects);
                     usedAngles.push(angle);
                     let cos = Math.cos(angle), sin = Math.sin(angle);
@@ -2065,13 +2091,13 @@ define([
                         y: y2 + sin * RegionMap.stubTagGap + 3 + (sin > 0.5 ? 4 : (sin < -0.5 ? -2 : 0)),
                         'text-anchor': cos > 0.35 ? 'start' : (cos < -0.35 ? 'end' : 'middle')
                     });
-                    // label in a tag (box in the wormhole color): not mistaken for a system name
-                    let tagEl = svgEl('rect', {class: 'pf-region-map-wh-tag', rx: 3, ry: 3});
+                    // label in a tag (pill with a border in the wormhole color): not mistaken for a system name
+                    let tagEl = svgEl('rect', {class: 'pf-region-map-wh-tag', rx: 4, ry: 4});
                     groupEl.pfLabelEl = textEl;
                     groupEl.pfTagEl = tagEl;
-                    // time left of the lifetime: fill from the left, shrinking, colored by the time left (see getTimeLevel())
+                    // time left of the lifetime: bar along the bottom of the tag, shrinking, colored by the time left (see getTimeLevel())
                     let timeLevel = row ? RegionMap.getTimeLevel(row) : '';
-                    let fillEl = timeLevel ? svgEl('rect', {class: `pf-region-map-wh-tagfill pf-region-map-timefill-${timeLevel}`, rx: 3, ry: 3}) : null;
+                    let fillEl = timeLevel ? svgEl('rect', {class: `pf-region-map-wh-tagfill pf-region-map-timefill-${timeLevel}`, rx: 1, ry: 1}) : null;
                     groupEl.pfFillEl = fillEl;
                     groupEl.pfTimeLeft = row && row.used !== null ? 1 - row.used : 0;
                     if(connection.id === this._whCardConnectionId && row){
@@ -2083,7 +2109,15 @@ define([
                                 get y(){ return node.y + y2 * rm.getCurrentNodeScale(); }
                             }};
                     }
-                    textEl.textContent = tagText;
+                    // ⇄ in the wormhole color, destination light (readable on any background), size muted
+                    for(let [cls, text] of [['pf-region-map-wh-tag-arrow', '⇄ '], ['', `${icons ? icons + ' ' : ''}${label}`],
+                        ['pf-region-map-wh-tag-size', size ? ` ${size}` : '']]){
+                        if(text){
+                            let spanEl = svgEl('tspan', cls ? {class: cls} : {});
+                            spanEl.textContent = text;
+                            textEl.append(spanEl);
+                        }
+                    }
                     groupEl.classList.toggle('pf-region-map-wh-wanted', !!icons);
                     groupEl.append(
                         svgEl('line', {x1: 0, y1: 0, x2: x2, y2: y2, class: 'pf-region-map-wh-hit'}),
@@ -2512,6 +2546,10 @@ define([
                 let moved = drag.moved;
                 drag = null;
                 this._svgEl.classList.remove('dragging');
+                if(moved){
+                    // the card moved with the map while panning: back inside the visible map
+                    this.placeWormholeCards();
+                }
 
                 if(!moved && e.type === 'pointerup' && e.button === 0){
                     let targetEl = document.elementFromPoint(e.clientX, e.clientY);
@@ -3159,8 +3197,8 @@ define([
     RegionMap.reportMassIcons = {stable: '🟢 stable', reduced: '🟡 reduced', critical: '🔴 crit'};
     RegionMap.discordMaxLength = 2000;      // characters per message (without Nitro)
     RegionMap.stubTagGap = 8;                                       // px between the stub end and its label tag
-    RegionMap.stubTagPadX = 3;                                      // px tag padding around the label text
-    RegionMap.stubTagPadY = 1;                                      // px tag padding above and below the label text
+    RegionMap.stubTagPadX = 5;                                      // px tag padding around the label text
+    RegionMap.stubTagPadY = 3;                                      // px tag padding above and below the label text
     RegionMap.whNewAge = 2 * 3600;                                  // s since the wormhole sig was found: "new"
     // lifetime stages seen in game, least to most advanced -> type: time cap from when it was set, timestamp field,
     // card button and report text
@@ -3184,6 +3222,8 @@ define([
     RegionMap.cardScreenScale = 1.6;                                // wormhole card: screen px per base px (same size at any zoom)
     RegionMap.cardScreenScaleTouch = 1.75;                          // same on touch screens: bigger buttons
     RegionMap.coarsePointer = window.matchMedia('(pointer: coarse)'); // touch screen (live: .matches)
+    RegionMap.cardMargin = 8;                                       // px between a wormhole card and the map edge
+    RegionMap.cardMarginBottom = 30;                                // px at the bottom: selected system bar, resize corner
     RegionMap.pendingTypesTime = 15000;                             // ms: card edits shown before the map data has them
     RegionMap.dotSpacingRatio = 0.2;                                // dot radius / px between neighbouring systems
     RegionMap.dotRadiusMin = 4;                                     // px, zoomed out
