@@ -705,11 +705,32 @@ define([
 
     /**
      * add a filter row below the table header: a text input or a select (distinct values + count) per column
+     * -> selects compare the raw cell data, DataTables' own column search would use the (rendered) filter data
      * @param tableApi
      * @param filters   column name => 'text'|'select', other columns get no filter
      */
     let initTableFilterRow = (tableApi, filters) => {
         let filterRow = $('<tr>', {class: config.tableFilterRowClass});
+        let selectValues = new Map(); // column index => selected raw value
+
+        let selectSearch = (settings, searchData, dataIndex) => {
+            if(settings.nTable !== tableApi.table().node()){
+                return true;
+            }
+            for(let [index, value] of selectValues){
+                if((tableApi.cell(dataIndex, index).data() || '') !== value){
+                    return false;
+                }
+            }
+            return true;
+        };
+        $.fn.dataTable.ext.search.push(selectSearch);
+        tableApi.on('destroy', () => {
+            let searchIndex = $.fn.dataTable.ext.search.indexOf(selectSearch);
+            if(searchIndex !== -1){
+                $.fn.dataTable.ext.search.splice(searchIndex, 1);
+            }
+        });
 
         tableApi.settings()[0].aoColumns.forEach((columnSettings, index) => {
             let column = tableApi.column(index);
@@ -724,25 +745,29 @@ define([
                     placeholder: columnSettings.sTitle
                 }).on('input', function(){
                     column.search(this.value).draw();
+                }).on('keydown', e => {
+                    // "Esc" clears the input, it should not close the dialog
+                    if(e.key === 'Escape'){
+                        e.stopPropagation();
+                    }
                 }).appendTo(cell);
             }else if(filter === 'select'){
                 $('<select>', {
                     class: 'form-control input-sm'
                 }).on('change', function(){
-                    let value = this.value;
-                    let search = '';
-                    if(value === config.tableFilterEmptyValue){
-                        search = '^$';
-                    }else if(value){
-                        search = '^' + $.fn.dataTable.util.escapeRegex(value) + '$';
+                    if(this.value === ''){
+                        selectValues.delete(index);
+                    }else{
+                        selectValues.set(index, this.value === config.tableFilterEmptyValue ? '' : this.value);
                     }
-                    column.search(search, true, false).draw();
+                    tableApi.draw();
                 }).appendTo(cell);
             }
         });
 
         // below the title row -> sorting stays on the title row
         $(tableApi.table().header()).append(filterRow);
+        updateTableFilterRowSelects(tableApi);
     };
 
     /**
@@ -764,7 +789,7 @@ define([
 
             let selected = select.val();
             let options = [$('<option>', {value: ''}).text('all')];
-            Array.from(counts.keys()).sort().forEach(value => {
+            Array.from(counts.keys()).sort((a, b) => a.localeCompare(b, undefined, {numeric: true})).forEach(value => {
                 options.push($('<option>', {value: value || config.tableFilterEmptyValue})
                     .text((value || '(none)') + ' (' + counts.get(value) + ')'));
             });
