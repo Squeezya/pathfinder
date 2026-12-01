@@ -384,8 +384,8 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
   $scan-filters: (
     fresh: (brightness: 1.45, saturate: 1.35),
     aging: (brightness: 1, saturate: 1),
-    old: (brightness: 0.62, saturate: 0.4, contrast: 0.8),
-    never: (brightness: 0.42, saturate: 0.8)
+    old: (brightness: 0.5, saturate: 0.8),
+    never: (brightness: 0.54, saturate: 0.4, contrast: 0.8)
   );
 
   @each $level, $color in $sec-colors {
@@ -566,7 +566,7 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
     }
 
 
-    // scan age: lighter <4h, slightly dimmed <12h, muted <24h, dark if older or never (opaque: links stay hidden behind it)
+    // scan age: lighter <4h, slightly dimmed <12h, dark <24h, muted if older or never (opaque: links stay hidden behind it)
     // -> colors precomputed per security band: mobile Safari ignores CSS filter() on SVG shapes (all dots looked alike)
     @each $level, $color in $sec-colors {
       @each $scan, $steps in $scan-filters {
