@@ -382,6 +382,7 @@ define([
                 RegionMap.instances.delete(parseInt(this._mapId));
             }
             clearInterval(this._interval);
+            clearTimeout(this._relayoutTimer);
             if(this._resizeObserver){
                 this._resizeObserver.disconnect();
             }
@@ -770,9 +771,11 @@ define([
             for(let node of nodes.values()){
                 node.angles = [];
             }
+            this._gateSegments = [];        // stargate lines {a, b} (nodes): obstacles for wormhole lines and tags
             for(let [sourceId, targetId] of regionData.links){
                 let a = nodes.get(sourceId);
                 let b = nodes.get(targetId);
+                this._gateSegments.push({a, b});
                 a.angles.push(Math.atan2(b.y - a.y, b.x - a.x));
                 b.angles.push(Math.atan2(a.y - b.y, a.x - b.x));
                 // colored like the system inside the region (or the lower security end)
@@ -1557,66 +1560,168 @@ define([
         }
 
         /**
-         * direction for a wormhole stub: free space for the stub and its label
-         * -> far from the system's gate lines and its other stubs, label not on other systems or other stub labels
+         * segments a-b and c-d cross (points {x, y}), touching ends excluded
+         * @returns {boolean}
+         */
+        static segmentsCross(a, b, c, d){
+            let cross = (o, p, q) => (p.x - o.x) * (q.y - o.y) - (p.y - o.y) * (q.x - o.x);
+            let d1 = cross(c, d, a), d2 = cross(c, d, b), d3 = cross(a, b, c), d4 = cross(a, b, d);
+            return d1 * d2 < 0 && d3 * d4 < 0;
+        }
+
+        /**
+         * segment a-b crosses or lies in rect {x1, y1, x2, y2}
+         * @returns {boolean}
+         */
+        static segmentHitsRect(a, b, rect){
+            let inside = p => p.x > rect.x1 && p.x < rect.x2 && p.y > rect.y1 && p.y < rect.y2;
+            if(inside(a) || inside(b)){
+                return true;
+            }
+            let c = [{x: rect.x1, y: rect.y1}, {x: rect.x2, y: rect.y1}, {x: rect.x2, y: rect.y2}, {x: rect.x1, y: rect.y2}];
+            return c.some((p, i) => RegionMap.segmentsCross(a, b, p, c[(i + 1) % 4]));
+        }
+
+        /**
+         * distance of point p from segment a-b
+         * @returns {number}
+         */
+        static pointSegmentDistance(p, a, b){
+            let dx = b.x - a.x, dy = b.y - a.y;
+            let t = dx || dy ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy))) : 0;
+            return Math.hypot(p.x - a.x - t * dx, p.y - a.y - t * dy);
+        }
+
+        /**
+         * points of a wormhole curve between two region systems (quadratic, bent sideways), svg units
+         * @param a         node
+         * @param b         node
+         * @param bend      share of the distance, sign: side
+         * @param steps
+         * @returns {{c: {x, y}, points: Array<{x, y}>}}   c: control point
+         */
+        static getCurve(a, b, bend, steps = 12){
+            let c = {x: (a.x + b.x) / 2 - (b.y - a.y) * bend, y: (a.y + b.y) / 2 + (b.x - a.x) * bend};
+            let points = [];
+            for(let i = 0; i <= steps; i++){
+                let t = i / steps, u = 1 - t;
+                points.push({x: u * u * a.x + 2 * u * t * c.x + t * t * b.x, y: u * u * a.y + 2 * u * t * c.y + t * t * b.y});
+            }
+            return {c, points};
+        }
+
+        /**
+         * bend of a wormhole curve between two region systems: around other systems, few crossings with the
+         * wormhole lines placed so far
+         * @param a         node
+         * @param b         node
+         * @param placed    {segments}: wormhole line pieces placed so far (the chosen curve is added)
+         * @returns {number}
+         */
+        getCurveBend(a, b, placed){
+            let dotClear = (RegionMap.dotRadius + 4) * (this._nodeScale || 1);
+            let x1 = Math.min(a.x, b.x), x2 = Math.max(a.x, b.x), y1 = Math.min(a.y, b.y), y2 = Math.max(a.y, b.y);
+            let pad = Math.hypot(b.x - a.x, b.y - a.y) * 0.5 + dotClear;
+            let near = [...this._layout.nodes.values()].filter(node => node !== a && node !== b &&
+                node.x > x1 - pad && node.x < x2 + pad && node.y > y1 - pad && node.y < y2 + pad);
+            let best = null;
+            for(let bend of RegionMap.curveBends){
+                let {points} = RegionMap.getCurve(a, b, bend);
+                let pieces = points.slice(1).map((p, i) => [points[i], p]);
+                let cost = Math.abs(bend - RegionMap.curveBends[0]) * 0.5;      // prefer the usual bend
+                for(let node of near){
+                    if(pieces.some(([p, q]) => RegionMap.pointSegmentDistance(node, p, q) < dotClear)){
+                        cost += 1;
+                    }
+                }
+                for(let [p, q] of pieces){
+                    cost += 0.3 * placed.segments.filter(([r, t]) => RegionMap.segmentsCross(p, q, r, t)).length;
+                }
+                if(!best || cost < best.cost){
+                    best = {bend, cost, pieces};
+                }
+            }
+            placed.segments.push(...best.pieces);
+            return best.bend;
+        }
+
+        /**
+         * direction and length of a wormhole stub (leaving the region) with its label tag: the cheapest of
+         * RegionMap.stubAngleSteps directions x RegionMap.stubLengths
+         * -> costs: tag on a system dot, another tag, a wormhole line or a gate line; stub over a dot or across
+         *    gate and wormhole lines; close to the system's gate lines and its other stubs; longer stubs
          * @param node
          * @param usedAngles    angles of other stubs of this node
-         * @param length        stub length in base px
-         * @param label         label text
-         * @param placedRects   stub label rects placed so far (svg units), the chosen one is added
-         * @returns {number}    radians
+         * @param label         label text (width estimate)
+         * @param placed        {rects, segments}: tags and wormhole line pieces placed so far (svg units), the chosen
+         *                      tag and stub are added
+         * @returns {{angle: number, length: number}}   radians, base px
          */
-        getStubAngle(node, usedAngles, length, label, placedRects){
+        getStubPlacement(node, usedAngles, label, placed){
             let scale = this._nodeScale || 1;
             // estimate (9px font, tag), svg units. Emoji (wanted icons) are about two characters wide
             let chars = [...label].reduce((sum, char) => sum + (char.codePointAt(0) > 0x2000 ? 2 : 1), 0);
             let labelW = (chars * 5.4 + 4 + 2 * RegionMap.stubTagPadX) * scale;
-            let labelH = 13 * scale;
-            let reach = (length + 10) * scale + labelW;
-            let near = [...this._layout.nodes.values()].filter(other => other !== node &&
-                Math.abs(other.x - node.x) < reach && Math.abs(other.y - node.y) < reach);
+            let labelH = (9 + 2 * RegionMap.stubTagPadY) * scale;
+            let maxLength = RegionMap.dotRadius + Math.max(...RegionMap.stubLengths);
+            let reach = (maxLength + RegionMap.stubTagGap) * scale + labelW;
+            let inReach = (p, q) => Math.max(p.x, q.x) > node.x - reach && Math.min(p.x, q.x) < node.x + reach &&
+                Math.max(p.y, q.y) > node.y - reach && Math.min(p.y, q.y) < node.y + reach;
+            let near = [...this._layout.nodes.values()].filter(other => other !== node && inReach(other, other));
+            // gate lines not from this system (its own leave in node.angles)
+            let gates = (this._gateSegments || []).filter(({a, b}) => a !== node && b !== node && inReach(a, b)).map(({a, b}) => [a, b]);
+            let lines = placed.segments.filter(([p, q]) => inReach(p, q));
+            let rects = placed.rects.filter(rect => inReach({x: rect.x1, y: rect.y1}, {x: rect.x2, y: rect.y2}));
             let taken = [...(node.angles || []), ...usedAngles];
             let angleDiff = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
             let dotHalf = (RegionMap.dotRadius + 3) * scale;
             let overlap = (a, b) => Math.max(0, Math.min(a.x2, b.x2) - Math.max(a.x1, b.x1)) *
                 Math.max(0, Math.min(a.y2, b.y2) - Math.max(a.y1, b.y1));
 
-            let best = -Math.PI / 2, bestScore = -Infinity, bestRect = null;
-            for(let step = 0; step < 24; step++){
-                let angle = -Math.PI / 2 + step * Math.PI / 12;
+            let best = null;
+            for(let step = 0; step < RegionMap.stubAngleSteps; step++){
+                let angle = -Math.PI / 2 + step * 2 * Math.PI / RegionMap.stubAngleSteps;
                 let cos = Math.cos(angle), sin = Math.sin(angle);
-                let score = taken.length ? Math.min(...taken.map(t => angleDiff(angle, t))) : Math.PI;
+                // away from the system's gate lines and other stubs (radians, 0: on one)
+                let spread = taken.length ? Math.min(...taken.map(t => angleDiff(angle, t))) : Math.PI;
+                RegionMap.stubLengths.forEach((extra, lengthIndex) => {
+                    let length = RegionMap.dotRadius + extra;
+                    let end = {x: node.x + cos * length * scale, y: node.y + sin * length * scale};
+                    let start = {x: node.x + cos * dotHalf, y: node.y + sin * dotHalf};
+                    // label box, same anchoring as the drawn label
+                    let lx = node.x + cos * (length + RegionMap.stubTagGap) * scale;
+                    let ly = node.y + sin * (length + 6) * scale + (sin > 0.5 ? 4 : (sin < -0.5 ? -2 : 0)) * scale;
+                    let x1 = cos > 0.35 ? lx : (cos < -0.35 ? lx - labelW : lx - labelW / 2);
+                    let rect = {x1, y1: ly - labelH / 2, x2: x1 + labelW, y2: ly + labelH / 2};
 
-                // label box, same anchoring as the drawn label
-                let lx = node.x + cos * (length + RegionMap.stubTagGap) * scale;
-                let ly = node.y + sin * (length + 6) * scale + (sin > 0.5 ? 4 : (sin < -0.5 ? -2 : 0)) * scale;
-                let x1 = cos > 0.35 ? lx : (cos < -0.35 ? lx - labelW : lx - labelW / 2);
-                let rect = {x1, y1: ly - labelH / 2, x2: x1 + labelW, y2: ly + labelH / 2};
-
-                let covered = 0;
-                for(let other of near){
-                    covered += overlap(rect, {x1: other.x - dotHalf, y1: other.y - dotHalf, x2: other.x + dotHalf, y2: other.y + dotHalf});
-                    // stub end on another system
-                    if(Math.hypot(other.x - (node.x + cos * length * scale), other.y - (node.y + sin * length * scale)) < dotHalf + 4 * scale){
-                        covered += labelH * labelW;
+                    let cost = (Math.PI - spread) * 0.3 + lengthIndex * 0.15 + (1 + sin) * 0.02;   // small preference for up
+                    for(let other of near){
+                        let box = {x1: other.x - dotHalf, y1: other.y - dotHalf, x2: other.x + dotHalf, y2: other.y + dotHalf};
+                        cost += 3 * overlap(rect, box) / (labelW * labelH);
+                        // stub over another system
+                        if(RegionMap.pointSegmentDistance(other, start, end) < dotHalf){
+                            cost += 3;
+                        }
                     }
-                }
-                for(let placed of placedRects){
-                    covered += overlap(rect, placed);
-                }
-                score -= 3 * covered / (labelW * labelH);
-                // small preference for up, then sideways
-                score -= (1 + sin) * 0.02;
-                if(score > bestScore){
-                    bestScore = score;
-                    best = angle;
-                    bestRect = rect;
-                }
+                    for(let other of rects){
+                        cost += 3 * overlap(rect, other) / (labelW * labelH);
+                    }
+                    for(let [p, q] of lines){
+                        cost += RegionMap.segmentHitsRect(p, q, rect) ? 1 : 0;
+                        cost += RegionMap.segmentsCross(start, end, p, q) ? 0.8 : 0;
+                    }
+                    for(let [p, q] of gates){
+                        cost += RegionMap.segmentHitsRect(p, q, rect) ? 0.5 : 0;
+                        cost += RegionMap.segmentsCross(start, end, p, q) ? 0.3 : 0;
+                    }
+                    if(!best || cost < best.cost){
+                        best = {angle, length, cost, rect, segment: [start, end]};
+                    }
+                });
             }
-            if(bestRect){
-                placedRects.push(bestRect);
-            }
-            return best;
+            placed.rects.push(best.rect);
+            placed.segments.push(best.segment);
+            return {angle: best.angle, length: best.length};
         }
 
         /**
@@ -1991,7 +2096,17 @@ define([
             this._whLayerEl.replaceChildren();
             let whCard = null;              // card of a clicked wormhole line or tag: {row, from, anchor, nodes}
             let stubCount = new Map();
-            let stubLabelRects = [];        // placed stub labels (svg units), see getStubAngle()
+            // placed tags and wormhole line pieces (svg units): obstacles for the next ones, see getStubPlacement().
+            // Curves between region systems first (their ends are fixed), then the stubs around them
+            let placed = {rects: [], segments: []};
+            let curveBends = new Map();     // connectionId => bend
+            for(let connection of mapData.connections){
+                let a = nodes.get(connection.source.systemId);
+                let b = nodes.get(connection.target.systemId);
+                if(a && b && !whGoneByConnection.get(connection.id)){
+                    curveBends.set(connection.id, this.getCurveBend(a, b, placed));
+                }
+            }
             let whCount = 0;
 
             for(let connection of mapData.connections){
@@ -2022,10 +2137,7 @@ define([
 
                 if(a && b){
                     // both ends on this region map -> curved line
-                    let mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
-                    let dx = b.x - a.x, dy = b.y - a.y;
-                    let bend = 0.2;
-                    let cx = mx - dy * bend, cy = my + dx * bend;
+                    let {c: {x: cx, y: cy}} = RegionMap.getCurve(a, b, curveBends.get(connection.id), 1);
                     let groupEl = svgEl('g', {class: 'pf-region-map-wh-link', 'data-connection-id': connection.id});
                     if(connection.scope === 'wh'){
                         groupEl.dataset.whCard = '1';       // click: card (jump bridges: menu)
@@ -2071,10 +2183,9 @@ define([
                         (whSizeByConnection.get(connection.id) || '');
 
                     // base px, relative to the node (scaled like the node)
-                    let length = RegionMap.dotRadius + 22;
                     // interesting ("wanted") wormhole: icons in the tag, bold
                     let tagText = `⇄ ${icons ? icons + ' ' : ''}${label}${size ? ` ${size}` : ''}`;     // width only (getStubAngle())
-                    let angle = this.getStubAngle(node, usedAngles, length, tagText, stubLabelRects);
+                    let {angle, length} = this.getStubPlacement(node, usedAngles, tagText, placed);
                     usedAngles.push(angle);
                     let cos = Math.cos(angle), sin = Math.sin(angle);
                     let x2 = Math.round(cos * length);
@@ -2404,6 +2515,13 @@ define([
                 this.placeWormholeCards();
                 this.placeLabels();
             });
+            // wormhole stubs and curves were placed for the old zoom (tags keep their screen size): again once it settles
+            clearTimeout(this._relayoutTimer);
+            this._relayoutTimer = setTimeout(() => {
+                if(this.isVisible()){
+                    this.drawOverlays();
+                }
+            }, RegionMap.relayoutDelay);
         }
 
         /**
@@ -3196,6 +3314,10 @@ define([
         .map(([key, name]) => [key, `${RegionMap.interestIcons[key]} ${name}`]));    // share report
     RegionMap.reportMassIcons = {stable: '🟢 stable', reduced: '🟡 reduced', critical: '🔴 crit'};
     RegionMap.discordMaxLength = 2000;      // characters per message (without Nitro)
+    RegionMap.relayoutDelay = 250;                                  // ms after the last zoom step: wormholes placed again
+    RegionMap.stubAngleSteps = 24;                                  // wormhole stub directions tried
+    RegionMap.stubLengths = [22, 34, 48];                           // base px past the dot radius tried, short first
+    RegionMap.curveBends = [0.2, -0.2, 0.32, -0.32, 0.1, -0.1, 0.45, -0.45];  // wormhole curve bends tried, usual first
     RegionMap.stubTagGap = 8;                                       // px between the stub end and its label tag
     RegionMap.stubTagPadX = 5;                                      // px tag padding around the label text
     RegionMap.stubTagPadY = 3;                                      // px tag padding above and below the label text
