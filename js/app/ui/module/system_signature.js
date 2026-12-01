@@ -1409,6 +1409,7 @@ define([
             let signatureData = this.parseSignatureString(clipboard);
             if(signatureData.length > 0){
                 // valid signature data parsed
+                let warnings = [];
 
                 // check if signatures will be added to a system where character is currently in
                 // if character is not in any system -> id === undefined -> no "confirmation required
@@ -1417,22 +1418,70 @@ define([
                     currentLocationData.id &&
                     currentLocationData.id !== this._systemData.systemId
                 ){
+                    warnings.push('This is not your current location, "' + currentLocationData.name + '".');
+                }
+
+                // check if the paste looks like it belongs to another system
+                let mismatch = this.getPasteMismatch(tableApi, signatureData);
+                if(mismatch){
+                    let msg = 'None of the ' + signatureData.length + ' pasted signatures match the ' +
+                        mismatch.recentCount + ' signatures updated here in the last 24 hours.';
+                    if(options.deleteOld){
+                        msg += ' <span class="txt-color txt-color-danger">Lazy delete is on: all ' +
+                            mismatch.existingCount + ' existing signatures will be removed.</span>';
+                    }
+                    warnings.push(msg);
+                }
+
+                if(warnings.length){
                     let systemNameStr = (this._systemData.name === this._systemData.alias) ?
                         '"' + this._systemData.name + '"' :
                         '"' + this._systemData.alias + '" (' + this._systemData.name + ')';
                     systemNameStr = '<span class="txt-color txt-color-warning">' + systemNameStr + '</span>';
 
-                    let msg = 'Update signatures in ' + systemNameStr + ' ? This is not your current location, "' + currentLocationData.name + '" !';
+                    let msg = 'Update signatures in ' + systemNameStr + '?<br><br>' + warnings.join('<br><br>');
                     bootbox.confirm(msg, result => {
                         if(result){
                             saveSignatureData(signatureData);
                         }
                     });
                 }else{
-                    // current system selected -> no "confirmation" required
+                    // no "confirmation" required
                     saveSignatureData(signatureData);
                 }
             }
+        }
+
+        /**
+         * check if pasted signatures look like they were scanned in another system:
+         * at least 2 pasted, at least 2 signatures here were updated (seen in a paste)
+         * in the last 24 hours, and none of the pasted IDs match an existing one.
+         * Older signatures are ignored: most sites and wormholes are gone after a day.
+         * @param tableApi
+         * @param signatureData parsed paste
+         * @returns {{existingCount: number, recentCount: number}|null}
+         */
+        getPasteMismatch(tableApi, signatureData){
+            if(signatureData.length < 2){
+                return null;
+            }
+
+            let recentSince = Math.floor(Date.now() / 1000) - 24 * 60 * 60;
+            let existingNames = [];
+            let recentCount = 0;
+            tableApi.rows().every(function(){
+                let rowData = this.data();
+                existingNames.push(String(rowData.name || '').toLowerCase());
+                if(rowData.updated && rowData.updated.updated >= recentSince){
+                    recentCount++;
+                }
+            });
+
+            if(recentCount < 2 || signatureData.some(sig => existingNames.includes(sig.name))){
+                return null;
+            }
+
+            return {existingCount: existingNames.length, recentCount: recentCount};
         }
 
         /**
