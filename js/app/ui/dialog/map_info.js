@@ -29,7 +29,6 @@ define([
         mapInfoSystemsId: 'pf-map-info-systems',                                // id for map info systems box
         mapInfoConnectionsId: 'pf-map-info-connections',                        // id for map info connections box
         mapInfoSignaturesId: 'pf-map-info-signatures',                          // id for map info signatures box
-        signatureGroupFilterClass: 'pf-map-info-signature-group-filter',        // class for signatures table group filter
         mapInfoUsersId: 'pf-map-info-users',                                    // id for map info users box
         mapInfoLogsId: 'pf-map-info-logs',                                      // id for map info logs box
 
@@ -47,6 +46,8 @@ define([
         tableCellEllipsisClass: 'pf-table-cell-ellipses-auto',                  // class for table "ellipsis" cells
         tableCellActionIconClass: 'pf-table-action-icon-cell',                  // class for table "action" icon (icon is part of cell content)
         tableCellUnknownDataClass: 'pf-table-unknown-cell',                     // class for table "unknown" cells
+        tableFilterRowClass: 'pf-table-filter-row',                             // class for table header "filter" row
+        tableFilterEmptyValue: '__empty__',                                     // select filter value for "empty" cells
 
         textActionIconClass: 'pf-module-icon-button',                           // class for text action
         textActionIconCopyClass: 'pf-module-icon-button-copy',                  // class for text action "copy"
@@ -702,74 +703,78 @@ define([
         }
     };
 
-    // signature groups selected in the signatures table group filter, kept while the page is open
-    let signatureGroupFilter = new Set();
-
     /**
-     * signature group filter options: all groups + "unknown" (no group set)
-     * @returns {{value: number, text: string}[]}
-     */
-    let getSignatureGroupFilterOptions = () => Util.getSignatureGroupOptions('label').concat([{value: 0, text: 'Unknown'}]);
-
-    /**
-     * filter the signatures table by the selected groups (none selected: show all)
+     * add a filter row below the table header: a text input or a select (distinct values + count) per column
      * @param tableApi
+     * @param filters   column name => 'text'|'select', other columns get no filter
      */
-    let applySignatureGroupFilter = tableApi => {
-        let labels = getSignatureGroupFilterOptions()
-            .filter(option => signatureGroupFilter.has(option.value))
-            .map(option => option.value ? $.fn.dataTable.util.escapeRegex(option.text) : '');
-        let search = labels.length ? '^(' + labels.join('|') + ')$' : '';
-        tableApi.column('group:name').search(search, true, false).draw();
-    };
+    let initTableFilterRow = (tableApi, filters) => {
+        let filterRow = $('<tr>', {class: config.tableFilterRowClass});
 
-    /**
-     * group filter buttons for the signatures table
-     * @param getTableApi
-     * @returns {jQuery}
-     */
-    let getSignatureGroupFilterElement = getTableApi => {
-        let filterElement = $('<div>', {
-            class: ['btn-group', 'btn-group-xs', config.signatureGroupFilterClass].join(' ')
+        tableApi.settings()[0].aoColumns.forEach((columnSettings, index) => {
+            let column = tableApi.column(index);
+            let cell = $('<th>').appendTo(filterRow);
+
+            let filter = filters[columnSettings.sName];
+
+            if(filter === 'text'){
+                $('<input>', {
+                    type: 'search',
+                    class: 'form-control input-sm',
+                    placeholder: columnSettings.sTitle
+                }).on('input', function(){
+                    column.search(this.value).draw();
+                }).appendTo(cell);
+            }else if(filter === 'select'){
+                $('<select>', {
+                    class: 'form-control input-sm'
+                }).on('change', function(){
+                    let value = this.value;
+                    let search = '';
+                    if(value === config.tableFilterEmptyValue){
+                        search = '^$';
+                    }else if(value){
+                        search = '^' + $.fn.dataTable.util.escapeRegex(value) + '$';
+                    }
+                    column.search(search, true, false).draw();
+                }).appendTo(cell);
+            }
         });
 
-        for(let option of getSignatureGroupFilterOptions()){
-            $('<button>', {
-                type: 'button',
-                class: ['btn', 'btn-default', signatureGroupFilter.has(option.value) ? 'active' : ''].join(' '),
-                'data-group': option.value
-            }).append(
-                $('<span>').text(option.text + ' '),
-                $('<span>', {class: 'txt-color txt-color-grayLight', 'data-count': ''}).text('0')
-            ).on('click', function(){
-                let button = $(this);
-                if(signatureGroupFilter.has(option.value)){
-                    signatureGroupFilter.delete(option.value);
-                }else{
-                    signatureGroupFilter.add(option.value);
-                }
-                button.toggleClass('active', signatureGroupFilter.has(option.value));
-                applySignatureGroupFilter(getTableApi());
-            }).appendTo(filterElement);
-        }
-
-        return filterElement;
+        // below the title row -> sorting stays on the title row
+        $(tableApi.table().header()).append(filterRow);
     };
 
     /**
-     * update signature counts on the group filter buttons
-     * @param signaturesElement
-     * @param tableData
+     * fill the select filters of a filter row with the distinct column values (+ count) of the current data
+     * -> a selected value that no longer exists is removed from the filter
+     * @param tableApi
      */
-    let updateSignatureGroupFilterCounts = (signaturesElement, tableData) => {
-        let counts = {};
-        for(let rowData of tableData){
-            // same key as the filter: groups without a label count as "unknown"
-            let groupId = rowData.groupLabel ? parseInt(rowData.groupId) : 0;
-            counts[groupId] = (counts[groupId] || 0) + 1;
-        }
-        signaturesElement.find('.' + config.signatureGroupFilterClass + ' button').each(function(){
-            $(this).find('[data-count]').text(counts[$(this).attr('data-group')] || 0);
+    let updateTableFilterRowSelects = tableApi => {
+        $(tableApi.table().header()).find('.' + config.tableFilterRowClass + ' th').each(function(index){
+            let select = $(this).find('select');
+            if(!select.length){
+                return;
+            }
+            let counts = new Map();
+            tableApi.column(index).data().each(value => {
+                value = value || '';
+                counts.set(value, (counts.get(value) || 0) + 1);
+            });
+
+            let selected = select.val();
+            let options = [$('<option>', {value: ''}).text('all')];
+            Array.from(counts.keys()).sort().forEach(value => {
+                options.push($('<option>', {value: value || config.tableFilterEmptyValue})
+                    .text((value || '(none)') + ' (' + counts.get(value) + ')'));
+            });
+            select.empty().append(options);
+
+            if(selected && select.find('option').filter((i, option) => option.value === selected).length){
+                select.val(selected);
+            }else if(selected){
+                select.val('').trigger('change');
+            }
         });
     };
 
@@ -833,10 +838,7 @@ define([
                 id: Util.getTableId(config.tableId, 'signatures', mapId),
                 class: ['compact', 'stripe', 'order-column', 'row-border'].join(' ')
             });
-            signaturesElement.append(
-                getSignatureGroupFilterElement(() => signatureTable.DataTable()).css('margin-bottom', '10px'),
-                signatureTable
-            );
+            signaturesElement.append(signatureTable);
 
             tableApi = signatureTable.DataTable({
                 pageLength: 20,
@@ -931,6 +933,16 @@ define([
                     Counter.initTableCounter(this, ['updated:name']);
                 }
             });
+
+            initTableFilterRow(tableApi, {
+                security: 'select',
+                system: 'text',
+                name: 'text',
+                group: 'select',
+                type: 'select',
+                description: 'text',
+                leadsTo: 'text'
+            });
         }
 
         // only the latest request fills the table (refresh clicked while loading)
@@ -947,8 +959,8 @@ define([
             let tableData = getSignatureTableData(mapData, payload.data || []);
             tableApi.clear();
             tableApi.rows.add(tableData);
-            updateSignatureGroupFilterCounts(signaturesElement, tableData);
-            applySignatureGroupFilter(tableApi);
+            tableApi.draw();
+            updateTableFilterRowSelects(tableApi);
             signaturesElement.hideLoadingAnimation();
         }).catch(payload => {
             if(isLatest()){
