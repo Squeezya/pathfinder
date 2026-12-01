@@ -1390,14 +1390,14 @@ define([
 
         /**
          * wormhole card of a clicked wormhole, everything written out (no hover texts, works on touch screens):
-         *   [SIG] in system                      [menu] [close]
+         *   [SIG] in system                             [close]
          *   ⇄ destination (tap: select it)       closed?
          *   type · age · time left (EVE time it closes), notes
          *   time left bar
          *   SIZE  S | M | L | XL
          *   TIME  <1d | <4h | <1h     (lifetime seen in game)
          *   MASS  stable | reduced | critical
-         * -> buttons are data-wh-action if the row has a connection, menu: data-wh-menu, close: data-wh-close
+         * -> buttons are data-wh-action if the row has a connection, close: data-wh-close
          * -> drawn at 0,0 in base px, placed by placeWormholeCards()
          * @param row       getWormholes() row
          * @param from      name of the system on the row's side ("G-5EN2")
@@ -1418,7 +1418,7 @@ define([
 
             // width: widest of header, destination, first info line, buttons; notes wrap to it
             let fromText = from ? `in ${from}` : '';
-            let headW = sigW + (sigW ? 5 : 0) + textW(fromText, 8) + 2 * iconBtn + 12;
+            let headW = sigW + (sigW ? 5 : 0) + textW(fromText, 8) + iconBtn + 12;
             let destW = destEnd - pad + (closedW ? closedW + 6 : 0);
             let w = Math.ceil(pad * 2 + Math.max(176, headW, destW, textW(info[0], 8)));
             let innerW = w - 2 * pad;
@@ -1436,7 +1436,7 @@ define([
                 return el;
             };
 
-            // header: signature ID on this side, from system, menu and close buttons
+            // header: signature ID on this side, from system, close button
             let y = pad;
             if(sigText){
                 let chipEl = svgEl('g', {class: 'pf-region-map-whcard-sig', transform: `translate(${pad},${y})`});
@@ -1452,11 +1452,6 @@ define([
             };
             let closeEl = iconButton(w - pad + 2 - iconBtn, 'pf-region-map-whcard-close', [svgEl('path', {d: 'M5,5 L11,11 M11,5 L5,11'})]);
             closeEl.dataset.whClose = '1';
-            if(editable){
-                let menuEl = iconButton(w - pad + 2 - 2 * iconBtn - 2, 'pf-region-map-whcard-menu',
-                    [5, 8, 11].map(cx => svgEl('circle', {cx, cy: 8, r: 1.3})));
-                menuEl.dataset.whMenu = row.connectionId;
-            }
             y += 14;
 
             // destination: wormhole color, tap to select it (chevron)
@@ -2746,15 +2741,10 @@ define([
                     this.onSystemClick(parseInt(destEl.dataset.destSystemId));
                     return;
                 }
-                // card close and menu buttons (touch screens have no right click)
-                let cardButtonEl = targetEl && !this._lastDragMoved ? targetEl.closest('[data-wh-close], [data-wh-menu]') : null;
-                if(cardButtonEl){
+                // card close button
+                if(targetEl && !this._lastDragMoved && targetEl.closest('[data-wh-close]')){
                     e.stopPropagation();
-                    if(cardButtonEl.dataset.whMenu){
-                        this.openConnectionMenu(parseInt(cardButtonEl.dataset.whMenu), e);
-                    }else{
-                        this.hideCard();
-                    }
+                    this.hideCard();
                     return;
                 }
                 let actionEl = targetEl ? targetEl.closest('[data-wh-action]') : null;
@@ -3148,7 +3138,7 @@ define([
                     'wanted wormholes (tags, lines and cards): 🛸 drifter space, 🔹 frigates only (S holes and C13), ✨ Wolf-Rayet. The share button lists them'],
                 ['', RegionMap.getLegendCard(), 'card of a clicked wormhole (the selected system\'s wormholes are in the Scanning module below the map): ' +
                     'signature ID on this side, where it leads (tap it to select that system), type, age, time left and the EVE time it closes. ' +
-                    'Tap a size, time or mass button to set it, tap it again to clear it. ··· opens the connection menu', true],
+                    'Tap a size, time or mass button to set it, tap it again to clear it. Right click the wormhole line for the connection menu', true],
                 ['', '<span class="pf-region-map-legend-size">&gt;1d &lt;1d &lt;4h &lt;1h</span>', 'lifetime seen in game (show info): at least 1 day, under 1 day, 4 hours, 1 hour left. ' +
                     'Counted from when it was set (>1d: at least 24h from then, ≥ before the time), so set it again when it changes'],
                 ['', '<span class="pf-region-map-legend-size">S M L XL</span>', 'size: largest ships that fit (small, medium, large, capitals)'],
@@ -3170,7 +3160,7 @@ define([
                 `<tr><th>${title}</th><td colspan="2">${icon}<div>${text}</div></td></tr>` :
                 `<tr><th>${title}</th><td>${icon}</td><td>${text}</td></tr>`).join('') + '</table>' +
                 '<div class="pf-region-map-legend-hint">' +
-                'Tap a system for its details and wormholes (below the map), tap a wormhole line or tag for its card (size, time and mass buttons, ··· for its menu). ' +
+                'Tap a system for its details and wormholes (below the map), tap a wormhole line or tag for its card (size, time and mass buttons). ' +
                 'Add where a wormhole leads with the + in the signature "Leads to" field. ' +
                 'Scroll or pinch to zoom, drag to pan, drag the bottom right corner to change the map height.</div>';
             return legendEl;
