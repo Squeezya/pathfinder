@@ -764,7 +764,8 @@ define([
     let updateSignatureGroupFilterCounts = (signaturesElement, tableData) => {
         let counts = {};
         for(let rowData of tableData){
-            let groupId = parseInt(rowData.groupId) || 0;
+            // same key as the filter: groups without a label count as "unknown"
+            let groupId = rowData.groupLabel ? parseInt(rowData.groupId) : 0;
             counts[groupId] = (counts[groupId] || 0) + 1;
         }
         signaturesElement.find('.' + config.signatureGroupFilterClass + ' button').each(function(){
