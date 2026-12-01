@@ -38,6 +38,67 @@
     font-variant-numeric: tabular-nums;
   }
 
+  // countdowns ---------------------------------------------------------------------------------------------------------
+  .pf-utils-cd-headline {
+    margin: 16px 0 8px;
+  }
+
+  .pf-utils-cd-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+
+    .pf-utils-cd-btn span {
+      margin-left: 2px;
+    }
+  }
+
+  .pf-utils-cd-custom {
+    display: flex;
+    gap: 6px;
+    margin-top: 6px;
+
+    input {
+      width: 70px;
+    }
+
+    .pf-module-icon-button {
+      align-self: center;
+    }
+  }
+
+  .pf-utils-cd-list {
+    margin-top: 6px;
+  }
+
+  .pf-utils-cd-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 0;
+    font-size: 11px;
+    border-top: 1px solid rgba(255, 255, 255, 0.06);
+
+    .pf-utils-cd-label {
+      flex: 1;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      color: colors.$gray-lightest;
+    }
+
+    .pf-utils-cd-time {
+      font-size: 14px;
+      font-variant-numeric: tabular-nums;
+      color: colors.$orange;
+    }
+
+    &.done .pf-utils-cd-time {
+      color: colors.$red;
+    }
+  }
+
   // timer table --------------------------------------------------------------------------------------------------------
   .pf-utils-table {
     width: 100%;

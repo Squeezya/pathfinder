@@ -8,6 +8,7 @@ define([
      * -> small personal helpers that run completely in the browser (no server requests)
      *    - live EVE time (UTC) clock
      *    - activity timers (mining, exploration, ...) with laps
+     *    - countdowns with quick buttons (e.g. earliest rat spawn in a ghost / gas site)
      * -> timers are stored in the browser (LocalStore) and keep running across reloads
      * @type {UtilsModule}
      */
@@ -17,6 +18,8 @@ define([
             this._timers = [];
             this._tickInterval = null;
             this._timeEls = new Map();
+            this._countdowns = [];
+            this._countdownEls = new Map();
         }
 
         // ---- helpers ----------------------------------------------------------------------------------------------
@@ -75,7 +78,33 @@ define([
             let clockAreaEl = this.el('div', 'pf-dynamic-area');
             this._clockTimeEl = this.el('div', 'pf-utils-clock-time');
             this._clockMetaEl = this.el('div', 'pf-utils-clock-meta');
-            clockAreaEl.append(this.newHeadlineElement('EVE time'), this._clockTimeEl, this._clockMetaEl);
+            this._countdownBtnsEl = this.el('div', 'pf-utils-cd-buttons');
+            for(let preset of this._config.countdownPresets){
+                let btnEl = this.el('button', 'btn btn-default btn-xs pf-utils-cd-btn', {
+                    type: 'button',
+                    title: `start a ${UtilsModule.formatDuration(preset.seconds * 1000)} countdown`
+                });
+                btnEl.append(this.newIconElement([preset.icon, 'fa-fw']), this.el('span', '', {textContent: preset.label}));
+                btnEl.onclick = () => this.addCountdown(preset.label, preset.icon, preset.seconds * 1000);
+                this._countdownBtnsEl.append(btnEl);
+            }
+            this._cdMinutesEl = this.el('input', 'form-control input-sm', {
+                type: 'number', min: 1, max: 600, placeholder: 'min', title: 'custom countdown in minutes'
+            });
+            this.isolateKeys(this._cdMinutesEl);
+            this._cdMinutesEl.onkeydown = e => {
+                if(e.key === 'Enter'){
+                    this.addCustomCountdown();
+                }
+            };
+            let cdCustomEl = this.el('div', 'pf-utils-cd-custom');
+            cdCustomEl.append(this._cdMinutesEl, this.actionIcon('fa-plus', 'start countdown', () => this.addCustomCountdown()));
+            this._cdListEl = this.el('div', 'pf-utils-cd-list');
+            clockAreaEl.append(
+                this.newHeadlineElement('EVE time'), this._clockTimeEl, this._clockMetaEl,
+                this.el('h5', 'pf-utils-cd-headline', {textContent: 'Countdowns'}),
+                this._countdownBtnsEl, cdCustomEl, this._cdListEl
+            );
 
             // timers section ---------------------------------------------------------------------------------------
             let timerAreaEl = this.el('div', 'pf-dynamic-area');
@@ -144,6 +173,12 @@ define([
                 this.renderTimers();
                 this.startTicking();
             });
+            this.getLocalStore().getItem('countdowns').then(countdowns => {
+                this._countdowns = Array.isArray(countdowns) ? countdowns.filter(c => c && c.endsAt) : [];
+                // countdowns that ran out while the page was closed are shown as finished (and stay silent)
+                this._countdowns.forEach(c => c.alerted = c.alerted || c.endsAt <= Date.now());
+                this.renderCountdowns();
+            });
         }
 
         beforeHide(){
@@ -155,6 +190,98 @@ define([
             this.stopTicking();
             document.removeEventListener('click', this._closePicker);
             super.beforeDestroy();
+        }
+
+        // ---- countdowns -------------------------------------------------------------------------------------------
+
+        saveCountdowns(){
+            return this.getLocalStore().setItem('countdowns', this._countdowns);
+        }
+
+        addCountdown(label, icon, ms){
+            this._countdowns.push({
+                id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
+                label: label, icon: icon, endsAt: Date.now() + ms, alerted: false
+            });
+            this.saveCountdowns();
+            this.renderCountdowns();
+        }
+
+        addCustomCountdown(){
+            let minutes = parseFloat(this._cdMinutesEl.value);
+            if(minutes > 0 && minutes <= 600){
+                this.addCountdown(`${minutes} min`, 'fa-stopwatch', Math.round(minutes * 60000));
+                this._cdMinutesEl.value = '';
+            }
+        }
+
+        removeCountdown(countdown){
+            this._countdowns = this._countdowns.filter(c => c !== countdown);
+            this.saveCountdowns();
+            this.renderCountdowns();
+        }
+
+        /**
+         * short double beep when a countdown ends (browsers may block audio before the first user interaction)
+         */
+        beep(){
+            try{
+                let ctx = new (window.AudioContext || window.webkitAudioContext)();
+                [0, 0.25].forEach(offset => {
+                    let osc = ctx.createOscillator();
+                    let gain = ctx.createGain();
+                    osc.frequency.value = 880;
+                    gain.gain.value = 0.15;
+                    osc.connect(gain);
+                    gain.connect(ctx.destination);
+                    osc.start(ctx.currentTime + offset);
+                    osc.stop(ctx.currentTime + offset + 0.15);
+                });
+                setTimeout(() => ctx.close(), 1000);
+            }catch(e){
+                // audio not available
+            }
+        }
+
+        renderCountdowns(){
+            if(!this._cdListEl){
+                return;
+            }
+            this._countdownEls = new Map();
+            let rows = this._countdowns.map(countdown => {
+                let rowEl = this.el('div', 'pf-utils-cd-row');
+                let timeEl = this.el('span', 'pf-utils-cd-time');
+                this._countdownEls.set(countdown.id, {rowEl, timeEl});
+                rowEl.append(
+                    this.newIconElement([countdown.icon || 'fa-stopwatch', 'fa-fw']),
+                    this.el('span', 'pf-utils-cd-label', {textContent: countdown.label}),
+                    timeEl,
+                    this.actionIcon('fa-times', 'remove', () => this.removeCountdown(countdown))
+                );
+                return rowEl;
+            });
+            this._cdListEl.replaceChildren(...rows);
+            this.tickCountdowns();
+        }
+
+        tickCountdowns(){
+            let changed = false;
+            for(let countdown of this._countdowns){
+                let left = countdown.endsAt - Date.now();
+                let els = this._countdownEls.get(countdown.id);
+                if(els){
+                    els.timeEl.textContent = left > 0 ? UtilsModule.formatDuration(Math.ceil(left / 1000) * 1000) : 'done';
+                    els.rowEl.classList.toggle('done', left <= 0);
+                }
+                if(left <= 0 && !countdown.alerted){
+                    countdown.alerted = true;
+                    changed = true;
+                    this.beep();
+                }
+            }
+            if(changed){
+                this.saveCountdowns();
+            }
         }
 
         // ---- data -------------------------------------------------------------------------------------------------
@@ -401,6 +528,7 @@ define([
             this._tickInterval = setInterval(() => {
                 this.tickClock();
                 this.tick();
+                this.tickCountdowns();
             }, 500);
         }
 
@@ -424,6 +552,14 @@ define([
         headline: 'Utils',
 
         maxLapsShown: 5,
+
+        // quick countdown buttons: earliest time (seconds) until rats can show up / reinforce in a site
+        // -> adjust the values here, they are estimates
+        countdownPresets: [
+            {label: 'Ghost site', icon: 'fa-ghost',        seconds: 10 * 60},
+            {label: 'Gas site',   icon: 'fa-cloud',        seconds: 5 * 60},
+            {label: 'Combat',     icon: 'fa-crosshairs',   seconds: 15 * 60}
+        ],
         categories: {
             mining:      {label: 'Mining',      icon: 'fa-gem'},
             exploration: {label: 'Exploration', icon: 'fa-satellite-dish'},
