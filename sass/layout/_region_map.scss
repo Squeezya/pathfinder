@@ -359,6 +359,15 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
     }
   }
 
+  // Jove frame: corners only when zoomed out (no names; the square and studs would be specks, hover and your
+  // location show them, like their names), and on the selected system (its ring would cut through the square)
+  .pf-region-map-svg:not(.pf-region-map-labels) .pf-region-map-node:not(:hover):not(.pf-region-map-node-current),
+  .pf-region-map-node.pf-region-map-node-active {
+    .pf-region-map-jove-square, .pf-region-map-jove-stud {
+      display: none;
+    }
+  }
+
   // every system is selectable (details below the map)
   .pf-region-map-node {
     cursor: pointer;
@@ -538,7 +547,7 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
       }
     }
 
-    // Jove Observatory frame: blue corner brackets around the dot, nothing else on the map looks like it
+    // Jove Observatory frame: thin blue frame around the dot, nothing else on the map looks like it
     .pf-region-map-jove {
       display: none;
       pointer-events: none;
@@ -548,20 +557,32 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
       display: inline;
     }
 
-    .pf-region-map-jove-outline, .pf-region-map-jove-line {
+    .pf-region-map-jove-square, .pf-region-map-jove-outline, .pf-region-map-jove-corner {
       fill: none;
+      stroke: $jove;
       stroke-linecap: round;
       stroke-linejoin: round;
     }
 
     .pf-region-map-jove-outline {
       stroke: $map-bg;
-      stroke-width: 4;
+      stroke-width: 3;
     }
 
-    .pf-region-map-jove-line {
-      stroke: $jove;
-      stroke-width: 2;
+    // subtle: a hairline square, the corners and studs a bit stronger
+    .pf-region-map-jove-square {
+      stroke-width: 1;
+      stroke-opacity: 0.3;
+    }
+
+    .pf-region-map-jove-corner {
+      stroke-width: 1.2;
+      stroke-opacity: 0.8;
+    }
+
+    .pf-region-map-jove-stud {
+      fill: $jove;
+      fill-opacity: 0.8;
     }
   }
 
