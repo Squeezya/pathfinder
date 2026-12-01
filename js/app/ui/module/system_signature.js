@@ -1474,7 +1474,7 @@ define([
             // compare the 3 letter prefix: manually added signatures often have just "abc", not "abc-123"
             let prefix = name => String(name || '').slice(0, 3).toLowerCase();
             let existingNames = new Set(existing.map(rowData => prefix(rowData.name)));
-            let recentCount = existing.filter(rowData => rowData.updated.updated >= recentSince).length;
+            let recentCount = existing.filter(rowData => (rowData.updated || {}).updated >= recentSince).length;
 
             if(recentCount < 2 || signatureData.some(sig => existingNames.has(prefix(sig.name)))){
                 return null;
