@@ -62,9 +62,16 @@ define([
             infoListEl.append(this._infoEl);
             // map actions (also on the maximized map), usual map control order: map type, home view, maximize, help
             this._toggleEl = newTool('fa-sitemap', 'Switch to the standard map (boxes and connections, read-only). Click again for the region view');
-            this._fitEl = newTool('fa-home', 'Fit the whole region');
-            // maximize map (if available, see MapUtil.toggleMapMaximized())
-            this._maximizeEl = typeof MapUtil.toggleMapMaximized === 'function' ? newTool('fa-expand', 'Maximize map (Esc: restore)') : null;
+            this._fitEl = newTool('fa-expand', 'Fit the whole region');
+            // maximize map (if available, see MapUtil.toggleMapMaximized()): two diagonal arrows, drawn (not in Font Awesome 5.9)
+            this._maximizeEl = null;
+            if(typeof MapUtil.toggleMapMaximized === 'function'){
+                this._maximizeEl = newTool('', 'Maximize map (Esc: restore)');
+                this._maximizeIconEl = svgEl('path', {d: RegionMap.maximizeIconPath});
+                let iconEl = svgEl('svg', {class: 'pf-region-map-tabtool-svg', viewBox: '0 0 16 16'});
+                iconEl.append(this._maximizeIconEl);
+                this._maximizeEl.firstChild.replaceChildren(iconEl);
+            }
             this._legendButtonEl = newTool('fa-question', 'Legend');
             this._mapToolEls = [this._toggleEl, this._fitEl, this._maximizeEl, this._legendButtonEl].filter(el => el);
             // ... then (not on the maximized map) share and the pilots of the map
@@ -442,9 +449,7 @@ define([
 
             let maximized = this.isMaximized();
             if(this._maximizeEl){
-                let iconEl = this._maximizeEl.querySelector('i');
-                iconEl.classList.toggle('fa-expand', !maximized);
-                iconEl.classList.toggle('fa-compress', maximized);
+                this._maximizeIconEl.setAttribute('d', maximized ? RegionMap.restoreIconPath : RegionMap.maximizeIconPath);
             }
 
             // pilots of the map: count, only you or others too
@@ -3070,6 +3075,8 @@ define([
         refineryM: [35835],
         refineryL: [35836]
     };
+    RegionMap.maximizeIconPath = 'M9.5 6.5 14 2M9 2h5v5M6.5 9.5 2 14M2 9v5h5';      // maximize tool: arrows out to two corners
+    RegionMap.restoreIconPath = 'M14 2 9.5 6.5M9 2.5V7h4.5M2 14l4.5-4.5M2.5 9H7v4.5';  // ... maximized: arrows in to the center
     RegionMap.systemSpacing = 70;                                   // px between neighbouring systems
     RegionMap.dotRadius = 14;                                       // base dot radius (drawing units), scaled by getNodeScale()
     RegionMap.labelMinSpacing = 60;                                 // screen px between systems to show labels
