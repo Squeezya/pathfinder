@@ -234,7 +234,8 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
     }
 
     // Jove frame: drawn at map size and scaled down, keep its line widths (undoes the rule above)
-    .pf-region-map-jove path {
+    // -> also the vortex, which scales on the map: it would be too thin to see here
+    .pf-region-map-jove path, .pf-region-map-jove .pf-region-map-jove-vortex {
       vector-effect: non-scaling-stroke;
     }
 
@@ -364,13 +365,9 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
     }
   }
 
-  // Jove frame: plain ring when zoomed out (no names; the details would be specks, hover and your location show
-  // them, like their names), and on the selected system (its ring would cut through the eye)
-  .pf-region-map-svg:not(.pf-region-map-labels) .pf-region-map-node:not(:hover):not(.pf-region-map-node-current),
-  .pf-region-map-node.pf-region-map-node-active {
-    .pf-region-map-jove-detail {
-      display: none;
-    }
+  // Jove frame: no eye on the selected system (its ring would cut through it)
+  .pf-region-map-node.pf-region-map-node-active .pf-region-map-jove-crest {
+    display: none;
   }
 
   // every system is selectable (details below the map)
@@ -562,7 +559,7 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
       display: inline;
     }
 
-    .pf-region-map-jove-outline, .pf-region-map-jove-ring, .pf-region-map-jove-beads {
+    .pf-region-map-jove-outline, .pf-region-map-jove-ring, .pf-region-map-jove-vortex {
       fill: none;
       stroke: $jove;
     }
@@ -577,12 +574,13 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
       stroke-opacity: 0.85;
     }
 
-    // beads: round dots (zero length dashes with round caps)
-    .pf-region-map-jove-beads {
-      stroke-width: 1.6;
+    // vortex texture between the dot and the ring (wormholes)
+    // -> scales with the frame (not a fixed screen width): zoomed out it fades to a faint texture inside the ring
+    .pf-region-map-jove-vortex {
+      vector-effect: none;
+      stroke-width: 0.6;
       stroke-linecap: round;
-      stroke-dasharray: 0 4;
-      stroke-opacity: 0.6;
+      stroke-opacity: 0.55;
     }
 
     // eye (crest on top): dark inside, cuts the ring
