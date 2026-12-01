@@ -377,6 +377,9 @@ define([], () => {
             stargate: {
                 cssClass: 'pf-map-connection-stargate'
             },
+            wh_young: {
+                cssClass: 'pf-map-connection-wh-young'
+            },
             wh_decay: {
                 cssClass: 'pf-map-connection-wh-decay'
             },

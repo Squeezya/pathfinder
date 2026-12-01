@@ -977,7 +977,10 @@ define([
                         if(newEol && newEol !== oldEol){
                             stamps.eolUpdated = Math.floor(pending.time / 1000);
                         }
-                        if(pending.types.includes('wh_decay') && !(connectionData.type || []).includes('wh_decay')){
+                        let decayTypes = ['wh_young', 'wh_decay'];
+                        let oldDecay = (connectionData.type || []).find(type => decayTypes.includes(type));
+                        let newDecay = pending.types.find(type => decayTypes.includes(type));
+                        if(newDecay && newDecay !== oldDecay){
                             stamps.decayUpdated = Math.floor(pending.time / 1000);
                         }
                         connectionData = Object.assign({}, connectionData, stamps, {type: [...other, ...pending.types]});
@@ -1089,7 +1092,7 @@ define([
                     // destination not known yet: class and wormhole type, else the signature
                     label = to !== '?' ? [to, type].filter(Boolean).join(' ') : `${(sig.name || '').toUpperCase()} ?`;
                 }
-                // lifetime stage seen in game (<1d, <4h, <1h): at most that long from when it was set
+                // lifetime stage seen in game (<1d, <4h, <1h): at most that long from when it was set (>1d: below)
                 // -> unknown lifetime (assumed): the stage replaces the guess
                 // -> set after the type's lifetime ran out: the wormhole was seen alive, so the type's lifetime is
                 //    wrong (wrong type, or it spawned later than the signature) and the stage replaces it as well
@@ -1099,6 +1102,12 @@ define([
                     seenAfterLifetime = knownLifetime && stage.since - sig.created >= lifetimeSec;
                     left = knownLifetime && !seenAfterLifetime ? Math.min(left, stage.left) : stage.left;
                     fullSec = RegionMap.getFullTime(lifetimeSec, stage, knownLifetime && !seenAfterLifetime);
+                }
+                // ">1d" seen in game: at least that long, whatever the type or the guess says
+                let atLeast = stage.floor > 0 && stage.floor > left;      // null > 0: false
+                if(atLeast){
+                    left = stage.floor;
+                    fullSec = Math.max(fullSec, stage.cap);
                 }
 
                 let state = 'normal';
@@ -1121,7 +1130,7 @@ define([
                     mass: critical ? 'critical' : (reduced ? 'reduced' : 'stable'),
                     used: RegionMap.getTimeUsed(left, fullSec), timeEol: eol || (left > 0 && left < RegionMap.whEolTime),
                     critical, reduced, massKnown: !!connection, born: Math.floor(sig.created) || 0, closes: left > 0 ? Math.floor(now + left) : 0,
-                    estimated: !knownLifetime && stage.left === null, stageType: stage.type,
+                    estimated: !knownLifetime && stage.left === null && !atLeast, atLeast, stageType: stage.type,
                     markedLate: seenAfterLifetime ? lifetime : 0, state};
             });
         }
@@ -1204,25 +1213,30 @@ define([
          * lifetime stage of a wormhole connection, as seen in game (show info) and set on the connection
          * -> each stage caps the time left, counted from when it was set: <1d 24h, <4h 4h, <1h 1h, zombie 0
          * -> EOL phase and "<1d" can both be set (standard map menu): the smaller cap wins
+         * -> ">1d" (floor stage) is no cap but a minimum: floor, s left at least
          * @param types         connection types
          * @param connection    map data connection (eolUpdated, decayUpdated: unix s)
          * @param now           unix s
-         * @returns {{type: string, left: number|null, since: number, cap: number}}   type: most advanced stage set,
-         *     left: s left by the stages, since: unix s of the last stage set (0: none), cap: s cap of the stage that
-         *     gives the time left
+         * @returns {{type: string, left: number|null, since: number, cap: number, floor: number|null}}   type: most
+         *     advanced stage set, left: s left by the stages, since: unix s of the last stage set (0: none), cap: s cap of
+         *     the stage that gives the time left (floor stage: its time), floor: s left at least (null: no floor stage)
          */
         static getLifetimeStage(types, connection, now){
             let type = '';
             let left = null;
             let since = 0;
             let cap = 0;
+            let floor = null;
             for(let [stageType, stage] of Object.entries(RegionMap.whStages)){
                 if(!types.includes(stageType)){
                     continue;
                 }
                 type = stageType;       // whStages: least to most advanced
                 let stageSince = connection[stage.updated];
-                if(stageSince){
+                if(stageSince && stage.floor){
+                    floor = stage.time - (now - stageSince);
+                    cap = Math.max(cap, stage.time);
+                }else if(stageSince){
                     let stageLeft = stage.time - (now - stageSince);
                     if(left === null || stageLeft < left){
                         left = stageLeft;
@@ -1231,7 +1245,7 @@ define([
                     since = Math.max(since, stageSince);
                 }
             }
-            return {type, left, since, cap};
+            return {type, left, since, cap, floor};
         }
 
         /**
@@ -1255,8 +1269,14 @@ define([
             if(stage.left !== null){
                 left = stage.left;      // lifetime unknown here (assumed): the stage replaces the guess
             }
-            let timeKnown = age > 0 || stage.left !== null;
             let fullSec = stage.left !== null ? RegionMap.getFullTime(lifetimeSec, stage, false) : lifetimeSec;
+            // ">1d" seen in game: at least that long
+            let atLeast = stage.floor > 0 && stage.floor > left;      // null > 0: false
+            if(atLeast){
+                left = stage.floor;
+                fullSec = Math.max(fullSec, stage.cap);
+            }
+            let timeKnown = age > 0 || stage.left !== null || atLeast;
             let sizeType = types.find(type => type.startsWith('wh_jump_mass_'));
             let state = connection.scope === 'wh' ? RegionMap.getConnectionState(connection) : 'normal';
             return {name: '', connectionId: connection.id, to: other.name, destSystemId: other.systemId || 0, type: '', eolMarked: eol,
@@ -1268,7 +1288,7 @@ define([
                 timeEol: eol || (timeKnown && left < RegionMap.whEolTime),
                 critical, reduced, massKnown: connection.scope === 'wh' ? true : null, born: age ? Math.floor(connection.created) : 0,
                 closes: timeKnown && left > 0 ? Math.floor(now + left) : 0,
-                estimated: stage.left === null, stageType: stage.type,
+                estimated: stage.left === null && !atLeast, atLeast, stageType: stage.type,
                 unlinked: true, state};
         }
 
@@ -1300,13 +1320,23 @@ define([
         }
 
         /**
-         * time left of a wormhole: "~7h", "closed?" if it is probably closed, '' if unknown
+         * time left of a wormhole: "7h", "~7h" (estimated), "≥23h" (at least, ">1d" seen), "closed?" if it is probably
+         * closed, '' if unknown
          * @param row   getWormholes() row
          * @returns {string}
          */
         static formatTimeLeft(row){
-            return row.closes ? `${row.estimated ? '~' : ''}${RegionMap.formatAge(Math.max(0, row.closes - Date.now() / 1000))}` :
+            return row.closes ? `${RegionMap.getTimePrefix(row)}${RegionMap.formatAge(Math.max(0, row.closes - Date.now() / 1000))}` :
                 (row.state === 'gone' ? RegionMap.whClosedTag : '');
+        }
+
+        /**
+         * prefix of a time left or closing time: "~" estimated (lifetime assumed), "≥" at least (">1d" seen)
+         * @param row   getWormholes() row
+         * @returns {string}
+         */
+        static getTimePrefix(row){
+            return row.atLeast ? '≥' : (row.estimated ? '~' : '');
         }
 
         /**
@@ -1316,7 +1346,7 @@ define([
          * @returns {string[]}
          */
         static getCardInfo(row){
-            let left = row.closes ? `${RegionMap.formatTimeLeft(row)} left (${row.estimated ? '~' : ''}${RegionMap.formatEveTime(row.closes)} ET)` :
+            let left = row.closes ? `${RegionMap.formatTimeLeft(row)} left (${RegionMap.getTimePrefix(row)}${RegionMap.formatEveTime(row.closes)} ET)` :
                 (row.state === 'gone' ? 'past its lifetime' : 'age unknown');
             let lines = [[row.type, row.born ? `${RegionMap.formatAge(Math.max(0, Date.now() / 1000 - row.born))} old` : '', left]
                 .filter(Boolean).join(' · ')];
@@ -1324,7 +1354,7 @@ define([
                 lines.push('No signature linked on this side');
             }
             if(row.estimated && row.closes){
-                lines.push(`Lifetime unknown, ${RegionMap.whDefaultLifetime}h assumed. Set <1d/<4h/<1h when seen in game`);
+                lines.push(`Lifetime unknown, ${RegionMap.whDefaultLifetime}h assumed. Set >1d/<1d/<4h/<1h when seen in game`);
             }
             if(row.markedLate){
                 // makes a wrong click visible: click the stage again to clear it
@@ -1463,7 +1493,7 @@ define([
             let stages = Object.entries(RegionMap.whStages).filter(([, stage]) => stage.button);
             let groups = [
                 ['size', RegionMap.whSizes.map(([label, type]) => [label, `size:${type}`, row.size === label, ''])],
-                ['time', stages.map(([type, stage]) => [`<${stage.button}`, `stage:${type}`, row.stageType === type, `pf-region-map-whstage-${stage.button}`])],
+                ['time', stages.map(([type, stage]) => [stage.button, `stage:${type}`, row.stageType === type, `pf-region-map-whstage-${type}`])],
                 ['mass', RegionMap.whMasses.map(([mass, type]) => [mass, `mass:${type}`, editable && row.mass === mass, `pf-region-map-whmass-${mass}`])]
             ];
             for(let [name, buttons] of groups){
@@ -2780,7 +2810,7 @@ define([
                 parts.push(`found <t:${row.born}:R>`);
             }
             if(row.closes){
-                parts.push(`closes max ${row.estimated ? '~' : ''}<t:${row.closes}:R>`);
+                parts.push(row.atLeast ? `open until at least <t:${row.closes}:R>` : `closes max ${row.estimated ? '~' : ''}<t:${row.closes}:R>`);
             }else if(row.born && row.stageType !== 'wh_eol3'){
                 parts.push('closed?');
             }
@@ -2961,8 +2991,8 @@ define([
                 ['', RegionMap.getLegendCard(), 'card of a clicked wormhole (the selected system\'s wormholes are in the Scanning module below the map): ' +
                     'signature ID on this side, where it leads (tap it to select that system), type, age, time left and the EVE time it closes. ' +
                     'Tap a size, time or mass button to set it, tap it again to clear it. ··· opens the connection menu', true],
-                ['', '<span class="pf-region-map-legend-size">&lt;1d &lt;4h &lt;1h</span>', 'lifetime seen in game (show info): under 1 day, 4 hours, 1 hour left. ' +
-                    'The countdown is capped from when it was set, so set it again when it changes'],
+                ['', '<span class="pf-region-map-legend-size">&gt;1d &lt;1d &lt;4h &lt;1h</span>', 'lifetime seen in game (show info): at least 1 day, under 1 day, 4 hours, 1 hour left. ' +
+                    'Counted from when it was set (>1d: at least 24h from then, ≥ before the time), so set it again when it changes'],
                 ['', '<span class="pf-region-map-legend-size">S M L XL</span>', 'size: largest ships that fit (small, medium, large, capitals)'],
                 ...[['new', `new: found in the last ${RegionMap.whNewAge / 3600}h`],
                     ['normal', 'wormhole'],
@@ -3140,9 +3170,10 @@ define([
     RegionMap.whSizes = [['S', 'wh_jump_mass_s'], ['M', 'wh_jump_mass_m'], ['L', 'wh_jump_mass_l'], ['XL', 'wh_jump_mass_xl']];
     RegionMap.whMasses = [['stable', 'wh_fresh'], ['reduced', 'wh_reduced'], ['critical', 'wh_critical']];  // mass status buttons
     RegionMap.whStages = {
-        wh_decay: {time: 24 * 3600, updated: 'decayUpdated', button: '1d', report: '⏳ <1d'},
-        wh_eol1: {time: 4 * 3600, updated: 'eolUpdated', button: '4h', report: '⌛ <4h'},
-        wh_eol2: {time: 3600, updated: 'eolUpdated', button: '1h', report: '⌛ <1h'},
+        wh_young: {time: 24 * 3600, updated: 'decayUpdated', button: '>1d', report: '⏳ >1d', floor: true},     // at least, not at most
+        wh_decay: {time: 24 * 3600, updated: 'decayUpdated', button: '<1d', report: '⏳ <1d'},
+        wh_eol1: {time: 4 * 3600, updated: 'eolUpdated', button: '<4h', report: '⌛ <4h'},
+        wh_eol2: {time: 3600, updated: 'eolUpdated', button: '<1h', report: '⌛ <1h'},
         wh_eol3: {time: 0, updated: 'eolUpdated', button: '', report: '⌛ zombie'}
     };
     RegionMap.whEolTime = 4 * 3600;                                 // s left: "end of life" (in-game EOL is the last 4h)
