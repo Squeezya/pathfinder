@@ -1774,6 +1774,10 @@ define([
                             // close, not touching: a clearly separate spot is better (other side of the system)
                             cost += 1.5;
                         }
+                        // the stub line through another tag
+                        if(RegionMap.segmentHitsRect(start, end, other)){
+                            cost += 4;
+                        }
                     }
                     for(let [p, q] of lines){
                         cost += RegionMap.segmentHitsRect(p, q, rect) ? 1 : 0;
@@ -1859,7 +1863,11 @@ define([
                     continue;
                 }
                 let others = stubs.filter(other => other !== el).map(rectOf).filter(Boolean);
-                if(!others.some(other => touches(mine, other))){
+                let [p, q] = el.pfSegment;
+                // touching another tag, or the stub line through one (either way round)
+                let crossing = others.some(other => touches(mine, other) || RegionMap.segmentHitsRect(p, q, other) ||
+                    RegionMap.segmentHitsRect(other.el.pfSegment[0], other.el.pfSegment[1], mine));
+                if(!crossing){
                     continue;
                 }
                 let index = placed.segments.indexOf(el.pfSegment);
