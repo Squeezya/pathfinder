@@ -952,6 +952,7 @@ define([
                             module.editableConnectionOnInit(cell);
                             module.editableConnectionOnShown(tableApi, cell);
                             module.editableConnectionOnSave(cell);
+                            module.editableConnectionOnRefresh(cell);
 
                             $(cell).editable($.extend({
                                 mode: 'popup',
@@ -2184,6 +2185,44 @@ define([
                     });
                 }
             });
+        }
+
+        /**
+         * helper function - keep an open "leads to" popover in sync with the map
+         * -> a system added while it is open (e.g. after a jump) shows up without closing it
+         * @param cell
+         */
+        editableConnectionOnRefresh(cell){
+            let getOptionsKey = () => {
+                let map = MapUtil.getMapInstance(this._systemData.mapId);
+                return map ? MapUtil.searchConnectionsBySystems(
+                    map, [MapUtil.getSystemId(this._systemData.mapId, this._systemData.id)], 'wh'
+                ).map(connection => connection.getParameter('connectionId')).sort((a, b) => a - b).join(',') : '';
+            };
+            let tabContentEl = $();
+            let onMapUpdate = null;
+            let unbind = () => tabContentEl.off('pf:updateGlobalModules', onMapUpdate);
+
+            $(cell).on('shown', (e, editable) => {
+                let optionsKey = getOptionsKey();
+                unbind();
+                // map data was updated and drawn
+                onMapUpdate = () => {
+                    let form = $(Util.getObjVal(editable, 'container.$form')).data('editableform');
+                    if(!cell.isConnected){
+                        unbind();
+                    }else if(!(form && form.isSaving) && getOptionsKey() !== optionsKey){
+                        // re-open the popover: 'shown' handlers rebuild the options
+                        $(cell).one('shown', (e, editable) => {
+                            setTimeout(() => editable.input.$input.select2('open'), 0);
+                        });
+                        $(cell).editable('hide').editable('show');
+                    }
+                };
+                tabContentEl = $(cell).closest(`.${Util.config.mapTabContentClass}`).on('pf:updateGlobalModules', onMapUpdate);
+            });
+
+            $(cell).on('hidden', unbind);
         }
 
         /**
