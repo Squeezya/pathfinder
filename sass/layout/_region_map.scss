@@ -133,7 +133,10 @@
   shape-rendering: crispEdges;
 }
 
-// Jove Observatory beacon
+// map background (outlines that separate marks from what is behind them)
+$map-bg: #0b0f14;
+
+// Jove Observatory mark
 $jove: #7fd4ff;
 
 // wormhole states (region map wormhole marks)
@@ -178,7 +181,7 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
   // keep the bottom right corner free: native resize grip of the map area (drag to change the height)
   clip-path: polygon(0 0, 100% 0, 100% calc(100% - 18px), calc(100% - 18px) calc(100% - 18px), calc(100% - 18px) 100%, 0 100%);
   overflow: hidden;
-  background: #0b0f14;
+  background: $map-bg;
 }
 
 // legend and pilots list: drop down from their tools next to the map tabs (outside the map, sized to the window)
@@ -196,7 +199,7 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
   padding: 6px 10px;
   font-size: 11px;
   color: colors.$gray-lighter;
-  background: rgba(#0b0f14, 0.97);
+  background: rgba($map-bg, 0.97);
   border: 1px solid colors.$gray-dark;
   border-radius: 3px;
   overflow-y: auto;
@@ -294,7 +297,7 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
     border-radius: 3px;
     font-size: 12px;
     color: colors.$gray-lighter;
-    background: rgba(#0b0f14, 0.85);
+    background: rgba($map-bg, 0.85);
     border: 1px solid rgba(colors.$gray-lightest, 0.35);
 
     &:before {
@@ -356,10 +359,6 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
     }
   }
 
-  .pf-region-map-labels .pf-region-map-node .pf-region-map-jove {
-    color: $jove;
-  }
-
   // every system is selectable (details below the map)
   .pf-region-map-node {
     cursor: pointer;
@@ -378,7 +377,7 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
     .pf-region-map-label {
       fill: colors.$gray-lighter;
       // readable on top of links
-      stroke: #0b0f14;
+      stroke: $map-bg;
       stroke-width: 3px;
       paint-order: stroke;
     }
@@ -398,6 +397,25 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
     }
 
     cursor: pointer;
+
+    // pilots (top right of the dot): pill with a person glyph and the count
+    .pf-region-map-badge {
+      .pf-region-map-badge-bg {
+        fill: colors.$blue-dark;
+        stroke: $map-bg;
+        stroke-width: 1.5;
+      }
+
+      .pf-region-map-badge-icon {
+        fill: colors.$white;
+      }
+
+      text {
+        font-size: 8px;
+        font-weight: bold;
+        fill: colors.$white;
+      }
+    }
 
     // your location: green circle around the pilots badge, green name
     &.pf-region-map-node-current {
@@ -520,7 +538,7 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
       }
     }
 
-    // Jove Observatory beacon (top left of the dot)
+    // Jove Observatory mark (top left of the dot): solid blue diamond, nothing else on the map looks like it
     .pf-region-map-jove {
       display: none;
       pointer-events: none;
@@ -530,42 +548,15 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
       display: inline;
     }
 
-    // muted (gray) when zoomed out, blue when zoomed in or on hover
-    .pf-region-map-jove {
-      color: colors.$gray-light;
-    }
-
     .pf-region-map-jove-bg {
-      fill: #0b0f14;
-      stroke: currentColor;
-      stroke-width: 1;
+      fill: $jove;
+      stroke: $map-bg;
+      stroke-width: 1.5;
+      stroke-linejoin: round;
     }
 
-    .pf-region-map-jove-tower {
-      fill: currentColor;
-    }
-
-    .pf-region-map-jove-arcs {
-      fill: none;
-      stroke: currentColor;
-      stroke-width: 1.1;
-      stroke-linecap: round;
-    }
-
-    &:hover .pf-region-map-jove {
-      color: $jove;
-    }
-
-    .pf-region-map-badge {
-      .pf-region-map-badge-bg {
-        fill: colors.$blue-dark;
-        stroke: colors.$gray-darkest;
-      }
-
-      text {
-        font-size: 8px;
-        fill: colors.$white;
-      }
+    .pf-region-map-jove-eye {
+      fill: $map-bg;
     }
   }
 
@@ -640,7 +631,7 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
 
       // label in a tag: dark pill with a border in the wormhole color (system names are plain text)
       .pf-region-map-wh-tag {
-        fill: rgba(#0b0f14, 0.94);
+        fill: rgba($map-bg, 0.94);
         stroke: currentColor;
         stroke-width: 1.2;
         stroke-opacity: 0.85;
@@ -648,7 +639,7 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
       }
 
       &:hover .pf-region-map-wh-tag {
-        fill: color.mix(#0b0f14, colors.$gray-darker, 50%);
+        fill: color.mix($map-bg, colors.$gray-darker, 50%);
       }
 
       text {
@@ -714,7 +705,7 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
 
     // border in the wormhole color
     .pf-region-map-whcard-bg {
-      fill: rgba(#0b0f14, 0.96);
+      fill: rgba($map-bg, 0.96);
       stroke: currentColor;
       stroke-width: 1;
       stroke-opacity: 0.55;
@@ -815,7 +806,7 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
         }
 
         text {
-          fill: #0b0f14;
+          fill: $map-bg;
         }
       }
 
