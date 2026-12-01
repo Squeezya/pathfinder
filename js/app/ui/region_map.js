@@ -78,16 +78,10 @@ define([
             }
             this._legendButtonEl = newTool('fa-question', 'Legend');
             this._mapToolEls = [this._toggleEl, this._fitEl, this._maximizeEl, this._legendButtonEl].filter(el => el);
-            // ... then (not on the maximized map) share and the pilots of the map
+            // ... then (not on the maximized map) share
             this._shareEl = newTool('fa-share-alt', 'Share the interesting wormholes of the region (drifter space, small ship holes) as text for Discord (markdown)');
             this._shareEl.classList.add('pf-region-map-tabtool-group');
-            this._pilotsEl = newTool('fa-users', 'Pilots on this map');
-            this._pilotsEl.classList.add('pf-region-map-tabtool-pilots');
-            this._pilotsCountEl = Object.assign(document.createElement('span'), {className: 'badge'});
-            this._pilotsEl.firstChild.append(this._pilotsCountEl);
-            this._pilotsListEl = Object.assign(document.createElement('div'), {className: 'pf-region-map-dropdown pf-region-map-pilots-list'});
-            this._pilotsEl.append(this._pilotsListEl);
-            this._tabToolEls = [infoListEl, ...this._mapToolEls, this._shareEl, this._pilotsEl];
+            this._tabToolEls = [infoListEl, ...this._mapToolEls, this._shareEl];
             // maximized map: the tab bar is covered -> the tools float on the map
             this._floatingToolsEl = Object.assign(document.createElement('ul'), {className: 'nav nav-tabs pf-region-map-tabtools-floating'});
 
@@ -115,13 +109,6 @@ define([
             // legend: drops down from its tool (outside the map, not cut by a low map)
             this._legendButtonEl.append(this._legendEl);
             this._legendEl.addEventListener('click', e => e.stopPropagation());
-            this._pilotsListEl.addEventListener('click', e => {
-                e.stopPropagation();
-                let rowEl = e.target.closest('[data-system-id]');
-                if(rowEl){
-                    this.focusSystem(parseInt(rowEl.dataset.systemId));
-                }
-            });
             areaEl.append(this._wrapperEl, this._floatingToolsEl);
             this.attachTabTools();
 
@@ -428,7 +415,7 @@ define([
         }
 
         /**
-         * tools next to the map tabs (info | standard view, fit, maximize, legend | share, pilots)
+         * tools next to the map tabs (info | standard view, fit, maximize, legend | share)
          * -> into the tab bar (before the "add" tab), or floating on the map while it is maximized (the tab bar is covered)
          * -> shown while the tab of this map is shown
          */
@@ -464,7 +451,7 @@ define([
         }
 
         /**
-         * tab tools: shown with this map's tab, state of maximize and the map pilots
+         * tab tools: shown with this map's tab, state of maximize
          */
         updateTabTools(){
             let paneEl = this._areaEl.closest('.' + Util.config.mapTabContentClass);
@@ -479,79 +466,18 @@ define([
             if(this._maximizeEl){
                 this._maximizeIconEl.setAttribute('d', maximized ? RegionMap.restoreIconPath : RegionMap.maximizeIconPath);
             }
-
-            // pilots of the map: count, only you or others too
-            let pilots = this.getMapPilots();
-            let characterId = Util.getCurrentCharacterId();
-            let others = pilots.filter(pilot => pilot.id !== characterId).length;
-            let alone = pilots.length > 0 && !others;
-            this._pilotsCountEl.textContent = pilots.length;
-            this._pilotsEl.classList.toggle('pf-region-map-pilots-alone', alone);
-            this._pilotsEl.classList.toggle('pf-region-map-pilots-others', others > 0);
-            this._pilotsEl.firstChild.setAttribute('aria-label', alone ? 'Pilots on this map: only you' :
-                (pilots.length ? `Pilots on this map: ${pilots.length} (${others} other${others === 1 ? '' : 's'})` : 'Pilots on this map: none'));
-            if(this._pilotsListEl.classList.contains('in')){
-                this.drawPilotsList(pilots);
-            }
         }
 
         /**
-         * pilots of this map (map user data): all systems, also outside the region
-         * @returns {Array}  see RegionMap.newPilot(), by system and name
-         */
-        getMapPilots(){
-            let pilots = [];
-            for(let systemUserData of (Util.getObjVal(Util.getCurrentMapUserData(this._mapId) || {}, 'data.systems') || [])){
-                for(let user of (systemUserData.user || [])){
-                    pilots.push(RegionMap.newPilot(user, systemUserData.id));
-                }
-            }
-            return pilots.sort((a, b) => a.systemName.localeCompare(b.systemName) || a.name.localeCompare(b.name));
-        }
-
-        /**
-         * close the legend and the pilots list (tools hidden or moved, click outside)
+         * close the legend (tools hidden or moved, click outside)
          * @param targetEl  clicked element: the dropdown of the tool that holds it stays open
          */
         closeDropdowns(targetEl = null){
-            for(let [listEl, toolEl] of [[this._legendEl, this._legendButtonEl], [this._pilotsListEl, this._pilotsEl]]){
-                if(targetEl && toolEl.contains(targetEl)){
-                    continue;
-                }
-                listEl.classList.remove('in');
-                toolEl.classList.remove(RegionMap.toolOnClass);
-            }
-        }
-
-        /**
-         * pilots list (drops down from the pilots tool): system, pilot, ship (outline) or station when docked
-         * -> click a row: select the system in the region view and center on it
-         * @param pilots    see getMapPilots()
-         */
-        drawPilotsList(pilots){
-            let key = JSON.stringify(pilots);
-            if(key === this._pilotsListKey){
+            if(targetEl && this._legendButtonEl.contains(targetEl)){
                 return;
             }
-            this._pilotsListKey = key;
-            let rowEls = pilots.map(pilot => {
-                let rowEl = Object.assign(document.createElement('div'), {className: 'pf-region-map-pilots-row'});
-                // in the region view: click selects and centers the system
-                if(this._layout && this._layout.nodes.has(pilot.systemId)){
-                    rowEl.dataset.systemId = pilot.systemId;
-                }
-                rowEl.insertAdjacentHTML('beforeend', RegionMap.getShapeIconSvg(pilot));
-                rowEl.append(
-                    Object.assign(document.createElement('span'), {className: 'pf-region-map-pilots-name', textContent: pilot.name}),
-                    Object.assign(document.createElement('span'), {className: 'pf-region-map-pilots-system', textContent: pilot.systemName}),
-                    Object.assign(document.createElement('span'), {className: 'pf-region-map-pilots-ship', textContent: RegionMap.getPilotShipText(pilot)})
-                );
-                return rowEl;
-            });
-            if(!rowEls.length){
-                rowEls.push(Object.assign(document.createElement('div'), {className: 'pf-region-map-pilots-empty', textContent: 'no pilots on this map'}));
-            }
-            this._pilotsListEl.replaceChildren(...rowEls);
+            this._legendEl.classList.remove('in');
+            this._legendButtonEl.classList.remove(RegionMap.toolOnClass);
         }
 
         // layout -----------------------------------------------------------------------------------------------------
@@ -894,7 +820,7 @@ define([
 
         /**
          * bracket of a hull class or station kind, like the in-game overview (light pixels, dark outline)
-         * -> 16x16 pixels like the client brackets (see RegionMap.shapes). Pilot lists (Scanning module, map pilots)
+         * -> 16x16 pixels like the client brackets (see RegionMap.shapes). Pilot list of the Scanning module
          * @param shape     hull class (getHullClass()) or station kind (getStationKind())
          * @returns {string}
          */
@@ -904,7 +830,7 @@ define([
         }
 
         /**
-         * pilot of the map user data (pilot lists: Scanning module, map pilots)
+         * pilot of the map user data (pilot list of the Scanning module)
          * @param user      character data with log (map user data)
          * @param systemId  CCP systemId
          * @returns {{id, name, ship, hull, docked, stationKind, station, systemId, systemName}}
@@ -924,7 +850,7 @@ define([
         }
 
         /**
-         * ship of a pilot, and where the pilot is docked (pilot lists)
+         * ship of a pilot, and where the pilot is docked (pilot list)
          * @param pilot see newPilot()
          * @returns {string}
          */
@@ -2637,12 +2563,6 @@ define([
             if(this._maximizeEl){
                 onTool(this._maximizeEl, () => MapUtil.toggleMapMaximized($(this._areaEl)));
             }
-            onTool(this._pilotsEl, () => {
-                let show = this._pilotsListEl.classList.toggle('in');
-                this._pilotsEl.classList.toggle(RegionMap.toolOnClass, show);
-                this._pilotsListKey = null;
-                this.updateTabTools();
-            });
             // dropdowns close on a click anywhere outside their tool (capture: tools and the map stop their clicks)
             this._outsideListener = e => this.closeDropdowns(e.target);
             document.addEventListener('pointerdown', this._outsideListener, {capture: true});

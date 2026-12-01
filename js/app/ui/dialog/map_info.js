@@ -9,8 +9,9 @@ define([
     'app/render',
     'app/counter',
     'bootbox',
-    'app/map/util'
-], ($, Init, Util, Render, Counter, bootbox, MapUtil) => {
+    'app/map/util',
+    'app/ui/region_map'
+], ($, Init, Util, Render, Counter, bootbox, MapUtil, RegionMap) => {
 
     'use strict';
 
@@ -704,6 +705,24 @@ define([
      * loads user info table into an element
      * @param mapData
      */
+    /**
+     * select a system by its CCP systemId and center on it
+     * -> region map: in the region view (also systems that are not on the map), else on the map if it is there
+     * @param mapId
+     * @param systemId  CCP systemId
+     */
+    let selectSystemByCCPId = (mapId, systemId) => {
+        let regionMap = RegionMap.getInstance(mapId);
+        if(regionMap && regionMap.focusSystem(systemId)){
+            return;
+        }
+        let systemData = MapUtil.getSystemData(mapId, systemId, 'systemId');
+        let mapEl = Util.getMapModule().getActiveMap();
+        if(systemData && mapEl && parseInt(mapEl.data('id')) === parseInt(mapId)){
+            Util.triggerMenuAction(mapEl, 'SelectSystem', {systemId: systemData.id});
+        }
+    };
+
     $.fn.initUsersInfoTable = function(mapData){
         let usersElement = $(this).empty();
 
@@ -871,6 +890,7 @@ define([
                     title: 'system',
                     orderable: true,
                     searchable: true,
+                    className: [config.tableCellLinkClass].join(' '),
                     data: 'log.system',
                     defaultContent: getLabelForUnknownData(),
                     render: {
@@ -881,6 +901,16 @@ define([
                             }
                             return value;
                         }
+                    },
+                    createdCell: function(cell, cellData, rowData, rowIndex, colIndex){
+                        // close the dialog, then select the system and center on it
+                        $(cell).on('click', function(e){
+                            let systemId = parseInt(Util.getObjVal(rowData, 'log.system.id'));
+                            if(systemId){
+                                $(cell).closest('.modal').modal('hide');
+                                selectSystemByCCPId(mapData.config.id, systemId);
+                            }
+                        });
                     }
                 },{
                     targets: 7,
