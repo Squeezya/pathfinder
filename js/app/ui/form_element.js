@@ -917,7 +917,7 @@ define([
      */
     $.fn.initSignatureConnectionSelect = function(options){
         let defaultConfig = {
-            minimumResultsForSearch: Infinity,
+            minimumResultsForSearch: 10,    // "Not connected" can list every system on the map
             width: '140px',
             dropdownParent: this.parents('.popover-content')
         };
