@@ -1740,7 +1740,7 @@ define([
                     let start = {x: node.x + cos * dotHalf, y: node.y + sin * dotHalf};
                     // label box, same anchoring as the drawn label
                     let lx = node.x + cos * (length + RegionMap.stubTagGap) * scale;
-                    let ly = node.y + sin * (length + 6) * scale + (sin > 0.5 ? 4 : (sin < -0.5 ? -2 : 0)) * scale;
+                    let ly = node.y + sin * (length + RegionMap.stubTagGap) * scale + (sin > 0.5 ? 4 : (sin < -0.5 ? -2 : 0)) * scale;
                     let x1 = cos > 0.35 ? lx : (cos < -0.35 ? lx - labelW : lx - labelW / 2);
                     let rect = {x1, y1: ly - labelH / 2, x2: x1 + labelW, y2: ly + labelH / 2};
 
@@ -1753,12 +1753,12 @@ define([
                             cost += 3;
                         }
                     }
-                    // tags keep a gap to each other: touching or overlapping costs more than a longer stub or a
-                    // direction next to the system's other stubs
+                    // tags keep a gap to each other: touching or overlapping is a last resort, more than crossing
+                    // gate lines or a stub over a dot
                     let padded = {x1: rect.x1 - tagGap, y1: rect.y1 - tagGap, x2: rect.x2 + tagGap, y2: rect.y2 + tagGap};
                     for(let other of rects){
                         if(overlap(padded, other) > 0){
-                            cost += 2 + 3 * overlap(rect, other) / (labelW * labelH);
+                            cost += 8 + 3 * overlap(rect, other) / (labelW * labelH);
                         }
                     }
                     for(let [p, q] of lines){
