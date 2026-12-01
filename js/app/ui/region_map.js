@@ -2626,7 +2626,9 @@ define([
                     return;
                 }
                 // card: select text, press buttons. No pan (pointer capture would stop the text selection)
+                // -> a press on the card is never a drag: clear the flag of the last pan, or the card buttons ignore the click
                 if(e.target.closest('.pf-region-map-whcard')){
+                    this._lastDragMoved = false;
                     return;
                 }
                 pointers.add(e.pointerId);
