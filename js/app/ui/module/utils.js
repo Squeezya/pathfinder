@@ -36,6 +36,22 @@ define([
         }
 
         /**
+         * format a lap/split like a stopwatch: M:SS.cc (H:MM:SS.cc from one hour)
+         * @param ms
+         * @returns {string}
+         */
+        static formatLap(ms){
+            let cs = Math.floor(Math.max(0, ms) / 10);
+            let c = cs % 100;
+            let total = Math.floor(cs / 100);
+            let sec = total % 60;
+            let min = Math.floor(total / 60) % 60;
+            let h = Math.floor(total / 3600);
+            let base = h ? `${h}:${UtilsModule.pad(min)}:${UtilsModule.pad(sec)}` : `${min}:${UtilsModule.pad(sec)}`;
+            return `${base}.${UtilsModule.pad(c)}`;
+        }
+
+        /**
          * elapsed time of a timer in ms
          * @param timer
          * @returns {number}
@@ -68,13 +84,27 @@ define([
             this._tableEl.append(this._tbodyEl);
 
             let addEl = this.el('div', 'pf-utils-add');
-            this._selectEl = this.el('select', 'form-control input-sm');
+            this._cat = 'mining';
+            this._pickerEl = this.el('div', 'pf-utils-picker');
+            this._pickerBtnEl = this.el('div', 'pf-utils-picker-btn form-control input-sm', {title: 'Activity icon'});
+            this._pickerBtnEl.onclick = e => {
+                e.stopPropagation();
+                this._pickerEl.classList.toggle('open');
+            };
+            let menuEl = this.el('div', 'pf-utils-picker-menu');
             for(let [key, cat] of Object.entries(this._config.categories)){
-                this._selectEl.append(this.el('option', '', {value: key, textContent: cat.label}));
+                let optEl = this.el('span', 'pf-utils-picker-opt', {title: cat.label});
+                optEl.append(this.newIconElement([cat.icon, 'fa-fw']));
+                optEl.onclick = () => this.selectCategory(key);
+                menuEl.append(optEl);
             }
+            this._pickerEl.append(this._pickerBtnEl, menuEl);
+            this._closePicker = () => this._pickerEl.classList.remove('open');
+            document.addEventListener('click', this._closePicker);
+            this.selectCategory(this._cat);
             this._inputEl = this.el('input', 'form-control input-sm', {
                 type: 'text',
-                placeholder: 'Name (optional), Enter to start',
+                placeholder: 'Name, then Enter to start',
                 maxLength: 30
             });
             this._inputEl.onkeydown = e => {
@@ -86,7 +116,7 @@ define([
             addIconEl.title = 'start timer';
             addIconEl.style.alignSelf = 'center';
             addIconEl.onclick = () => this.addTimer();
-            addEl.append(this._selectEl, this._inputEl, addIconEl);
+            addEl.append(this._pickerEl, this._inputEl, addIconEl);
 
             this._summaryEl = this.el('span', 'pf-utils-summary');
             let toolbarEl = this.newHeadlineToolbarElement();
@@ -121,6 +151,7 @@ define([
 
         beforeDestroy(){
             this.stopTicking();
+            document.removeEventListener('click', this._closePicker);
             super.beforeDestroy();
         }
 
@@ -134,8 +165,17 @@ define([
             return this._timers.find(t => t.id === id);
         }
 
+        selectCategory(key){
+            this._cat = key;
+            this._pickerBtnEl.replaceChildren(
+                this.newIconElement([this._config.categories[key].icon, 'fa-fw']),
+                this.newIconElement(['fa-caret-down', 'pf-utils-picker-caret'])
+            );
+            this._closePicker();
+        }
+
         addTimer(){
-            let cat = this._selectEl.value;
+            let cat = this._cat;
             this._timers.push({
                 id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
                 label: (this._inputEl.value || '').trim() || this._config.categories[cat].label,
@@ -235,15 +275,26 @@ define([
                 tr.append(iconTd, nameTd, timeTd, actionsTd);
                 rows.push(tr);
 
-                // last laps, newest first
-                if(timer.laps.length){
-                    let offset = Math.max(0, timer.laps.length - this._config.maxLapsShown);
-                    let text = timer.laps.slice(offset).map((total, i) => {
-                        let idx = offset + i;
-                        return `#${idx + 1} +${UtilsModule.formatDuration(total - (idx > 0 ? timer.laps[idx - 1] : 0))}`;
-                    }).reverse().join('   ');
-                    let lapTr = this.el('tr', 'pf-utils-laps');
-                    lapTr.append(this.el('td', '', {colSpan: 4, textContent: `Laps: ${text}`}));
+                // laps as a vertical list (newest first): lap number | lap time | overall time
+                // -> fastest / slowest lap are highlighted (3+ laps)
+                let splits = timer.laps.map((total, idx) => total - (idx > 0 ? timer.laps[idx - 1] : 0));
+                let fastest = Math.min(...splits);
+                let slowest = Math.max(...splits);
+                let offset = Math.max(0, timer.laps.length - this._config.maxLapsShown);
+                for(let idx = timer.laps.length - 1; idx >= offset; idx--){
+                    let lapTimeTd = this.el('td', 'pf-utils-cell-time', {textContent: UtilsModule.formatLap(splits[idx])});
+                    if(splits.length >= 3 && splits[idx] === fastest){
+                        lapTimeTd.classList.add('fastest');
+                    }else if(splits.length >= 3 && splits[idx] === slowest){
+                        lapTimeTd.classList.add('slowest');
+                    }
+                    let lapTr = this.el('tr', 'pf-utils-lap');
+                    lapTr.append(
+                        this.el('td'),
+                        this.el('td', '', {textContent: `Lap ${idx + 1}`}),
+                        lapTimeTd,
+                        this.el('td', 'pf-utils-cell-actions', {textContent: UtilsModule.formatLap(timer.laps[idx])})
+                    );
                     rows.push(lapTr);
                 }
             }
@@ -302,7 +353,7 @@ define([
         sortTargetAreas: ['a', 'b', 'c'],                   // sortable areas where module can be dragged into
         headline: 'Utils',
 
-        maxLapsShown: 3,
+        maxLapsShown: 5,
         categories: {
             mining:      {label: 'Mining',      icon: 'fa-gem'},
             exploration: {label: 'Exploration', icon: 'fa-satellite-dish'},
