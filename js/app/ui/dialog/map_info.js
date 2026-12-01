@@ -29,6 +29,7 @@ define([
         mapInfoSystemsId: 'pf-map-info-systems',                                // id for map info systems box
         mapInfoConnectionsId: 'pf-map-info-connections',                        // id for map info connections box
         mapInfoSignaturesId: 'pf-map-info-signatures',                          // id for map info signatures box
+        signatureGroupFilterClass: 'pf-map-info-signature-group-filter',        // class for signatures table group filter
         mapInfoUsersId: 'pf-map-info-users',                                    // id for map info users box
         mapInfoLogsId: 'pf-map-info-logs',                                      // id for map info logs box
 
@@ -701,6 +702,76 @@ define([
         }
     };
 
+    // signature groups selected in the signatures table group filter, kept while the page is open
+    let signatureGroupFilter = new Set();
+
+    /**
+     * signature group filter options: all groups + "unknown" (no group set)
+     * @returns {{value: number, text: string}[]}
+     */
+    let getSignatureGroupFilterOptions = () => Util.getSignatureGroupOptions('label').concat([{value: 0, text: 'Unknown'}]);
+
+    /**
+     * filter the signatures table by the selected groups (none selected: show all)
+     * @param tableApi
+     */
+    let applySignatureGroupFilter = tableApi => {
+        let labels = getSignatureGroupFilterOptions()
+            .filter(option => signatureGroupFilter.has(option.value))
+            .map(option => option.value ? $.fn.dataTable.util.escapeRegex(option.text) : '');
+        let search = labels.length ? '^(' + labels.join('|') + ')$' : '';
+        tableApi.column('group:name').search(search, true, false).draw();
+    };
+
+    /**
+     * group filter buttons for the signatures table
+     * @param getTableApi
+     * @returns {jQuery}
+     */
+    let getSignatureGroupFilterElement = getTableApi => {
+        let filterElement = $('<div>', {
+            class: ['btn-group', 'btn-group-xs', config.signatureGroupFilterClass].join(' ')
+        });
+
+        for(let option of getSignatureGroupFilterOptions()){
+            $('<button>', {
+                type: 'button',
+                class: ['btn', 'btn-default', signatureGroupFilter.has(option.value) ? 'active' : ''].join(' '),
+                'data-group': option.value
+            }).append(
+                $('<span>').text(option.text + ' '),
+                $('<span>', {class: 'txt-color txt-color-grayLight', 'data-count': ''}).text('0')
+            ).on('click', function(){
+                let button = $(this);
+                if(signatureGroupFilter.has(option.value)){
+                    signatureGroupFilter.delete(option.value);
+                }else{
+                    signatureGroupFilter.add(option.value);
+                }
+                button.toggleClass('active', signatureGroupFilter.has(option.value));
+                applySignatureGroupFilter(getTableApi());
+            }).appendTo(filterElement);
+        }
+
+        return filterElement;
+    };
+
+    /**
+     * update signature counts on the group filter buttons
+     * @param signaturesElement
+     * @param tableData
+     */
+    let updateSignatureGroupFilterCounts = (signaturesElement, tableData) => {
+        let counts = {};
+        for(let rowData of tableData){
+            let groupId = parseInt(rowData.groupId) || 0;
+            counts[groupId] = (counts[groupId] || 0) + 1;
+        }
+        signaturesElement.find('.' + config.signatureGroupFilterClass + ' button').each(function(){
+            $(this).find('[data-count]').text(counts[$(this).attr('data-group')] || 0);
+        });
+    };
+
     /**
      * build signature table rows: add system and label data to each signature
      * @param mapData        client map data, fallback for systems/connections that are not synced yet
@@ -761,7 +832,10 @@ define([
                 id: Util.getTableId(config.tableId, 'signatures', mapId),
                 class: ['compact', 'stripe', 'order-column', 'row-border'].join(' ')
             });
-            signaturesElement.append(signatureTable);
+            signaturesElement.append(
+                getSignatureGroupFilterElement(() => signatureTable.DataTable()).css('margin-bottom', '10px'),
+                signatureTable
+            );
 
             tableApi = signatureTable.DataTable({
                 pageLength: 20,
@@ -869,9 +943,11 @@ define([
             if(!isLatest()){
                 return;
             }
+            let tableData = getSignatureTableData(mapData, payload.data || []);
             tableApi.clear();
-            tableApi.rows.add(getSignatureTableData(mapData, payload.data || []));
-            tableApi.draw();
+            tableApi.rows.add(tableData);
+            updateSignatureGroupFilterCounts(signaturesElement, tableData);
+            applySignatureGroupFilter(tableApi);
             signaturesElement.hideLoadingAnimation();
         }).catch(payload => {
             if(isLatest()){
