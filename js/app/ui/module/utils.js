@@ -363,21 +363,19 @@ define([
             this.renderTimers();
         }
 
-        // save: stop the timer and keep it as a finished record (control buttons hidden, collapsed)
+        // save: stop the timer and keep it as a finished record (control buttons hidden)
         saveTimer(timer){
             if(timer.startedAt){
                 timer.acc = UtilsModule.elapsed(timer);
                 timer.startedAt = null;
             }
             timer.saved = true;
-            timer.collapsed = true;
             this.save();
             this.renderTimers();
         }
 
         reopenTimer(timer){
             timer.saved = false;
-            timer.collapsed = false;
             this.save();
             this.renderTimers();
         }
