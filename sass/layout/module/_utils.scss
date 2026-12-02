@@ -264,6 +264,12 @@
     td:nth-child(4) {
       color: colors.$gray-light;
     }
+
+    th:nth-child(5),
+    td:nth-child(5) {
+      width: 22px;
+      text-align: center;
+    }
   }
 
   .pf-utils-empty {
