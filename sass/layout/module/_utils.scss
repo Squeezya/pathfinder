@@ -40,7 +40,7 @@
 
   // countdowns ---------------------------------------------------------------------------------------------------------
   .pf-utils-cd-headline {
-    margin: 16px 0 8px;
+    margin: 10px 0 6px;
   }
 
   .pf-utils-cd-buttons {
@@ -55,20 +55,20 @@
 
   .pf-utils-cd-custom {
     display: flex;
-    gap: 6px;
-    margin-top: 6px;
+    align-items: center;
+    gap: 4px;
 
     input {
-      width: 80px;
+      width: 62px;
+      height: 22px;
+      padding: 1px 6px;
+      font-size: 11px;
 
       &.pf-utils-invalid {
         border-color: colors.$red;
       }
     }
 
-    .pf-module-icon-button {
-      align-self: center;
-    }
   }
 
   .pf-utils-cd-list {
