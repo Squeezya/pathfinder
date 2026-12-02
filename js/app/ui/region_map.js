@@ -2038,9 +2038,6 @@ define([
             for(let rect of this.getStubLabelRects()){
                 dots.push(Object.assign({weight: 0.5}, rect));
             }
-            let overlap = (a, b) => Math.max(0, Math.min(a.x2, b.x2) - Math.max(a.x1, b.x1)) *
-                Math.max(0, Math.min(a.y2, b.y2) - Math.max(a.y1, b.y1));
-            let angleDiff = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
 
             let cards = [...this._cardLayerEl.children];
 
@@ -2062,7 +2059,7 @@ define([
                     // every covered dot or wormhole label counts, whatever the zoom
                     let cost = 0;
                     for(let dot of near){
-                        if(overlap(rect, dot) > 0){
+                        if(RegionMap.rectOverlap(rect, dot) > 0){
                             // wormhole card: not over its own tag (a click on the tag closes the card) or its systems
                             let own = cardEl.pfConnectionId && (dot.connectionId === cardEl.pfConnectionId ||
                                 (cardEl.pfOwnNodes || []).includes(dot.node));
@@ -2070,7 +2067,7 @@ define([
                         }
                     }
                     for(let other of placed){
-                        cost += 2 * overlap(rect, other) / (w * h);
+                        cost += 2 * RegionMap.rectOverlap(rect, other) / (w * h);
                     }
                     // outside the visible area
                     if(view){
@@ -2079,7 +2076,7 @@ define([
                         cost += outside > 0 ? 3 + outside / w : 0;
                     }
                     // leader line along a gate line of this system
-                    if((node.angles || []).some(gateAngle => angleDiff(angle, gateAngle) < 0.35)){
+                    if((node.angles || []).some(gateAngle => RegionMap.angleDiff(angle, gateAngle) < 0.35)){
                         cost += 0.15;
                     }
                     // prefer right, then left, then up/down (cards are wide)
@@ -2150,8 +2147,6 @@ define([
             for(let rect of this._cardRects || []){
                 rects.push(Object.assign({weight: 3}, rect));
             }
-            let overlap = (a, b) => Math.max(0, Math.min(a.x2, b.x2) - Math.max(a.x1, b.x1)) *
-                Math.max(0, Math.min(a.y2, b.y2) - Math.max(a.y1, b.y1));
 
             // current location and selected system first, then systems with wormholes
             let rank = node => node.el.classList.contains('pf-region-map-node-current') ||
@@ -2193,7 +2188,7 @@ define([
                             // wormhole tags (connectionId): a margin, a label should not touch them either
                             let box = other.connectionId === undefined ? other : {
                                 x1: other.x1 - tagMargin, y1: other.y1 - tagMargin, x2: other.x2 + tagMargin, y2: other.y2 + tagMargin};
-                            cost += overlap(rect, box) * (other.weight || 1);
+                            cost += RegionMap.rectOverlap(rect, box) * (other.weight || 1);
                         }
                     }
                     if(cost < bestCost){
