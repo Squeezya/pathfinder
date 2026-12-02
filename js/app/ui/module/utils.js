@@ -99,11 +99,12 @@ define([
             };
             let cdCustomEl = this.el('div', 'pf-utils-cd-custom');
             cdCustomEl.append(this._cdMinutesEl, this.actionIcon('fa-plus', 'start countdown', () => this.addCustomCountdown()));
+            this._countdownBtnsEl.append(cdCustomEl);
             this._cdListEl = this.el('div', 'pf-utils-cd-list');
             clockAreaEl.append(
                 this.newHeadlineElement('EVE time'), this._clockTimeEl, this._clockMetaEl,
                 this.el('h5', 'pf-utils-cd-headline', {textContent: 'Countdowns'}),
-                this._countdownBtnsEl, cdCustomEl, this._cdListEl
+                this._countdownBtnsEl, this._cdListEl
             );
 
             // timers section ---------------------------------------------------------------------------------------
