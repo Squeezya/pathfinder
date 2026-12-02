@@ -89,7 +89,7 @@ define([
                 this._countdownBtnsEl.append(btnEl);
             }
             this._cdMinutesEl = this.el('input', 'form-control input-sm', {
-                type: 'number', min: 1, max: 600, placeholder: 'min', title: 'custom countdown in minutes'
+                type: 'text', maxLength: 10, placeholder: 'mm:ss', title: 'custom countdown: 1:30 = 1 min 30 s, 90s, 2m30s, or just minutes (5)'
             });
             this.isolateKeys(this._cdMinutesEl);
             this._cdMinutesEl.onkeydown = e => {
@@ -207,11 +207,33 @@ define([
             this.renderCountdowns();
         }
 
+        /**
+         * parse a typed duration to ms: "1:30" (m:ss), "1:02:03" (h:mm:ss), "90s", "2m30s", "1h", or plain minutes ("5")
+         * @param text
+         * @returns {number} 0 if invalid
+         */
+        static parseDuration(text){
+            text = (text || '').trim().toLowerCase().replace(/\s+/g, '');
+            let seconds = 0;
+            let m;
+            if((m = text.match(/^(\d+):(\d{1,2})(?::(\d{1,2}))?$/))){
+                seconds = m[3] !== undefined ? (+m[1] * 3600 + +m[2] * 60 + +m[3]) : (+m[1] * 60 + +m[2]);
+            }else if((m = text.match(/^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/)) && text){
+                seconds = (+m[1] || 0) * 3600 + (+m[2] || 0) * 60 + (+m[3] || 0);
+            }else if(/^\d+$/.test(text)){
+                seconds = +text * 60;
+            }
+            return seconds > 0 && seconds <= 36000 ? seconds * 1000 : 0;
+        }
+
         addCustomCountdown(){
-            let minutes = parseFloat(this._cdMinutesEl.value);
-            if(minutes > 0 && minutes <= 600){
-                this.addCountdown(`${minutes} min`, 'fa-stopwatch', Math.round(minutes * 60000));
+            let ms = UtilsModule.parseDuration(this._cdMinutesEl.value);
+            if(ms){
+                this.addCountdown(UtilsModule.formatDuration(ms), 'fa-stopwatch', ms);
                 this._cdMinutesEl.value = '';
+            }else{
+                this._cdMinutesEl.classList.add('pf-utils-invalid');
+                setTimeout(() => this._cdMinutesEl.classList.remove('pf-utils-invalid'), 800);
             }
         }
 
@@ -553,12 +575,10 @@ define([
 
         maxLapsShown: 5,
 
-        // quick countdown buttons: earliest time (seconds) until rats can show up / reinforce in a site
-        // -> adjust the values here, they are estimates
+        // quick countdown buttons (seconds). Only add values that are known in-game timers.
+        // Ghost site: shortest hidden timer seen is ~60 s (typically ~2 min), then a visible 30 s countdown
         countdownPresets: [
-            {label: 'Ghost site', icon: 'fa-ghost',        seconds: 10 * 60},
-            {label: 'Gas site',   icon: 'fa-cloud',        seconds: 5 * 60},
-            {label: 'Combat',     icon: 'fa-crosshairs',   seconds: 15 * 60}
+            {label: 'Ghost site', icon: 'fa-ghost', seconds: 60}
         ],
         categories: {
             mining:      {label: 'Mining',      icon: 'fa-gem'},

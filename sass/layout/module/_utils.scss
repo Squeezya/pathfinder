@@ -59,7 +59,11 @@
     margin-top: 6px;
 
     input {
-      width: 70px;
+      width: 80px;
+
+      &.pf-utils-invalid {
+        border-color: colors.$red;
+      }
     }
 
     .pf-module-icon-button {
