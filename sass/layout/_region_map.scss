@@ -275,6 +275,40 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
   }
 }
 
+// view tool dropdown: one button per option, check mark on the chosen ones
+.pf-region-map-viewmenu {
+  padding: 4px 0;
+
+  button {
+    display: block;
+    width: 100%;
+    padding: 4px 10px;
+    text-align: left;
+    color: colors.$gray-lighter;
+    background: none;
+    border: 0;
+
+    &:hover {
+      background: colors.$gray-dark;
+    }
+
+    .fa-check {
+      margin-left: 12px;
+      float: right;
+      visibility: hidden;
+    }
+
+    &.active .fa-check {
+      visibility: visible;
+    }
+  }
+
+  hr {
+    margin: 4px 0;
+    border-color: colors.$gray-dark;
+  }
+}
+
 // the tab bar is below the map tab content (z-index): above it while a dropdown is open
 .pf-map-tab-bar:has(.pf-region-map-dropdown.in) {
   z-index: 101;
@@ -377,58 +411,59 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
   // the node <g> carries the security band class (sets "color") -> dot uses currentColor
   // system names: only if zoomed in far enough (js toggles .pf-region-map-labels), on hover,
   // and for the current/selected system
-  .pf-region-map-svg:not(.pf-region-map-labels) .pf-region-map-node:not(:hover):not(.pf-region-map-node-current):not(.pf-region-map-node-active):not(.pf-region-map-node-ore) {
+  .pf-region-map-svg:not(.pf-region-map-labels) .pf-region-map-node:not(:hover):not(.pf-region-map-node-current):not(.pf-region-map-node-active):not(.pf-region-map-node-sites) {
     .pf-region-map-label {
       display: none;
     }
   }
 
-  // Ore view: cards (also zoomed out), wormholes hidden
-  .pf-region-map-orecard {
+  // site view: cards (also zoomed out), wormholes hidden
+  .pf-region-map-sitecard {
     text {
       font-size: 9px;
       fill: colors.$gray-lightest;
       stroke: none;
     }
 
-    .pf-region-map-orecard-bg {
+    .pf-region-map-sitecard-bg {
       fill: rgba($map-bg, 0.96);
       stroke: colors.$gray-light;
       stroke-width: 1;
     }
 
-    &.pf-region-map-orecard-top .pf-region-map-orecard-bg {
+    &.pf-region-map-sitecard-top .pf-region-map-sitecard-bg {
       stroke: colors.$yellow;
     }
 
-    .pf-region-map-orecard-name-top {
+    .pf-region-map-sitecard-name-top {
       fill: colors.$yellow;
       font-weight: bold;
     }
 
-    .pf-region-map-orecard-track {
+    .pf-region-map-sitecard-track {
       fill: rgba(colors.$gray-light, 0.35);
     }
 
     // age text in the time level color (over the text fill above)
     @each $level, $color in $time-levels {
-      .pf-region-map-orecard-age.pf-region-map-timefill-#{$level} {
+      .pf-region-map-sitecard-age.pf-region-map-timefill-#{$level} {
         fill: $color;
       }
     }
 
-    .pf-region-map-orecard-age {
+    .pf-region-map-sitecard-age {
       font-size: 8px;
     }
 
-    @each $ore, $color in (phased: #c58cff, a0: #5aa9ff, kylixium: #5fe0a0, icicle: #bff0ff, frontier: #ff9d4d, mercoxit: #ff6b6b) {
-      .pf-region-map-ore-#{$ore} {
+    @each $name, $color in (phased: #c58cff, a0: #5aa9ff, kylixium: #5fe0a0, icicle: #bff0ff, frontier: #ff9d4d,
+        mercoxit: #ff6b6b, combat: #ff6b6b, relic: #d9a066, data: #5aa9ff, gas: #7fe0d0) {
+      .pf-region-map-sitecolor-#{$name} {
         fill: $color;
       }
     }
   }
 
-  &.pf-region-map-ore {
+  &.pf-region-map-siteview {
     .pf-region-map-wormholes,
     .pf-region-map-whleaders,
     .pf-region-map-whcards,
