@@ -2661,7 +2661,8 @@ define([
          * -> systems on the map are selected by the map itself (updateSystemUserData(), map.js)
          */
         followLocation(){
-            let systemId = Util.getCurrentLocationData().id || 0;
+            // -> not getCurrentLocationData(): the header breadcrumb is updated later (animation)
+            let systemId = parseInt(Util.getCurrentCharacterData('log.system.id')) || 0;
             let node = this._layout ? this._layout.nodes.get(systemId) : null;
             if(!node || !this.isVisible() || this.getSystemElement(systemId) || systemId === this.getActiveSystemId()){
                 return;

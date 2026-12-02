@@ -1163,6 +1163,9 @@ define([
             data: {formData: {character: 1, selectLocation: value ? 1 : 0}},
             dataType: 'json'
         }).done(responseData => {
+            for(let error of responseData.error || []){
+                Util.showNotify({title: 'saveAccountSettings', text: error.message, type: 'error'});
+            }
             if(responseData.userData){
                 Util.setCurrentUserData(responseData.userData);
             }
@@ -1181,21 +1184,23 @@ define([
         let enabled = Boolean(Util.getObjVal(Init, 'character.autoLocationSelect'));
         let follow = enabled && Boolean(Util.getCurrentCharacterData('selectLocation'));
         let regionOnly = Util.isFollowRegionOnly();
-        let setState = (type, on, title) => {
-            $('.' + config.headFollowClass).find(`[data-follow="${type}"]`)
+        let buttons = $('.' + config.headFollowClass);
+        let setState = (type, on, disabled, title) => {
+            let button = buttons.find(`[data-follow="${type}"]`);
+            // an initialized tooltip (initHeaderTooltips()) keeps its text in "data-original-title"
+            button.attr(button.is('[data-original-title]') ? 'data-original-title' : 'title', title)
                 .toggleClass('btn-success', on)
                 .toggleClass('btn-default', !on)
-                .attr({'aria-pressed': String(on), title: title});
+                .prop('disabled', disabled)
+                .attr('aria-pressed', String(on));
         };
 
-        setState('selectLocation', follow, !enabled ? 'Follow is disabled for all characters' :
+        setState('selectLocation', follow, !enabled, !enabled ? 'Follow is disabled for all characters' :
             (follow ? 'Follow on: your current system gets selected after a jump' : 'Follow off: the selection stays after a jump'));
         // -> without "follow" it has no effect: not lit
-        setState('regionOnly', follow && regionOnly, regionOnly ?
+        setState('regionOnly', follow && regionOnly, !follow, regionOnly ?
             'Region only on: on region maps the selection stays when you leave the region' :
             'Region only off: follow into every system');
-        $('.' + config.headFollowClass).find('[data-follow="regionOnly"]').prop('disabled', !follow);
-        $('.' + config.headFollowClass).find('[data-follow="selectLocation"]').prop('disabled', !enabled);
     };
 
     /**
