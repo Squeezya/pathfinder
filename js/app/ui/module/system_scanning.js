@@ -230,6 +230,7 @@ define([
             let timeLevel = RegionMap.getTimeLevel(row);
             let barEl = Object.assign(document.createElement('div'), {className: this._config.timeBarClass});
             if(timeLevel){
+                barEl.classList.add(`${this._config.timeFillClass}-${timeLevel}`);       // elapsed part: faint
                 barEl.append(Object.assign(document.createElement('div'), {
                     className: `${this._config.timeFillClass} ${this._config.timeFillClass}-${timeLevel}`
                 }));
