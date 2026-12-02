@@ -104,6 +104,8 @@ define([
             Util.getLocalStore('map').getItem(this._mapId).then(data => {
                 if(data && data.regionSiteGroups){
                     this.setSiteGroups(data.regionSiteGroups);
+                }else if(data && data.regionOreView){
+                    this.setSiteGroups(['ore']);      // stored by the former Ore view toggle
                 }
             });
             this._legendButtonEl = newTool('fa-question', 'Legend');
