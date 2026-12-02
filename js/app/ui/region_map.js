@@ -2627,6 +2627,7 @@ define([
             this._viewBox = {x, y, w, h};
             if(userView){
                 this._userView = {x, y, w, h};
+                this.storeView();
             }
             this._svgEl.setAttribute('viewBox', `${x} ${y} ${w} ${h}`);
             this.applyScale();
@@ -2708,6 +2709,59 @@ define([
                     this.drawOverlays();
                 }
             }, RegionMap.relayoutDelay);
+        }
+
+        /**
+         * remember the view (pan/zoom) of this map for the next page load (not while maximized: own zoom)
+         */
+        storeView(){
+            // the first fit (before the stored view is read) is not a choice of the user
+            if(!this._sized || this._restoringView){
+                return;
+            }
+            let maximizedClass = MapUtil.config.mapAreaMaximizedClass;
+            if(maximizedClass && this._areaEl.classList.contains(maximizedClass)){
+                return;
+            }
+            clearTimeout(this._storeViewTimer);
+            this._storeViewTimer = setTimeout(() => {
+                if(this._userView){
+                    Util.getLocalStore('map').setItem(`${this._mapId}.regionView`, this._userView);
+                }
+            }, 500);
+        }
+
+        /**
+         * first real size: show the view stored by the last visit, else fit the whole region
+         * -> the stored view is fitted into the current size, centered (like a resize)
+         */
+        restoreView(){
+            this._restoringView = true;
+            Util.getLocalStore('map').getItem(this._mapId).then(data => {
+                this._restoringView = false;
+                let view = data && data.regionView;
+                let rect = this._svgEl.getBoundingClientRect();
+                if(!this._layout || !rect.width || !rect.height){
+                    return;
+                }
+                if(view && [view.x, view.y, view.w, view.h].every(Number.isFinite) && view.w > 0 && view.h > 0){
+                    let ratio = rect.width / rect.height;
+                    let w = view.w, h = view.h;
+                    if(w / h > ratio){
+                        h = w / ratio;
+                    }else{
+                        w = h * ratio;
+                    }
+                    this._unitsPerPx = 0;
+                    this.setViewBox(view.x + view.w / 2 - w / 2, view.y + view.h / 2 - h / 2, w, h, false);
+                    this._userView = view;
+                }else{
+                    this.fitView();
+                }
+            }, () => {
+                this._restoringView = false;
+                this.fitView();
+            });
         }
 
         /**
@@ -2958,9 +3012,12 @@ define([
                 if(!this._layout || !rect.width || !rect.height){
                     return;
                 }
+                if(this._restoringView){
+                    return;
+                }
                 if(!this._viewBox || !this._sized){
                     this._sized = true;
-                    this.fitView();
+                    this.restoreView();
                 }else{
                     let view = this._userView || this._viewBox;
                     let ratio = rect.width / rect.height;
