@@ -163,7 +163,7 @@ $wh-normal: #f0d040;
 $wh-reduced: #f07820;
 $wh-eol:    #ff4040;
 $wh-gone:   #7a7a7a;
-$wh-states: (new: $wh-new, normal: $wh-normal, reduced: $wh-reduced, eol: $wh-eol, gone: $wh-gone);
+$wh-states: (new: $wh-new, normal: $wh-normal, reduced: $wh-reduced, critical: $wh-eol, gone: $wh-gone);
 
 // time fill levels by the share of the lifetime left (wormhole tags, card rows, Scanning module)
 $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, eol: $wh-eol);
@@ -665,7 +665,7 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
     &.pf-region-map-wh-new .pf-region-map-whmark-glyph { stroke: $wh-new; }
     &.pf-region-map-wh-gone .pf-region-map-whmark-glyph { stroke: $wh-gone; }
     &.pf-region-map-wh-reduced .pf-region-map-whmark-glyph { stroke: $wh-reduced; }
-    &.pf-region-map-wh-eol {
+    &.pf-region-map-wh-critical {
       .pf-region-map-whmark-glyph { stroke: $wh-eol; }
       .pf-region-map-whmark .pf-region-map-icon-bg { animation: pf-region-map-wh-eol 1.6s ease-in-out infinite; }
     }

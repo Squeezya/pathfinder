@@ -1315,8 +1315,8 @@ define([
                 let state = 'normal';
                 if(left <= 0 && !eol && !critical){
                     state = 'gone';
-                }else if(eol || critical || left < RegionMap.whEolTime){
-                    state = 'eol';
+                }else if(critical){
+                    state = 'critical';
                 }else if(reduced){
                     state = 'reduced';
                 }else if(age < RegionMap.whNewAge){
@@ -2553,7 +2553,7 @@ define([
         }
 
         /**
-         * css class for a wormhole connection, by its "worst" type
+         * css class for a wormhole connection: color by mass state, dashed if marked EOL
          * @param connection
          * @returns {string}
          */
@@ -2572,14 +2572,14 @@ define([
         }
 
         /**
-         * wormhole state of a connection without a linked signature
+         * wormhole state (color) of a connection without a linked signature: mass, not time
          * @param connection
          * @returns {string}
          */
         static getConnectionState(connection){
             let types = connection.types;
-            if(types.some(type => type.startsWith('wh_eol')) || types.includes('wh_critical')){
-                return 'eol';
+            if(types.includes('wh_critical')){
+                return 'critical';
             }
             if(types.includes('wh_reduced')){
                 return 'reduced';
@@ -3800,11 +3800,11 @@ define([
                 ...[['new', `new: found in the last ${RegionMap.whNewAge / 3600}h`],
                     ['normal', 'wormhole'],
                     ['reduced', 'mass reduced'],
-                    ['eol', `end of life: under ${RegionMap.whEolTime / 3600}h left, marked EOL, or mass critical`],
+                    ['critical', 'mass critical'],
                     ['gone', 'probably closed (older than its lifetime): grey system icon and the card, no line']
                 ].map(([state, text]) => ['',
                     svgIcon(line(`pf-region-map-wh pf-region-map-wh-wh pf-region-map-whstate-${state}`, 'path')), `${text} (label, card and line color)`]),
-                ['', svgIcon(line('pf-region-map-wh pf-region-map-wh-wh pf-region-map-whstate-eol pf-region-map-wh-eol', 'path')), 'dashed: marked EOL (4h or 1h) on the connection'],
+                ['', svgIcon(line('pf-region-map-wh pf-region-map-wh-wh pf-region-map-whstate-normal pf-region-map-wh-eol', 'path')), 'dashed: marked EOL (4h or 1h) on the connection'],
                 ['Site view', RegionMap.getLegendSiteCard(), `the view button (left): cards with the valuable sites of the chosen group instead of wormholes, a line to their system. Gold: the best ones (Phased Field, A0, Fleet Staging, relic sites, Mykoserocin, C320/C540, ...), white: also worth it. The time since the last change or scan and its bar go from green to orange, hidden after ${RegionMap.siteMaxAge / 86400} days`, true],
                 // stargates
                 ['Stargates', svgIcon(line('pf-region-map-link pf-region-map-sec-0')), 'stargate in the constellation'],
@@ -4046,7 +4046,7 @@ define([
     RegionMap.whEolTime = 4 * 3600;                                 // s left: "end of life" (in-game EOL is the last 4h)
     RegionMap.whDefaultLifetime = 16;                               // h, lifetime if the wormhole type is unknown (K162)
     RegionMap.whClosedTag = 'closed?';                              // card tag of a probably closed wormhole
-    RegionMap.whStateOrder = ['eol', 'reduced', 'new', 'normal', 'gone']; // mark color of a system: first state found
+    RegionMap.whStateOrder = ['critical', 'reduced', 'new', 'normal', 'gone']; // mark color of a system: first state found
     RegionMap.whGlyphPath = 'M-0.8,0 A0.8,0.8 0 0,1 0.8,0 A1.6,1.6 0 0,1 -2.4,0 A2.4,2.4 0 0,1 2.4,0 A3.2,3.2 0 0,1 -4,0';
     RegionMap.cardScreenScale = 1.6;                                // wormhole card: screen px per base px (same size at any zoom)
     RegionMap.cardScreenScaleTouch = 1.75;                          // same on touch screens: bigger buttons
