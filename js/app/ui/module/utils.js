@@ -103,7 +103,6 @@ define([
             this._cdListEl = this.el('div', 'pf-utils-cd-list');
             clockAreaEl.append(
                 this.newHeadlineElement('EVE time'), this._clockTimeEl, this._clockMetaEl,
-                this.el('h5', 'pf-utils-cd-headline', {textContent: 'Countdowns'}),
                 this._countdownBtnsEl, this._cdListEl
             );
 
