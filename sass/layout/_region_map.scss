@@ -275,7 +275,7 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
   }
 }
 
-// view tool dropdown: one button per option, check mark on the chosen ones
+// view tool dropdown: one button per option with its number of entries, the chosen one highlighted
 .pf-region-map-viewmenu {
   padding: 4px 0;
 
@@ -292,14 +292,15 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
       background: colors.$gray-dark;
     }
 
-    .fa-check {
-      margin-left: 12px;
+    .pf-region-map-viewcount {
       float: right;
-      visibility: hidden;
+      margin-left: 16px;
+      color: colors.$gray-light;
     }
 
-    &.active .fa-check {
-      visibility: visible;
+    &.active {
+      color: colors.$yellow;
+      background: colors.$gray-darker;
     }
   }
 
@@ -411,10 +412,15 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
   // the node <g> carries the security band class (sets "color") -> dot uses currentColor
   // system names: only if zoomed in far enough (js toggles .pf-region-map-labels), on hover,
   // and for the current/selected system
-  .pf-region-map-svg:not(.pf-region-map-labels) .pf-region-map-node:not(:hover):not(.pf-region-map-node-current):not(.pf-region-map-node-active):not(.pf-region-map-node-sites) {
+  .pf-region-map-svg:not(.pf-region-map-labels) .pf-region-map-node:not(:hover):not(.pf-region-map-node-current):not(.pf-region-map-node-active) {
     .pf-region-map-label {
       display: none;
     }
+  }
+
+  // the site card has the system name
+  .pf-region-map-node-sites .pf-region-map-label {
+    display: none;
   }
 
   // site view: cards (also zoomed out), wormholes hidden
@@ -433,6 +439,11 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
 
     &.pf-region-map-sitecard-top .pf-region-map-sitecard-bg {
       stroke: colors.$yellow;
+    }
+
+    .pf-region-map-sitecard-title {
+      font-size: 10px;
+      font-weight: bold;
     }
 
     .pf-region-map-sitecard-name-top {
