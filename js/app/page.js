@@ -50,6 +50,8 @@ define([
         userCharacterImageClass: 'pf-head-user-character-image',                // class for "current user image"
 
         headActiveUsersClass: 'pf-head-active-users',                           // class for "active users" link
+
+        headFollowClass: 'pf-head-follow',                                      // class for 'follow' toggle buttons
         headProgramStatusClass: 'pf-head-program-status',                       // class for "program status" notification
 
         headMaxLocationHistoryBreadcrumbs: 3,                                   // max breadcrumb count for character log history
@@ -620,6 +622,19 @@ define([
                 Util.showNotify({title: 'Map tracking: ' + tracking, text: trackingText, type: trackingType}, false);
             });
 
+            // follow toggles
+            $('.' + config.headFollowClass).on('click', '[data-follow]', e => {
+                let button = e.currentTarget;
+                button.blur();
+                if(button.dataset.follow === 'regionOnly'){
+                    Util.setFollowRegionOnly(!Util.isFollowRegionOnly());
+                    updateHeaderFollowToggles();
+                }else{
+                    saveSelectLocation(button, !Util.getCurrentCharacterData('selectLocation'));
+                }
+            });
+            updateHeaderFollowToggles();
+
             // init all tooltips
             initHeaderTooltips($('#' + config.pageHeaderId));
 
@@ -1116,6 +1131,9 @@ define([
         if(changes.characterLogLocation){
             updateTasks.push(updateMapTrackingToggle(Boolean(Util.getCurrentCharacterData('logLocation'))));
         }
+        if(changes.characterId || changes.characterSelectLocation){
+            updateHeaderFollowToggles();
+        }
         if(changes.charactersIds){
             updateTasks.push(updateHeaderCharacterSwitch(changes.characterId));
         }
@@ -1130,6 +1148,54 @@ define([
         }
 
         return Promise.all(updateTasks);
+    };
+
+    /**
+     * save "auto select current location" (same setting as in the account settings dialog)
+     * @param button
+     * @param value
+     */
+    let saveSelectLocation = (button, value) => {
+        button.disabled = true;
+        $.ajax({
+            type: 'POST',
+            url: Init.path.saveUserConfig,
+            data: {formData: {character: 1, selectLocation: value ? 1 : 0}},
+            dataType: 'json'
+        }).done(responseData => {
+            if(responseData.userData){
+                Util.setCurrentUserData(responseData.userData);
+            }
+        }).fail((jqXHR, status, error) => {
+            Util.showNotify({title: jqXHR.status + ': saveAccountSettings', text: status + ' ' + error, type: 'error'});
+        }).always(() => {
+            button.disabled = false;
+            updateHeaderFollowToggles();
+        });
+    };
+
+    /**
+     * show the state of the "follow" toggles in header (green: on)
+     */
+    let updateHeaderFollowToggles = () => {
+        let enabled = Boolean(Util.getObjVal(Init, 'character.autoLocationSelect'));
+        let follow = enabled && Boolean(Util.getCurrentCharacterData('selectLocation'));
+        let regionOnly = Util.isFollowRegionOnly();
+        let setState = (type, on, title) => {
+            $('.' + config.headFollowClass).find(`[data-follow="${type}"]`)
+                .toggleClass('btn-success', on)
+                .toggleClass('btn-default', !on)
+                .attr({'aria-pressed': String(on), title: title});
+        };
+
+        setState('selectLocation', follow, !enabled ? 'Follow is disabled for all characters' :
+            (follow ? 'Follow on: your current system gets selected after a jump' : 'Follow off: the selection stays after a jump'));
+        // -> without "follow" it has no effect: not lit
+        setState('regionOnly', follow && regionOnly, regionOnly ?
+            'Region only on: on region maps the selection stays when you leave the region' :
+            'Region only off: follow into every system');
+        $('.' + config.headFollowClass).find('[data-follow="regionOnly"]').prop('disabled', !follow);
+        $('.' + config.headFollowClass).find('[data-follow="selectLocation"]').prop('disabled', !enabled);
     };
 
     /**

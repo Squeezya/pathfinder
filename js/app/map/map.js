@@ -201,8 +201,7 @@ define([
         if(
             currentUserIsHere &&
             !userWasHere &&
-            Boolean(Util.getObjVal(Init, 'character.autoLocationSelect')) &&
-            Boolean(Util.getCurrentCharacterData('selectLocation'))
+            Util.isFollowingTo(map.getContainer().data('id'), system.data('regionId'))
         ){
             Util.triggerMenuAction(map.getContainer(), 'SelectSystem', {systemId: system.data('id'), forceSelect: false});
         }
@@ -2622,54 +2621,6 @@ define([
     };
 
     /**
-     * check if there is an  focus() element found as parent of tabContentElement
-     * -> or if there is any other active UI element found (e.g. dialog, xEditable, Summernote)
-     * @param tabContentElement
-     * @returns {*}
-     */
-    let systemFormsActive = (tabContentElement) => {
-        let activeNode = null;
-        if(tabContentElement.length){
-            // tabContentElement exists ...
-            tabContentElement = tabContentElement[0];
-
-            // ... check for current active/focus() element and is not the default <body> element ...
-            if(
-                Util.isDomElement(document.activeElement) &&
-                document.activeElement !== document.body
-            ){
-                let activeElementTagName = document.activeElement.tagName.toLocaleLowerCase();
-
-                // ... check for active form elements ...
-                let isFormElement = ['input', 'select', 'textarea'].includes(activeElementTagName);
-                let isChildElement = tabContentElement.contains(document.activeElement);
-
-                if(isFormElement && isChildElement){
-                    activeNode = activeElementTagName;
-                }else{
-                    // ... check for open dialogs/xEditable elements ...
-                    if(Util.isDomElement(document.querySelector('.bootbox'))){
-                        activeNode = 'dialogOpen';
-                    }else if(Util.isDomElement(document.querySelector('.editable-open'))){
-                        activeNode = 'xEditableOpen';
-                    }else{
-                        // ... check for open Summernote editor
-                        let summernoteElement = tabContentElement.querySelector('.' + Util.config.summernoteClass);
-                        if(
-                            Util.isDomElement(summernoteElement) &&
-                            typeof $(summernoteElement).data().summernote === 'object'
-                        ){
-                            activeNode = 'SummernoteOpen';
-                        }
-                    }
-                }
-            }
-        }
-
-        return activeNode;
-    };
-
-    /**
      * characters in the systems of a region map (map systems and region systems), grouped by jump distance from the
      * current system: shortest path over map connections (wormholes, jump bridges) and stargate links, by EVE systemId.
      * Same format as Util.getNearByCharacterData()
@@ -3037,7 +2988,7 @@ define([
 
                 if(!select){
                     // ... select is NOT "forced" -> auto select system on jump
-                    let activeElement = systemFormsActive(MapUtil.getTabContentElementByMapElement(system));
+                    let activeElement = MapUtil.systemFormsActive(MapUtil.getTabContentElementByMapElement(system));
                     if(activeElement === null){
                         select = true;
                     }
