@@ -383,17 +383,49 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
     }
   }
 
-  // Ore view: site lines (also zoomed out), wormholes hidden
-  .pf-region-map-site {
-    fill: colors.$gray-lightest;
-    font-size: 10px;
-    stroke: $map-bg;
-    stroke-width: 3px;
-    paint-order: stroke;
+  // Ore view: cards (also zoomed out), wormholes hidden
+  .pf-region-map-orecard {
+    text {
+      font-size: 9px;
+      fill: colors.$gray-lightest;
+      stroke: none;
+    }
 
-    &.pf-region-map-site-top {
+    .pf-region-map-orecard-bg {
+      fill: rgba($map-bg, 0.96);
+      stroke: colors.$gray-light;
+      stroke-width: 1;
+    }
+
+    &.pf-region-map-orecard-top .pf-region-map-orecard-bg {
+      stroke: colors.$yellow;
+    }
+
+    .pf-region-map-orecard-name-top {
       fill: colors.$yellow;
       font-weight: bold;
+    }
+
+    .pf-region-map-orecard-track {
+      fill: rgba(colors.$gray-light, 0.35);
+    }
+
+    // time level colors (currentColor / fill of .pf-region-map-timefill-*)
+    @each $level, $color in $time-levels {
+      .pf-region-map-orecard-age.pf-region-map-timefill-#{$level},
+      .pf-region-map-orecard-fill.pf-region-map-timefill-#{$level} {
+        fill: $color;
+      }
+    }
+
+    .pf-region-map-orecard-age {
+      font-size: 8px;
+    }
+
+    @each $ore, $color in (phased: #c58cff, a0: #5aa9ff, kylixium: #5fe0a0, icicle: #bff0ff, frontier: #ff9d4d, mercoxit: #ff6b6b) {
+      .pf-region-map-ore-#{$ore} {
+        fill: $color;
+      }
     }
   }
 
