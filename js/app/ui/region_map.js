@@ -1315,6 +1315,8 @@ define([
                 let state = 'normal';
                 if(left <= 0 && !eol && !critical){
                     state = 'gone';
+                }else if(left < RegionMap.whClosingTime || RegionMap.isMarkedClosing(connectionTypes)){
+                    state = 'closing';          // whatever the mass
                 }else if(critical){
                     state = 'critical';
                 }else if(reduced){
@@ -2573,12 +2575,24 @@ define([
         }
 
         /**
-         * wormhole state (color) of a connection without a linked signature: mass, not time
+         * connection marked as almost closed: under 1h left (<1h) or past its end (0h)
+         * @param types     connection types
+         * @returns {boolean}
+         */
+        static isMarkedClosing(types){
+            return types.includes('wh_eol2') || types.includes('wh_eol3');
+        }
+
+        /**
+         * wormhole state (color) of a connection without a linked signature: mass, unless marked almost closed
          * @param connection
          * @returns {string}
          */
         static getConnectionState(connection){
             let types = connection.types;
+            if(RegionMap.isMarkedClosing(types)){
+                return 'closing';
+            }
             if(types.includes('wh_critical')){
                 return 'critical';
             }
@@ -3801,7 +3815,8 @@ define([
                 ...[['normal', 'mass stable'],
                     ['reduced', 'mass reduced'],
                     ['critical', 'mass critical'],
-                    ['gone', 'probably closed (older than its lifetime): grey system icon and the card, no line']
+                    ['closing', `almost closed: under ${RegionMap.whClosingTime / 3600}h left, or marked <1h or 0h, whatever the mass`],
+                    ['gone', 'probably closed (older than its lifetime): system icon and the card, no line']
                 ].map(([state, text]) => ['',
                     svgIcon(line(`pf-region-map-wh pf-region-map-wh-wh pf-region-map-whstate-${state}`, 'path')), `${text} (label, card and line color)`]),
                 ['', svgIcon(line('pf-region-map-wh pf-region-map-wh-wh pf-region-map-whstate-normal pf-region-map-wh-eol', 'path')), 'dashed: marked EOL (4h or 1h) on the connection'],
@@ -4043,9 +4058,10 @@ define([
         wh_eol3: {time: 0, updated: 'eolUpdated', button: '0h', report: '⌛ zombie'}
     };
     RegionMap.whEolTime = 4 * 3600;                                 // s left: "end of life" (in-game EOL is the last 4h)
+    RegionMap.whClosingTime = 3600;                                 // s left: "almost closed" (color)
     RegionMap.whDefaultLifetime = 16;                               // h, lifetime if the wormhole type is unknown (K162)
     RegionMap.whClosedTag = 'closed?';                              // card tag of a probably closed wormhole
-    RegionMap.whStateOrder = ['critical', 'reduced', 'normal', 'gone']; // mark color of a system: first state found
+    RegionMap.whStateOrder = ['closing', 'critical', 'reduced', 'normal', 'gone']; // mark color of a system: first state found
     RegionMap.whGlyphPath = 'M-0.8,0 A0.8,0.8 0 0,1 0.8,0 A1.6,1.6 0 0,1 -2.4,0 A2.4,2.4 0 0,1 2.4,0 A3.2,3.2 0 0,1 -4,0';
     RegionMap.cardScreenScale = 1.6;                                // wormhole card: screen px per base px (same size at any zoom)
     RegionMap.cardScreenScaleTouch = 1.75;                          // same on touch screens: bigger buttons
