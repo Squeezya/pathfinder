@@ -100,74 +100,129 @@
     }
   }
 
-  // timer table --------------------------------------------------------------------------------------------------------
-  .pf-utils-table {
-    width: 100%;
-    margin: 0;
+  // timer blocks ------------------------------------------------------------------------------------------------------
+  .pf-utils-timers {
     font-size: 11px;
-    table-layout: fixed;
+  }
 
-    td {
-      padding: 5px 0;
+  .pf-utils-timer {
+    padding: 8px 0;
+    border-top: 1px solid rgba(255, 255, 255, 0.06);
+
+    &:first-child {
+      border-top: none;
+      padding-top: 0;
+    }
+
+    &.saved .pf-utils-timer-icon {
+      color: colors.$orange;
+    }
+  }
+
+  .pf-utils-timer-head {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+
+  .pf-utils-timer-icon {
+    flex: 0 0 22px;
+    padding-top: 3px;
+    color: colors.$gray-light;
+  }
+
+  .pf-utils-timer-name {
+    flex: 1 1 auto;
+    min-width: 0;
+    font-size: 14px;
+    line-height: 1.3;
+    padding-top: 1px;
+
+    .pf-utils-name-btn {
+      display: inline;
+
+      .pf-utils-name-text {
+        overflow: visible;
+        white-space: normal;
+        overflow-wrap: anywhere;
+      }
+
+      .fa-pen {
+        margin-left: 6px;
+      }
+    }
+
+    .pf-utils-name-input {
+      height: 26px;
+      font-size: 13px;
+    }
+  }
+
+  .pf-utils-timer-actions {
+    flex: 0 0 auto;
+    white-space: nowrap;
+
+    .pf-module-icon-button {
+      margin-left: 4px;
+    }
+
+    // lap is the most used action: bigger hit area, separated from the others
+    .pf-utils-lap-btn {
+      font-size: 18px;
+      padding: 4px 8px;
+      margin: 0 14px 0 0;
       vertical-align: middle;
-      border-top: 1px solid rgba(255, 255, 255, 0.06);
+    }
+  }
+
+  // times below title and buttons
+  .pf-utils-timer-time {
+    margin: 2px 0 0 30px;
+    color: colors.$gray-light;
+    font-variant-numeric: tabular-nums;
+
+    .pf-utils-time-total {
+      font-size: 20px;
     }
 
-    tr:first-child td {
-      border-top: none;
+    .pf-utils-time-lap {
+      margin-left: 10px;
+      font-size: 11px;
+      opacity: 0.8;
     }
 
-    .pf-utils-cell-icon {
-      width: 22px;
-      color: colors.$gray-light;
+    &.running {
+      color: colors.$green;
     }
+  }
 
-    .pf-utils-cell-name {
-      padding-right: 10px;
-      overflow: hidden;
-    }
+  .pf-utils-timer .pf-utils-laps {
+    margin: 6px 0 0 30px;
+    width: calc(100% - 30px);
+  }
 
-    .pf-utils-cell-time {
-      width: 92px;
-      white-space: nowrap;
+  .pf-utils-timer-notes {
+    margin: 6px 0 0 30px;
 
-      .pf-utils-time-lap {
-        font-size: 11px;
-        opacity: 0.8;
+    .pf-utils-name-btn.multiline {
+      display: block;
+      color: colors.$gray-lighter;
+
+      .pf-utils-name-text {
+        overflow: visible;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
       }
 
-      padding-right: 8px;
-      text-align: right;
-      font-size: 14px;
-      font-variant-numeric: tabular-nums;
-      color: colors.$gray-light;
-
-      &.running {
-        color: colors.$green;
-      }
-    }
-
-    .pf-utils-cell-actions {
-      width: 140px;
-      white-space: nowrap;
-      text-align: right;
-
-      // lap is the most used action: bigger hit area, separated from reset / remove
-      .pf-utils-lap-btn {
-        font-size: 18px;
-        padding: 4px 8px;
-        margin: 0 14px 0 0;
-        vertical-align: middle;
-      }
-
-      .pf-module-icon-button {
-        margin-left: 4px;
+      .fa-pen {
+        float: right;
+        margin-top: 3px;
       }
     }
 
-    .pf-utils-laps-row td {
-      padding: 0 0 6px;
-      border-top: none;
+    .pf-utils-name-input {
+      height: auto;
+      resize: vertical;
     }
   }
 
