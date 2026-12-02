@@ -2044,8 +2044,8 @@ define([
                     btn.on('click', ev => {
                         ev.stopPropagation();
                         ev.preventDefault();
-                        let rowData = cellTableApi.row($(cell).closest('tr')).data();
-                        this.triggerCreateUnknownSystem(cellTableApi, cell, rowData);
+                        let rowData = tableApi.row($(cell).closest('tr')).data();
+                        this.triggerCreateUnknownSystem(tableApi, cell, rowData);
                     });
                 }
             });
