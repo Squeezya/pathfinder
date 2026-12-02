@@ -460,7 +460,10 @@ define([
                 });
 
                 let timeTd = this.el('td', 'pf-utils-cell-time');
-                this._timeEls.set(timer.id, timeTd);
+                let totalEl = this.el('div', 'pf-utils-time-total');
+                let lapEl = this.el('div', 'pf-utils-time-lap', {title: 'current lap'});
+                timeTd.append(totalEl, lapEl);
+                this._timeEls.set(timer.id, {timeTd, totalEl, lapEl});
 
                 let actionsTd = this.el('td', 'pf-utils-cell-actions');
                 actionsTd.append(
@@ -536,10 +539,13 @@ define([
             let running = 0;
             for(let timer of this._timers){
                 running += timer.startedAt ? 1 : 0;
-                let timeEl = this._timeEls && this._timeEls.get(timer.id);
-                if(timeEl){
-                    timeEl.textContent = UtilsModule.formatDuration(UtilsModule.elapsed(timer));
-                    timeEl.classList.toggle('running', !!timer.startedAt);
+                let els = this._timeEls && this._timeEls.get(timer.id);
+                if(els){
+                    let elapsed = UtilsModule.elapsed(timer);
+                    els.totalEl.textContent = UtilsModule.formatDuration(elapsed);
+                    els.timeTd.classList.toggle('running', !!timer.startedAt);
+                    // current (running) lap: time since the last lap mark
+                    els.lapEl.textContent = timer.laps.length ? `L${timer.laps.length + 1} ${UtilsModule.formatLap(elapsed - timer.laps[timer.laps.length - 1])}` : '';
                 }
             }
             this._summaryEl.textContent = this._timers.length ? `${running} running` : '';
