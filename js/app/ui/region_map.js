@@ -76,8 +76,8 @@ define([
                 iconEl.append(this._maximizeIconEl);
                 this._maximizeEl.firstChild.replaceChildren(iconEl);
             }
-            // view: wormholes, or the valuable sites of the chosen groups (stored per map). Icon: what is shown
-            this._siteGroups = new Set();
+            // view: wormholes, or the valuable sites of one group (stored per map). Icon: what is shown
+            this._siteGroup = '';
             this._viewEl = newTool(RegionMap.wormholeViewIcon, 'View');
             this._viewMenuEl = RegionMap.newViewMenu();
             this._viewEl.append(this._viewMenuEl);
@@ -91,22 +91,19 @@ define([
                 e.stopPropagation();
                 let buttonEl = e.target.closest('button');
                 if(buttonEl){
-                    let key = buttonEl.dataset.group;       // '': wormholes
-                    let groups = new Set(key ? this._siteGroups : []);
-                    if(key && !groups.delete(key)){
-                        groups.add(key);
-                    }
-                    this.setSiteGroups([...groups]);
-                    Util.getLocalStore('map').setItem(`${this._mapId}.regionSiteGroups`, [...groups]);
+                    this._viewMenuEl.classList.remove('in');
+                    this.setSiteGroup(buttonEl.dataset.group);     // '': wormholes
+                    Util.getLocalStore('map').setItem(`${this._mapId}.regionSiteGroup`, this._siteGroup);
                 }
             });
-            this.setSiteGroups([]);
+            this.setSiteGroup('');
             Util.getLocalStore('map').getItem(this._mapId).then(data => {
-                if(data && data.regionSiteGroups){
-                    this.setSiteGroups(data.regionSiteGroups);
-                }else if(data && data.regionOreView){
-                    this.setSiteGroups(['ore']);      // stored by the former Ore view toggle
+                // regionSiteGroups, regionOreView: stored by former versions
+                let key = Util.getObjVal(data || {}, 'regionSiteGroup');
+                if(typeof key !== 'string'){
+                    key = data && data.regionSiteGroups ? data.regionSiteGroups[0] : (data && data.regionOreView ? 'ore' : '');
                 }
+                this.setSiteGroup(key);
             });
             this._legendButtonEl = newTool('fa-question', 'Legend');
             this._mapToolEls = [this._viewEl, this._fitEl, this._maximizeEl, this._toggleEl, this._legendButtonEl].filter(el => el);
@@ -124,9 +121,11 @@ define([
             this._linkLayerEl = svgEl('g', {class: 'pf-region-map-links'});
             this._whLayerEl = svgEl('g', {class: 'pf-region-map-wormholes'});
             this._leaderLayerEl = svgEl('g', {class: 'pf-region-map-whleaders'});
+            this._siteLeaderLayerEl = svgEl('g', {class: 'pf-region-map-siteleaders'});
             this._nodeLayerEl = svgEl('g', {class: 'pf-region-map-nodes'});
             this._cardLayerEl = svgEl('g', {class: 'pf-region-map-whcards'});
-            this._svgEl.append(this._linkLayerEl, this._whLayerEl, this._leaderLayerEl, this._nodeLayerEl, this._cardLayerEl);
+            this._svgEl.append(this._linkLayerEl, this._whLayerEl, this._leaderLayerEl, this._siteLeaderLayerEl,
+                this._nodeLayerEl, this._cardLayerEl);
 
             // selected system outside the region: how it connects to the region
             this._selectedEl = Object.assign(document.createElement('div'), {className: 'pf-region-map-selected hidden'});
@@ -518,34 +517,30 @@ define([
             let option = (group, icon, label) => {
                 let buttonEl = Object.assign(document.createElement('button'), {type: 'button'});
                 buttonEl.dataset.group = group;
-                buttonEl.innerHTML = `<i class="fas fa-fw ${icon}"></i> ${label}<i class="fas fa-fw fa-check"></i>`;
+                buttonEl.innerHTML = `<i class="fas fa-fw ${icon}"></i> ${label}<span class="pf-region-map-viewcount"></span>`;
                 menuEl.append(buttonEl);
             };
             option('', RegionMap.wormholeViewIcon, 'Wormholes');
-            menuEl.append(Object.assign(document.createElement('hr'), {}));
+            menuEl.append(document.createElement('hr'));
             RegionMap.siteGroups.forEach(group => option(group.key, group.icon, `${group.label} sites`));
             return menuEl;
         }
 
         /**
-         * show the sites of these groups instead of wormholes. None: wormhole view
-         * @param keys  RegionMap.siteGroups keys
+         * show the sites of one group instead of wormholes
+         * @param key   RegionMap.siteGroups key, '': wormhole view
          */
-        setSiteGroups(keys){
-            let groups = RegionMap.siteGroups.filter(group => keys.includes(group.key));
-            this._siteGroups = new Set(groups.map(group => group.key));
+        setSiteGroup(key){
+            let group = RegionMap.siteGroups.find(siteGroup => siteGroup.key === key);
+            this._siteGroup = group ? group.key : '';
             if(this._wrapperEl){
-                this._wrapperEl.classList.toggle('pf-region-map-siteview', groups.length > 0);
+                this._wrapperEl.classList.toggle('pf-region-map-siteview', !!group);
             }
-            // tool: icon of the one group, layers for several
-            let icon = !groups.length ? RegionMap.wormholeViewIcon : (groups.length > 1 ? 'fa-layer-group' : groups[0].icon);
-            this._viewEl.firstChild.firstChild.className = `fas fa-fw ${icon}`;
-            this._viewEl.firstChild.setAttribute('aria-label',
-                `View: ${groups.map(group => `${group.label} sites`).join(', ') || 'Wormholes'}`);
-            this._viewEl.classList.toggle(RegionMap.toolOnClass, groups.length > 0);
+            this._viewEl.firstChild.firstChild.className = `fas fa-fw ${group ? group.icon : RegionMap.wormholeViewIcon}`;
+            this._viewEl.firstChild.setAttribute('aria-label', `View: ${group ? `${group.label} sites` : 'Wormholes'}`);
+            this._viewEl.classList.toggle(RegionMap.toolOnClass, !!group);
             for(let buttonEl of this._viewMenuEl.querySelectorAll('button')){
-                let key = buttonEl.dataset.group;
-                buttonEl.classList.toggle('active', key ? this._siteGroups.has(key) : !groups.length);
+                buttonEl.classList.toggle('active', buttonEl.dataset.group === this._siteGroup);
             }
             if(this._layout && !this._destroyed){
                 this.drawOverlays();
@@ -553,13 +548,23 @@ define([
         }
 
         /**
-         * valuable sites of a system in the chosen groups, one entry per name (see RegionMap.siteKinds)
+         * number of entries behind each view option: wormholes, valuable sites of each group
+         * @param counts    view option key ('': wormholes) => number
+         */
+        setViewCounts(counts){
+            for(let buttonEl of this._viewMenuEl.querySelectorAll('button')){
+                buttonEl.querySelector('.pf-region-map-viewcount').textContent = counts[buttonEl.dataset.group] || 0;
+            }
+        }
+
+        /**
+         * valuable sites of a system in one group, one entry per name (see RegionMap.siteKinds)
          * -> age: since the site changed or the system was last scanned, older than siteMaxAge: not shown
          * @param systemData
-         * @param groups    Set of RegionMap.siteGroups keys
+         * @param key       RegionMap.siteGroups key
          * @returns {{kind: Object, label: string, count: number, age: number}[]}
          */
-        static getSiteRows(systemData, groups){
+        static getSiteRows(systemData, key){
             let now = Date.now() / 1000;
             let lastScanned = Util.getObjVal(systemData || {}, 'lastScanned') || 0;
             let sites = (Util.getObjVal(systemData || {}, 'sites') || []).map(site => ({
@@ -570,8 +575,10 @@ define([
 
             let rows = new Map();       // label => row, in the order of siteKinds
             for(let kind of RegionMap.siteKinds){
-                let groupIds = RegionMap.siteGroups.filter(group => groups.has(group.key) && kind.groups.includes(group.key))
-                    .flatMap(group => group.ids);
+                if(!kind.groups.includes(key)){
+                    continue;
+                }
+                let groupIds = RegionMap.siteGroups.find(group => group.key === key).ids;
                 for(let site of sites){
                     let found = groupIds.includes(site.groupId) && site.name.match(kind.match);
                     if(found){
@@ -591,18 +598,19 @@ define([
          * and a bar with the time left until the row gets hidden
          * -> gold border: at least one top site
          * @param rows  see getSiteRows()
+         * @param title system name
          * @returns {SVGGElement}   drawn from y = 0, centered at x = 0, with pfW, pfH
          */
-        static newSiteCard(rows){
-            let pad = 5, rowH = 15, iconW = 12, gap = 8;
+        static newSiteCard(rows, title){
+            let pad = 5, titleH = 14, rowH = 15, iconW = 12, gap = 8;
             let items = rows.map(row => {
                 let name = row.label + (row.count > 1 ? ` ×${row.count}` : '');
                 let age = RegionMap.formatAge(row.age);
                 // bold names are wider than the measured font
                 return {row, name, age, w: iconW + RegionMap.getTextWidth(name, 9) * 1.1 + gap + RegionMap.getTextWidth(age, 8)};
             });
-            let w = Math.ceil(pad * 2 + Math.max(...items.map(item => item.w)));
-            let h = pad * 2 + rows.length * rowH - 2;
+            let w = Math.ceil(pad * 2 + Math.max(RegionMap.getTextWidth(title, 10) * 1.1, ...items.map(item => item.w)));
+            let h = pad * 2 + titleH + rows.length * rowH - 2;
             let left = -w / 2;
 
             let cardEl = svgEl('g', {class: 'pf-region-map-sitecard' +
@@ -613,8 +621,9 @@ define([
                 el.textContent = content;
                 cardEl.append(el);
             };
+            text('pf-region-map-sitecard-title', 0, pad + 8, title, {'text-anchor': 'middle'});
             items.forEach(({row, name, age}, i) => {
-                let y = pad + i * rowH;
+                let y = pad + titleH + i * rowH;
                 let timeLeft = 1 - row.age / RegionMap.siteMaxAge;
                 let level = timeLeft > 2 / 3 ? 'fresh' : (timeLeft > 1 / 3 ? 'mid' : 'late');
                 let barW = w - 2 * pad;
@@ -644,25 +653,22 @@ define([
             let kind = label => RegionMap.siteKinds.find(siteKind => siteKind.label === label);
             let cardEl = RegionMap.newSiteCard([
                 {kind: kind('Phased Field'), label: 'Phased Field', count: 1, age: 3 * 3600},
-                {kind: kind('Sanctum'), label: 'Sanctum', count: 2, age: 50 * 3600}
-            ]);
+                {kind: kind('L Kylixium'), label: 'L Kylixium', count: 2, age: 50 * 3600}
+            ], 'G-5EN2');
             return `<svg class="pf-region-map-legend-card" width="${cardEl.pfW * 1.2}" height="${cardEl.pfH * 1.2}" ` +
                 `viewBox="${-cardEl.pfW / 2} 0 ${cardEl.pfW} ${cardEl.pfH}">${cardEl.outerHTML}</svg>`;
         }
 
         /**
-         * (re)build the site card below the system name
-         * -> part of the label block: placeLabels() keeps it clear of other systems
+         * (re)build the site card of a system, instead of its name labels
+         * -> part of the label block: placed (with a leader line) by placeLabels()
          * @param node
          * @param rows  see getSiteRows()
          */
         setSiteCard(node, rows){
             node.labelBlockEl.querySelectorAll('.pf-region-map-sitecard').forEach(el => el.remove());
             if(rows.length){
-                let cardEl = RegionMap.newSiteCard(rows);
-                let y = RegionMap.dotRadius + (node.border || node.system.extra ? 30 : 19);
-                cardEl.setAttribute('transform', `translate(0,${y})`);
-                node.labelBlockEl.append(cardEl);
+                node.labelBlockEl.append(RegionMap.newSiteCard(rows, node.system.name));
                 this._nodeLayerEl.append(node.el);      // drawn above the other systems
             }
             node.el.classList.toggle('pf-region-map-node-sites', rows.length > 0);
@@ -920,6 +926,7 @@ define([
             this._nodeLayerEl.replaceChildren();
             this._whLayerEl.replaceChildren();
             this._leaderLayerEl.replaceChildren();
+            this._siteLeaderLayerEl.replaceChildren();
             this._cardLayerEl.replaceChildren();
 
             for(let node of nodes.values()){
@@ -2347,7 +2354,7 @@ define([
                 }
             }
             // site view: wormholes are hidden, they take no space
-            if(!this._siteGroups.size){
+            if(!this._siteGroup){
                 rects.push(...this.getStubLabelRects());
             }
             for(let rect of this._cardRects || []){
@@ -2357,11 +2364,12 @@ define([
             // current location and selected system first, then systems with wormholes
             let rank = node => node.el.classList.contains('pf-region-map-node-current') ||
                 node.el.classList.contains('pf-region-map-node-active') ? 0 :
-                (node.el.classList.contains(this._siteGroups.size ? 'pf-region-map-node-sites' : 'pf-region-map-node-wh') ? 1 : 2);
+                (node.el.classList.contains(this._siteGroup ? 'pf-region-map-node-sites' : 'pf-region-map-node-wh') ? 1 : 2);
             nodes.sort((a, b) => rank(a) - rank(b));
 
             let r = RegionMap.dotRadius;
             let tagMargin = 4 * scale;
+            this._siteLeaderLayerEl.replaceChildren();
             for(let node of nodes){
                 let blockEl = node.labelBlockEl;
                 if(!blockEl){
@@ -2377,7 +2385,8 @@ define([
                     continue;
                 }
                 let midY = -box.y - box.height / 2;
-                let candidates = [
+                let isCard = node.el.classList.contains('pf-region-map-node-sites');
+                let candidates = isCard ? RegionMap.getSiteCardOffsets(box) : [
                     [0, 0],                                         // below
                     [0, -(r + 3) - (box.y + box.height)],           // above
                     [r + 5 - box.x, midY],                          // right
@@ -2408,7 +2417,35 @@ define([
                 }
                 blockEl.setAttribute('transform', best[0] || best[1] ? `translate(${best[0]},${best[1]})` : '');
                 rects.push(best[2]);
+                if(isCard){
+                    // leader: dot edge -> closest point of the card
+                    let rect = best[2];
+                    let x = Math.min(Math.max(node.x, rect.x1), rect.x2);
+                    let y = Math.min(Math.max(node.y, rect.y1), rect.y2);
+                    let length = Math.hypot(x - node.x, y - node.y) || 1;
+                    this._siteLeaderLayerEl.append(svgEl('line', {
+                        class: 'pf-region-map-whleader',
+                        x1: node.x + (x - node.x) / length * r * scale, y1: node.y + (y - node.y) / length * r * scale,
+                        x2: x, y2: y
+                    }));
+                }
             }
+        }
+
+        /**
+         * spots for a site card around its system, closest first: a gap for the leader line
+         * @param box   card box relative to the system
+         * @returns {number[][]}    [dx, dy] offsets of the card
+         */
+        static getSiteCardOffsets(box){
+            let midX = -box.x - box.width / 2, midY = -box.y - box.height / 2;
+            return [16, 34, 56].flatMap(gap => {
+                let d = RegionMap.dotRadius + gap;
+                let below = d - box.y, above = -d - (box.y + box.height);
+                let right = d - box.x, left = -d - (box.x + box.width);
+                return [[midX, below], [midX, above], [right, midY], [left, midY],
+                    [right, below], [left, below], [right, above], [left, above]];
+            });
         }
 
         /**
@@ -2478,6 +2515,7 @@ define([
             let locationId = Util.getCurrentLocationData().id || 0;
             // wormhole state of linked signatures -> lines and cards use the same color as the icon
             let whStateByConnection = new Map();
+            let viewCounts = {};
             let whRowsByNode = new Map();       // node => card rows (wormhole signatures)
             let whSizeByConnection = new Map(); // connectionId => size of the linked signature's wormhole type
             let whGoneByConnection = new Map(); // connectionId => all linked signatures probably closed
@@ -2497,10 +2535,20 @@ define([
                 for(let level of RegionMap.scanLevels){
                     el.classList.toggle(`pf-region-map-scan-${level}`, level === scanLevel);
                 }
-                this.setSiteCard(node, RegionMap.getSiteRows(mapData.systems.get(systemId), this._siteGroups));
+                let siteRows = [];
+                let systemData = mapData.systems.get(systemId);
+                for(let group of RegionMap.siteGroups){
+                    let rows = RegionMap.getSiteRows(systemData, group.key);
+                    viewCounts[group.key] = rows.reduce((sum, row) => sum + row.count, viewCounts[group.key] || 0);
+                    if(group.key === this._siteGroup){
+                        siteRows = rows;
+                    }
+                }
+                this.setSiteCard(node, siteRows);
 
                 // wormholes (from signatures) ---------------------------------------------------------------------
                 let wormholes = RegionMap.getWormholes(mapData.systems.get(systemId), mapData);
+                viewCounts[''] = (viewCounts[''] || 0) + wormholes.length;
                 if(wormholes.length){
                     whRowsByNode.set(node, [...wormholes]);
                 }
@@ -2737,6 +2785,7 @@ define([
 
             // card of the clicked wormhole: that wormhole only (same row and buttons as the Scanning module)
             // -> not drawn while it is probably closed
+            this.setViewCounts(viewCounts);
             this._cardLayerEl.replaceChildren();
             if(whCard){
                 let cardEl = RegionMap.newWormholeCard(whCard.row, whCard.from);
@@ -3667,7 +3716,7 @@ define([
                 ].map(([state, text]) => ['',
                     svgIcon(line(`pf-region-map-wh pf-region-map-wh-wh pf-region-map-whstate-${state}`, 'path')), `${text} (label, card and line color)`]),
                 ['', svgIcon(line('pf-region-map-wh pf-region-map-wh-wh pf-region-map-whstate-eol pf-region-map-wh-eol', 'path')), 'dashed: marked EOL (4h or 1h) on the connection'],
-                ['Site view', RegionMap.getLegendSiteCard(), `the view button (left): cards with the valuable sites of the chosen groups instead of wormholes. Gold: the best ones (Phased Field, A0, Fleet Staging, relic sites, Mykoserocin, C320/C540, ...), white: also worth it. The time since the last change or scan and its bar go from green to orange, hidden after ${RegionMap.siteMaxAge / 86400} days`, true],
+                ['Site view', RegionMap.getLegendSiteCard(), `the view button (left): cards with the valuable sites of the chosen group instead of wormholes, a line to their system. Gold: the best ones (Phased Field, A0, Fleet Staging, relic sites, Mykoserocin, C320/C540, ...), white: also worth it. The time since the last change or scan and its bar go from green to orange, hidden after ${RegionMap.siteMaxAge / 86400} days`, true],
                 // stargates
                 ['Stargates', svgIcon(line('pf-region-map-link pf-region-map-sec-0')), 'stargate in the constellation'],
                 ['', svgIcon(line('pf-region-map-link pf-region-map-link-constellation pf-region-map-sec-0')), 'to another constellation or region'],
