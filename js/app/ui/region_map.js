@@ -2432,7 +2432,8 @@ define([
                     let leader = RegionMap.getSiteLeader(node, best[2], r * scale);
                     leaders.push(leader);
                     this._siteLeaderLayerEl.append(svgEl('line', {
-                        class: 'pf-region-map-whleader',
+                        class: 'pf-region-map-siteleader' + (blockEl.querySelector('.pf-region-map-sitecard-top') ?
+                            ' pf-region-map-siteleader-top' : ''),
                         x1: leader.a.x, y1: leader.a.y, x2: leader.b.x, y2: leader.b.y
                     }));
                 }

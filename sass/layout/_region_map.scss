@@ -423,6 +423,19 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
     display: none;
   }
 
+  // line from a system to its site card: dotted in the card's border color, not like the (solid) gate lines
+  .pf-region-map-siteleader {
+    stroke: colors.$gray-lightest;
+    stroke-width: 2.5;
+    stroke-linecap: round;
+    stroke-dasharray: 0.1 5;
+    pointer-events: none;
+
+    &.pf-region-map-siteleader-top {
+      stroke: colors.$yellow;
+    }
+  }
+
   // site view: cards (also zoomed out), wormholes hidden
   .pf-region-map-sitecard {
     text {
