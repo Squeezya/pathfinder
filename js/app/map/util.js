@@ -1544,21 +1544,16 @@ define([
                 data: false
             };
 
-            // no map scroll on zoomed maps -> scrollbar offset on zoomed maps does not work properly
-            // -> implementation would be difficult...
-            if(map.getZoom() === 1){
-                let mapElement = $(map.getContainer());
-                Util.getLocalStore('map').getItem(mapElement.data('id')).then(data => {
-                    if(data && data.scrollOffset){
-                        let areaMap = mapElement.closest('.' + Util.getMapTabContentAreaClass('map'));
-                        Scrollbar.scrollToPosition(areaMap, [data.scrollOffset.y, data.scrollOffset.x]);
-                    }
+            // the scroll offset is stored in px of the (zoomed) map, so it fits the stored zoom level
+            let mapElement = $(map.getContainer());
+            Util.getLocalStore('map').getItem(mapElement.data('id')).then(data => {
+                if(data && data.scrollOffset){
+                    let areaMap = mapElement.closest('.' + Util.getMapTabContentAreaClass('map'));
+                    Scrollbar.scrollToPosition(areaMap, [data.scrollOffset.y, data.scrollOffset.x]);
+                }
 
-                    resolve(payload);
-                });
-            }else{
                 resolve(payload);
-            }
+            });
         };
 
         return new Promise(scrollToDefaultPositionExecutor);
