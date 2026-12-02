@@ -578,7 +578,8 @@ define([
         // quick countdown buttons (seconds). Only add values that are known in-game timers.
         // Ghost site: shortest hidden timer seen is ~60 s (typically ~2 min), then a visible 30 s countdown
         countdownPresets: [
-            {label: 'Ghost site', icon: 'fa-ghost', seconds: 60}
+            {label: 'Ghost site', icon: 'fa-ghost', seconds: 60},
+            {label: 'WH gas site', icon: 'fa-cloud', seconds: 15 * 60}     // rats can appear after 15 min
         ],
         categories: {
             mining:      {label: 'Mining',      icon: 'fa-gem'},
