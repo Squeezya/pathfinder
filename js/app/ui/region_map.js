@@ -2371,7 +2371,7 @@ define([
             let tagMargin = 4 * scale;
             this._siteLeaderLayerEl.replaceChildren();
             let leaders = [];                       // of the site cards placed so far: {a, b}
-            let crossCost = (20 * scale) ** 2;      // a leader under a card or over another leader: reads as the wrong system
+            let crossCost = (20 * scale) ** 2;      // a label over the leader line of a site card
             for(let node of nodes){
                 let blockEl = node.labelBlockEl;
                 if(!blockEl){
@@ -2387,8 +2387,11 @@ define([
                     continue;
                 }
                 let midY = -box.y - box.height / 2;
-                let isCard = node.el.classList.contains('pf-region-map-node-sites');
-                let candidates = isCard ? RegionMap.getSiteCardOffsets(box) : [
+                if(node.el.classList.contains('pf-region-map-node-sites')){
+                    this.placeSiteCard(node, box, scale, rects, leaders);
+                    continue;
+                }
+                let candidates = [
                     [0, 0],                                         // below
                     [0, -(r + 3) - (box.y + box.height)],           // above
                     [r + 5 - box.x, midY],                          // right
@@ -2401,17 +2404,9 @@ define([
                         x2: node.x + (box.x + box.width + dx) * scale, y2: node.y + (box.y + box.height + dy) * scale
                     };
                     let cost = 0;
-                    let leader = isCard ? RegionMap.getSiteLeader(node, rect, r * scale) : null;
-                    cost += crossCost * leaders.filter(other => RegionMap.segmentHitsRect(other.a, other.b, rect) ||
-                        (leader && RegionMap.segmentsCross(leader.a, leader.b, other.a, other.b))).length;
+                    cost += crossCost * leaders.filter(other => RegionMap.segmentHitsRect(other.a, other.b, rect)).length;
                     for(let other of rects){
                         if(other.node !== node){
-                            // own leader: not through other cards, labels and dots (rects around its start: own marks)
-                            let start = leader && leader.a;
-                            if(start && !(start.x > other.x1 && start.x < other.x2 && start.y > other.y1 && start.y < other.y2) &&
-                                RegionMap.segmentHitsRect(start, leader.b, other)){
-                                cost += crossCost;
-                            }
                             // wormhole tags (connectionId): a margin, a label should not touch them either
                             let box = other.connectionId === undefined ? other : {
                                 x1: other.x1 - tagMargin, y1: other.y1 - tagMargin, x2: other.x2 + tagMargin, y2: other.y2 + tagMargin};
@@ -2428,16 +2423,87 @@ define([
                 }
                 blockEl.setAttribute('transform', best[0] || best[1] ? `translate(${best[0]},${best[1]})` : '');
                 rects.push(best[2]);
-                if(isCard){
-                    let leader = RegionMap.getSiteLeader(node, best[2], r * scale);
-                    leaders.push(leader);
-                    this._siteLeaderLayerEl.append(svgEl('line', {
-                        class: 'pf-region-map-siteleader' + (blockEl.querySelector('.pf-region-map-sitecard-top') ?
-                            ' pf-region-map-siteleader-top' : ''),
-                        x1: leader.a.x, y1: leader.a.y, x2: leader.b.x, y2: leader.b.y
-                    }));
-                }
             }
+        }
+
+        /**
+         * line from a system to its site card: dot edge -> closest point of the card
+         * @param node
+         * @param rect      card, svg units
+         * @param radius    dot radius, svg units
+         * @returns {{a: {x, y}, b: {x, y}}}
+         */
+        static getSiteLeader(node, rect, radius){
+            let b = {x: Math.min(Math.max(node.x, rect.x1), rect.x2), y: Math.min(Math.max(node.y, rect.y1), rect.y2)};
+            let length = Math.hypot(b.x - node.x, b.y - node.y) || 1;
+            return {a: {x: node.x + (b.x - node.x) / length * radius, y: node.y + (b.y - node.y) / length * radius}, b};
+        }
+
+        /**
+         * place a site card around its system and draw its leader line: the cheapest of many spots
+         * -> worst: a line through a system or card (reads as the card of that system), then covering things,
+         * then gate lines (a leader must not look like part of one), then the distance
+         * @param node
+         * @param box       label block box relative to the system, base px
+         * @param scale     node scale
+         * @param rects     obstacles so far (dots have a node), the card gets added
+         * @param leaders   leader lines so far, the card's one gets added
+         */
+        placeSiteCard(node, box, scale, rects, leaders){
+            let r = RegionMap.dotRadius;
+            let w = box.width, h = box.height;
+            let gates = this._gateSegments || [];
+            let others = rects.filter(other => other.node !== node);
+            let best = null;
+            [18, 30, 46, 66, 90].forEach((gap, ring) => {
+                for(let step = 0; step < 16; step++){
+                    let angle = step * Math.PI / 8;         // 0: right, clockwise
+                    // card center: its edge "gap" away from the dot, in this direction
+                    let cx = Math.cos(angle) * (r + gap + w / 2), cy = Math.sin(angle) * (r + gap + h / 2);
+                    let dx = cx - w / 2 - box.x, dy = cy - h / 2 - box.y;
+                    let rect = {
+                        x1: node.x + (cx - w / 2) * scale, y1: node.y + (cy - h / 2) * scale,
+                        x2: node.x + (cx + w / 2) * scale, y2: node.y + (cy + h / 2) * scale
+                    };
+                    let leader = RegionMap.getSiteLeader(node, rect, r * scale);
+                    let cost = ring * 0.6;
+                    for(let other of others){
+                        let overlap = RegionMap.rectOverlap(rect, other) / (w * h * scale * scale);
+                        if(overlap){
+                            cost += (other.node ? 12 : 8) + overlap * 20;
+                        }
+                        // rects around the start of the leader: marks of the own system
+                        let own = leader.a.x > other.x1 && leader.a.x < other.x2 && leader.a.y > other.y1 && leader.a.y < other.y2;
+                        if(!own && RegionMap.segmentHitsRect(leader.a, leader.b, other)){
+                            cost += 40;
+                        }
+                    }
+                    for(let other of leaders){
+                        cost += RegionMap.segmentHitsRect(other.a, other.b, rect) ? 20 : 0;
+                        cost += RegionMap.segmentsCross(leader.a, leader.b, other.a, other.b) ? 20 : 0;
+                    }
+                    for(let gate of gates){
+                        cost += RegionMap.segmentHitsRect(gate.a, gate.b, rect) ? 2 : 0;
+                        cost += RegionMap.segmentsCross(leader.a, leader.b, gate.a, gate.b) ? 2 : 0;
+                    }
+                    // leader along a gate line of this system
+                    if((node.angles || []).some(gateAngle => RegionMap.angleDiff(angle, gateAngle) < 0.35)){
+                        cost += 4;
+                    }
+                    if(!best || cost < best.cost){
+                        best = {cost, dx, dy, rect, leader};
+                    }
+                }
+            });
+
+            node.labelBlockEl.setAttribute('transform', `translate(${best.dx},${best.dy})`);
+            rects.push(best.rect);
+            leaders.push(best.leader);
+            this._siteLeaderLayerEl.append(svgEl('line', {
+                class: 'pf-region-map-siteleader' + (node.labelBlockEl.querySelector('.pf-region-map-sitecard-top') ?
+                    ' pf-region-map-siteleader-top' : ''),
+                x1: best.leader.a.x, y1: best.leader.a.y, x2: best.leader.b.x, y2: best.leader.b.y
+            }));
         }
 
         /**
