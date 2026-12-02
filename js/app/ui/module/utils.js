@@ -70,9 +70,7 @@ define([
 
         // ---- lifecycle --------------------------------------------------------------------------------------------
 
-        render(mapId, systemData){
-            this._systemData = systemData;
-
+        render(mapId){
             let bodyEl = this.el('div', `${this._config.bodyClassName} grid`);
 
             // clock section ----------------------------------------------------------------------------------------
@@ -637,7 +635,7 @@ define([
     };
 
     UtilsModule.isPlugin = true;                            // module is defined as 'plugin'
-    UtilsModule.scope = 'system';                           // module scope controls how module gets updated and what type of data is injected
+    UtilsModule.scope = 'global';                           // 'global': always shown with the map, no system selection needed
     UtilsModule.sortArea = 'a';                             // default sortable area
     UtilsModule.position = 20;                              // default sort/order position within sortable area
     UtilsModule.label = 'Utils';                            // static module label (e.g. description)
