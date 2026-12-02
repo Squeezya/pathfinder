@@ -41,9 +41,10 @@ define([
         /**
          * format a lap/split like a stopwatch: M:SS.cc (H:MM:SS.cc from one hour)
          * @param ms
+         * @param withCs   false: no centiseconds (for running values)
          * @returns {string}
          */
-        static formatLap(ms){
+        static formatLap(ms, withCs = true){
             let cs = Math.floor(Math.max(0, ms) / 10);
             let c = cs % 100;
             let total = Math.floor(cs / 100);
@@ -51,7 +52,7 @@ define([
             let min = Math.floor(total / 60) % 60;
             let h = Math.floor(total / 3600);
             let base = h ? `${h}:${UtilsModule.pad(min)}:${UtilsModule.pad(sec)}` : `${min}:${UtilsModule.pad(sec)}`;
-            return `${base}.${UtilsModule.pad(c)}`;
+            return withCs ? `${base}.${UtilsModule.pad(c)}` : base;
         }
 
         /**
@@ -467,8 +468,8 @@ define([
 
                 let actionsTd = this.el('td', 'pf-utils-cell-actions');
                 actionsTd.append(
-                    this.actionIcon(timer.startedAt ? 'fa-pause' : 'fa-play', timer.startedAt ? 'pause' : 'start', () => this.toggleTimer(timer)),
                     this.actionIcon('fa-flag', 'lap', () => this.lapTimer(timer), 'pf-utils-lap-btn'),
+                    this.actionIcon(timer.startedAt ? 'fa-pause' : 'fa-play', timer.startedAt ? 'pause' : 'start', () => this.toggleTimer(timer)),
                     this.actionIcon('fa-undo', 'reset', () => this.resetTimer(timer)),
                     this.actionIcon('fa-times', 'remove', () => this.removeTimer(timer))
                 );
@@ -545,7 +546,7 @@ define([
                     els.totalEl.textContent = UtilsModule.formatDuration(elapsed);
                     els.timeTd.classList.toggle('running', !!timer.startedAt);
                     // current (running) lap: time since the last lap mark
-                    els.lapEl.textContent = timer.laps.length ? `L${timer.laps.length + 1} ${UtilsModule.formatLap(elapsed - timer.laps[timer.laps.length - 1])}` : '';
+                    els.lapEl.textContent = timer.laps.length ? `L${timer.laps.length + 1} ${UtilsModule.formatLap(elapsed - timer.laps[timer.laps.length - 1], false)}` : '';
                 }
             }
             this._summaryEl.textContent = this._timers.length ? `${running} running` : '';
