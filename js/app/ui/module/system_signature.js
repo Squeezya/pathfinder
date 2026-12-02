@@ -1536,7 +1536,7 @@ define([
                     currentLocationData.id &&
                     currentLocationData.id !== this._systemData.systemId
                 ){
-                    warnings.push('This is not your current location, "' + currentLocationData.name + '".');
+                    warnings.push('This is not your current location, "' + Util.htmlEncode(currentLocationData.name) + '".');
                 }
 
                 // check if the paste looks like it belongs to another system
@@ -1560,7 +1560,7 @@ define([
                     if(connectedNames.length){
                         warnings.push('<span class="txt-color txt-color-danger">Lazy delete will remove ' +
                             (connectedNames.length === 1 ? 'this signature and its connection' : 'these signatures and their connections') +
-                            ': ' + connectedNames.join(', ') + '</span>');
+                            ': ' + Util.htmlEncode(connectedNames.join(', ')) + '</span>');
                     }
                 }
 
@@ -1568,7 +1568,7 @@ define([
                     let systemNameStr = (this._systemData.name === this._systemData.alias) ?
                         '"' + this._systemData.name + '"' :
                         '"' + this._systemData.alias + '" (' + this._systemData.name + ')';
-                    systemNameStr = '<span class="txt-color txt-color-warning">' + systemNameStr + '</span>';
+                    systemNameStr = '<span class="txt-color txt-color-warning">' + Util.htmlEncode(systemNameStr) + '</span>';
 
                     let msg = 'Update signatures in ' + systemNameStr + '?<br><br>' + warnings.join('<br><br>');
                     bootbox.confirm(msg, result => {
