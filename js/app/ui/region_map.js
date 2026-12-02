@@ -1319,8 +1319,6 @@ define([
                     state = 'critical';
                 }else if(reduced){
                     state = 'reduced';
-                }else if(age < RegionMap.whNewAge){
-                    state = 'new';
                 }
 
                 let sizeType = connectionTypes.find(type => type.startsWith('wh_jump_mass_'));
@@ -1763,7 +1761,7 @@ define([
         static getLegendCard(){
             let now = Math.floor(Date.now() / 1000);
             let cardEl = RegionMap.newWormholeCard({name: 'abc-123', label: 'C5 J115522', type: 'H296', size: 'L', used: 0.2,
-                mass: 'stable', state: 'new', born: now - 3 * 3600, closes: now + 21 * 3600, connectionId: 1}, 'G-5EN2');
+                mass: 'stable', state: 'normal', born: now - 3 * 3600, closes: now + 21 * 3600, connectionId: 1}, 'G-5EN2');
             return `<svg class="pf-region-map-legend-card" width="${cardEl.pfW * 1.2}" height="${cardEl.pfH * 1.2}" ` +
                 `viewBox="0 0 ${cardEl.pfW} ${cardEl.pfH}">${cardEl.outerHTML}</svg>`;
         }
@@ -2583,9 +2581,6 @@ define([
             }
             if(types.includes('wh_reduced')){
                 return 'reduced';
-            }
-            if(connection.created && Date.now() / 1000 - connection.created < RegionMap.whNewAge){
-                return 'new';
             }
             return 'normal';
         }
@@ -3797,8 +3792,7 @@ define([
                 ['', '<span class="pf-region-map-legend-size">&gt;1d &lt;1d &lt;4h &lt;1h</span>', 'lifetime seen in game (show info): at least 1 day, under 1 day, 4 hours, 1 hour left. ' +
                     'Counted from when it was set (>1d: at least 24h from then, ≥ before the time), so set it again when it changes'],
                 ['', '<span class="pf-region-map-legend-size">S M L XL</span>', 'size: largest ships that fit (small, medium, large, capitals)'],
-                ...[['new', `new: found in the last ${RegionMap.whNewAge / 3600}h`],
-                    ['normal', 'wormhole'],
+                ...[['normal', 'mass stable'],
                     ['reduced', 'mass reduced'],
                     ['critical', 'mass critical'],
                     ['gone', 'probably closed (older than its lifetime): grey system icon and the card, no line']
@@ -4027,7 +4021,6 @@ define([
     RegionMap.stubTagGap = 8;                                       // px between the stub end and its label tag
     RegionMap.stubTagPadX = 5;                                      // px tag padding around the label text
     RegionMap.stubTagPadY = 3;                                      // px tag padding above and below the label text
-    RegionMap.whNewAge = 2 * 3600;                                  // s since the wormhole sig was found: "new"
     // lifetime stages seen in game, least to most advanced -> type: time cap from when it was set, timestamp field,
     // card button and report text
     RegionMap.instances = new Map();                                // mapId => RegionMap (Scanning module, see getInstance())
@@ -4046,7 +4039,7 @@ define([
     RegionMap.whEolTime = 4 * 3600;                                 // s left: "end of life" (in-game EOL is the last 4h)
     RegionMap.whDefaultLifetime = 16;                               // h, lifetime if the wormhole type is unknown (K162)
     RegionMap.whClosedTag = 'closed?';                              // card tag of a probably closed wormhole
-    RegionMap.whStateOrder = ['critical', 'reduced', 'new', 'normal', 'gone']; // mark color of a system: first state found
+    RegionMap.whStateOrder = ['critical', 'reduced', 'normal', 'gone']; // mark color of a system: first state found
     RegionMap.whGlyphPath = 'M-0.8,0 A0.8,0.8 0 0,1 0.8,0 A1.6,1.6 0 0,1 -2.4,0 A2.4,2.4 0 0,1 2.4,0 A3.2,3.2 0 0,1 -4,0';
     RegionMap.cardScreenScale = 1.6;                                // wormhole card: screen px per base px (same size at any zoom)
     RegionMap.cardScreenScaleTouch = 1.75;                          // same on touch screens: bigger buttons
