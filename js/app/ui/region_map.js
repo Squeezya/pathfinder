@@ -522,9 +522,8 @@ define([
                 let found = sites.filter(site => kind.match.test(site.name));
                 if(found.length){
                     let age = Math.min(...found.map(site => site.age));
-                    let ageText = age < 3600 ? '<1h' : (age < 86400 ? `${Math.floor(age / 3600)}h` : `${Math.floor(age / 86400)}d`);
                     let count = found.length > 1 ? ` ×${found.length}` : '';
-                    labels.push({label: `${kind.label}${count} · ${ageText}`, top: kind.top});
+                    labels.push({label: `${kind.label}${count} · ${RegionMap.formatAge(age)}`, top: kind.top});
                 }
                 return labels;
             }, []);
