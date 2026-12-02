@@ -3545,6 +3545,11 @@ define([
                     mapElement.attr('data-scroll-left', this.mcs.left);
                     mapElement.attr('data-scroll-top', this.mcs.top);
 
+                    // a maximized map has its own zoom and scroll -> do not store it
+                    if(mapElement.closest('.' + MapUtil.config.mapAreaMaximizedClass).length){
+                        return;
+                    }
+
                     // store new map scrollOffset -> localDB
                     Util.getLocalStore('map').setItem(`${mapId}.scrollOffset`, {
                         x: Math.abs(this.mcs.left),
