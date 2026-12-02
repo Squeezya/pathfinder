@@ -898,6 +898,7 @@ define([
                             module.editableConnectionOnInit(cell);
                             module.editableConnectionOnShown(tableApi, cell);
                             module.editableConnectionOnSave(cell);
+                            module.editableConnectionOnRefresh(tableApi, cell);
 
                             $(cell).editable($.extend({
                                 mode: 'popup',
@@ -1953,6 +1954,75 @@ define([
         }
 
         /**
+         * enable Select2 for the "leads to" xEditable form
+         * @param tableApi
+         * @param editable
+         */
+        initConnectionSelect(tableApi, editable){
+            let inputField = editable.input.$input;
+
+            if(!$(tableApi.table().node()).hasClass(this._config.sigTablePrimaryClass)){
+                // we need the primary table API to get selected connections
+                let metaData = this.getTableMetaData(tableApi);
+                tableApi = this.getDataTableInstance(metaData.mapId, metaData.systemId, 'primary');
+            }
+
+            // Select2 init would work without passing select options as "data", Select2 would grap data from DOM
+            // -> We want to pass "meta" data for each option into Select2 for formatting
+            let selectOptions = Util.convertXEditableOptionsToSelect2(editable);
+
+            // for better UX, systems that are already linked to a wh signatures should be "disabled"
+            // -> and grouped into a new <optgroup>
+            let linkedConnectionIds = tableApi.column('connection:name').data().toArray();
+            linkedConnectionIds = linkedConnectionIds.filter(id => id > 0);
+
+            if(linkedConnectionIds.length){
+                let groupedSelectOptions = [];
+                let newSelectOptionGroupDisabled = [];
+                for(let selectOptionGroup of selectOptions){
+                    if(Array.isArray(selectOptionGroup.children)){
+                        let newSelectOptionGroup = [];
+                        for(let option of selectOptionGroup.children){
+                            if(!option.selected && linkedConnectionIds.includes(option.id)){
+                                // connection already linked -> move to "disabled" group
+                                option.disabled = true;
+                                newSelectOptionGroupDisabled.push(option);
+                            }else{
+                                // connection is available for link
+                                newSelectOptionGroup.push(option);
+                            }
+                        }
+
+                        if(newSelectOptionGroup.length){
+                            groupedSelectOptions.push({
+                                text: selectOptionGroup.text,
+                                children: newSelectOptionGroup
+                            });
+                        }
+                    }else{
+                        // option has no children -> is prepend (id = 0) option
+                        groupedSelectOptions.push(selectOptionGroup);
+                    }
+                }
+
+                if(newSelectOptionGroupDisabled.length){
+                    groupedSelectOptions.push({
+                        text: 'linked',
+                        children: newSelectOptionGroupDisabled
+                    });
+                }
+
+                selectOptions = groupedSelectOptions;
+            }
+
+            let options = {
+                data: selectOptions
+            };
+
+            inputField.addClass('pf-select2').initSignatureConnectionSelect(options);
+        }
+
+        /**
          * helper function - set 'shown' observer for xEditable connection cell
          * -> enable Select2 for xEditable form
          * @param tableApi
@@ -1960,70 +2030,8 @@ define([
          */
         editableConnectionOnShown(tableApi, cell){
             $(cell).on('shown', (e, editable) => {
+                this.initConnectionSelect(tableApi, editable);
                 let inputField = editable.input.$input;
-                // preserve a reference to the cell's owning tableApi before any reassignment;
-                // needed below for the "+ create unknown system" trigger row-data lookup
-                let cellTableApi = tableApi;
-
-                if(!$(tableApi.table().node()).hasClass(this._config.sigTablePrimaryClass)){
-                    // we need the primary table API to get selected connections
-                    let metaData = this.getTableMetaData(tableApi);
-                    tableApi = this.getDataTableInstance(metaData.mapId, metaData.systemId, 'primary');
-                }
-
-                // Select2 init would work without passing select options as "data", Select2 would grap data from DOM
-                // -> We want to pass "meta" data for each option into Select2 for formatting
-                let selectOptions = Util.convertXEditableOptionsToSelect2(editable);
-
-                // for better UX, systems that are already linked to a wh signatures should be "disabled"
-                // -> and grouped into a new <optgroup>
-                let linkedConnectionIds = tableApi.column('connection:name').data().toArray();
-                linkedConnectionIds = linkedConnectionIds.filter(id => id > 0);
-
-                if(linkedConnectionIds.length){
-                    let groupedSelectOptions = [];
-                    let newSelectOptionGroupDisabled = [];
-                    for(let selectOptionGroup of selectOptions){
-                        if(Array.isArray(selectOptionGroup.children)){
-                            let newSelectOptionGroup = [];
-                            for(let option of selectOptionGroup.children){
-                                if(!option.selected && linkedConnectionIds.includes(option.id)){
-                                    // connection already linked -> move to "disabled" group
-                                    option.disabled = true;
-                                    newSelectOptionGroupDisabled.push(option);
-                                }else{
-                                    // connection is available for link
-                                    newSelectOptionGroup.push(option);
-                                }
-                            }
-
-                            if(newSelectOptionGroup.length){
-                                groupedSelectOptions.push({
-                                    text: selectOptionGroup.text,
-                                    children: newSelectOptionGroup
-                                });
-                            }
-                        }else{
-                            // option has no children -> is prepend (id = 0) option
-                            groupedSelectOptions.push(selectOptionGroup);
-                        }
-                    }
-
-                    if(newSelectOptionGroupDisabled.length){
-                        groupedSelectOptions.push({
-                            text: 'linked',
-                            children: newSelectOptionGroupDisabled
-                        });
-                    }
-
-                    selectOptions = groupedSelectOptions;
-                }
-
-                let options = {
-                    data: selectOptions
-                };
-
-                inputField.addClass('pf-select2').initSignatureConnectionSelect(options);
 
                 // inject "+ create unknown system" trigger in the popover title bar
                 let popover = inputField.closest('.popover');
@@ -2041,6 +2049,58 @@ define([
                     });
                 }
             });
+        }
+
+        /**
+         * helper function - keep an open "leads to" popover in sync with the map
+         * -> a system added while it is open (e.g. after a jump) shows up without closing it
+         * -> the popover must not be hidden and shown again, Bootstrap´s delayed 'hide' would remove it
+         * @param tableApi
+         * @param cell
+         */
+        editableConnectionOnRefresh(tableApi, cell){
+            let getOptionsKey = editable => JSON.stringify(
+                editable.options.source(),
+                (key, value) => key === 'metaData' ? undefined : value
+            );
+            let tabContentEl = $();
+            let onMapUpdate = null;
+            let unbind = () => tabContentEl.off('pf:updateGlobalModules', onMapUpdate);
+
+            $(cell).on('shown', (e, editable) => {
+                let optionsKey = getOptionsKey(editable);
+                unbind();
+                // map data was updated and drawn
+                onMapUpdate = () => {
+                    let form = $(Util.getObjVal(editable, 'container.$form')).data('editableform');
+                    if(!cell.isConnected){
+                        unbind();
+                        return;
+                    }
+                    let newOptionsKey = getOptionsKey(editable);
+                    if((form && form.isSaving) || newOptionsKey === optionsKey){
+                        return;
+                    }
+                    optionsKey = newOptionsKey;
+
+                    let inputField = editable.input.$input;
+                    let isOpen = inputField.data('select2').isOpen();
+                    let searchSelector = '.select2-search__field';
+                    let searchTerm = inputField.closest('.popover').find(searchSelector).val();
+                    inputField.select2('destroy');
+                    this.initConnectionSelect(tableApi, editable);
+
+                    if(isOpen){
+                        inputField.select2('open');
+                        if(searchTerm){
+                            inputField.closest('.popover').find(searchSelector).val(searchTerm).trigger('input');
+                        }
+                    }
+                };
+                tabContentEl = $(cell).closest(`.${Util.config.mapTabContentClass}`).on('pf:updateGlobalModules', onMapUpdate);
+            });
+
+            $(cell).on('hidden', unbind);
         }
 
         /**
@@ -3071,13 +3131,17 @@ define([
                     // check whether "source" or "target" system is relevant for this connection
                     // -> hint "source" === 'target' --> loop
                     if(systemData.id !== connectionData.target){
-                        let targetSystemData = MapUtil.getSystemData(mapId, connectionData.target);
+                        // a system added moments ago is not in the cached map data until the next sync
+                        // -> fall back to the system element on the map
+                        let targetSystemData = MapUtil.getSystemData(mapId, connectionData.target) ||
+                            $(systemConnection.target).getSystemData();
                         if(targetSystemData){
                             // take target...
                             connectionOptions.push(getOption('target', connectionData, targetSystemData));
                         }
                     }else if(systemData.id !== connectionData.source){
-                        let sourceSystemData = MapUtil.getSystemData(mapId, connectionData.source);
+                        let sourceSystemData = MapUtil.getSystemData(mapId, connectionData.source) ||
+                            $(systemConnection.source).getSystemData();
                         if(sourceSystemData){
                             // take source...
                             connectionOptions.push(getOption('source', connectionData, sourceSystemData));
