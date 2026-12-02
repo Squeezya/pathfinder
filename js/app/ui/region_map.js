@@ -2370,6 +2370,8 @@ define([
             let r = RegionMap.dotRadius;
             let tagMargin = 4 * scale;
             this._siteLeaderLayerEl.replaceChildren();
+            let leaders = [];                       // of the site cards placed so far: {a, b}
+            let crossCost = (20 * scale) ** 2;      // a leader under a card or over another leader: reads as the wrong system
             for(let node of nodes){
                 let blockEl = node.labelBlockEl;
                 if(!blockEl){
@@ -2399,8 +2401,17 @@ define([
                         x2: node.x + (box.x + box.width + dx) * scale, y2: node.y + (box.y + box.height + dy) * scale
                     };
                     let cost = 0;
+                    let leader = isCard ? RegionMap.getSiteLeader(node, rect, r * scale) : null;
+                    cost += crossCost * leaders.filter(other => RegionMap.segmentHitsRect(other.a, other.b, rect) ||
+                        (leader && RegionMap.segmentsCross(leader.a, leader.b, other.a, other.b))).length;
                     for(let other of rects){
                         if(other.node !== node){
+                            // own leader: not through other cards, labels and dots (rects around its start: own marks)
+                            let start = leader && leader.a;
+                            if(start && !(start.x > other.x1 && start.x < other.x2 && start.y > other.y1 && start.y < other.y2) &&
+                                RegionMap.segmentHitsRect(start, leader.b, other)){
+                                cost += crossCost;
+                            }
                             // wormhole tags (connectionId): a margin, a label should not touch them either
                             let box = other.connectionId === undefined ? other : {
                                 x1: other.x1 - tagMargin, y1: other.y1 - tagMargin, x2: other.x2 + tagMargin, y2: other.y2 + tagMargin};
@@ -2418,18 +2429,27 @@ define([
                 blockEl.setAttribute('transform', best[0] || best[1] ? `translate(${best[0]},${best[1]})` : '');
                 rects.push(best[2]);
                 if(isCard){
-                    // leader: dot edge -> closest point of the card
-                    let rect = best[2];
-                    let x = Math.min(Math.max(node.x, rect.x1), rect.x2);
-                    let y = Math.min(Math.max(node.y, rect.y1), rect.y2);
-                    let length = Math.hypot(x - node.x, y - node.y) || 1;
+                    let leader = RegionMap.getSiteLeader(node, best[2], r * scale);
+                    leaders.push(leader);
                     this._siteLeaderLayerEl.append(svgEl('line', {
                         class: 'pf-region-map-whleader',
-                        x1: node.x + (x - node.x) / length * r * scale, y1: node.y + (y - node.y) / length * r * scale,
-                        x2: x, y2: y
+                        x1: leader.a.x, y1: leader.a.y, x2: leader.b.x, y2: leader.b.y
                     }));
                 }
             }
+        }
+
+        /**
+         * line from a system to its site card: dot edge -> closest point of the card
+         * @param node
+         * @param rect      card, svg units
+         * @param radius    dot radius, svg units
+         * @returns {{a: {x, y}, b: {x, y}}}
+         */
+        static getSiteLeader(node, rect, radius){
+            let b = {x: Math.min(Math.max(node.x, rect.x1), rect.x2), y: Math.min(Math.max(node.y, rect.y1), rect.y2)};
+            let length = Math.hypot(b.x - node.x, b.y - node.y) || 1;
+            return {a: {x: node.x + (b.x - node.x) / length * radius, y: node.y + (b.y - node.y) / length * radius}, b};
         }
 
         /**
@@ -2439,7 +2459,7 @@ define([
          */
         static getSiteCardOffsets(box){
             let midX = -box.x - box.width / 2, midY = -box.y - box.height / 2;
-            return [16, 34, 56].flatMap(gap => {
+            return [16, 34, 56, 80].flatMap(gap => {
                 let d = RegionMap.dotRadius + gap;
                 let below = d - box.y, above = -d - (box.y + box.height);
                 let right = d - box.x, left = -d - (box.x + box.width);
