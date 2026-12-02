@@ -194,6 +194,23 @@
     &.running {
       color: colors.$green;
     }
+
+    // collapsed: inside the header, next to the title
+    &.small {
+      flex: 0 0 auto;
+      margin: 0;
+      padding-top: 3px;
+      white-space: nowrap;
+
+      .pf-utils-time-total {
+        font-size: 11px;
+      }
+
+      .pf-utils-time-lap {
+        margin-left: 6px;
+        font-size: 9px;
+      }
+    }
   }
 
   .pf-utils-timer .pf-utils-laps {
