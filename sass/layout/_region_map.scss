@@ -377,7 +377,7 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
   // the node <g> carries the security band class (sets "color") -> dot uses currentColor
   // system names: only if zoomed in far enough (js toggles .pf-region-map-labels), on hover,
   // and for the current/selected system
-  .pf-region-map-svg:not(.pf-region-map-labels) .pf-region-map-node:not(:hover):not(.pf-region-map-node-current):not(.pf-region-map-node-active) {
+  .pf-region-map-svg:not(.pf-region-map-labels) .pf-region-map-node:not(:hover):not(.pf-region-map-node-current):not(.pf-region-map-node-active):not(.pf-region-map-node-ore) {
     .pf-region-map-label {
       display: none;
     }
@@ -410,10 +410,9 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
       fill: rgba(colors.$gray-light, 0.35);
     }
 
-    // time level colors (currentColor / fill of .pf-region-map-timefill-*)
+    // age text in the time level color (over the text fill above)
     @each $level, $color in $time-levels {
-      .pf-region-map-orecard-age.pf-region-map-timefill-#{$level},
-      .pf-region-map-orecard-fill.pf-region-map-timefill-#{$level} {
+      .pf-region-map-orecard-age.pf-region-map-timefill-#{$level} {
         fill: $color;
       }
     }
