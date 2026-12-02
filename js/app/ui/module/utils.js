@@ -398,6 +398,9 @@ define([
         }
 
         removeTimer(timer){
+            if(timer.saved){
+                return;
+            }
             this._timers = this._timers.filter(t => t !== timer);
             this.save();
             this.renderTimers();
@@ -510,16 +513,18 @@ define([
                     this.actionIcon('fa-flag', 'lap', () => this.lapTimer(timer), 'pf-utils-lap-btn'),
                     this.actionIcon(timer.startedAt ? 'fa-pause' : 'fa-play', timer.startedAt ? 'pause' : 'start', () => this.toggleTimer(timer)),
                     this.actionIcon('fa-undo', 'reset', () => this.resetTimer(timer)),
-                    this.actionIcon('fa-save', 'save: stop and keep as a finished record', () => this.saveTimer(timer))
+                    this.actionIcon('fa-lock', 'lock: stop and keep as a finished record', () => this.saveTimer(timer))
                 );
             }else{
                 actionsEl.append(this.actionIcon('fa-lock-open', 'reopen (show the buttons again)', () => this.reopenTimer(timer)));
             }
             actionsEl.append(
-                this.actionIcon(timer.collapsed ? 'fa-chevron-down' : 'fa-chevron-up', timer.collapsed ? 'expand' : 'collapse', () => this.toggleCollapse(timer)),
-                this.actionIcon('fa-times', 'remove', () => this.removeTimer(timer))
+                this.actionIcon(timer.collapsed ? 'fa-chevron-down' : 'fa-chevron-up', timer.collapsed ? 'expand' : 'collapse', () => this.toggleCollapse(timer))
             );
-            headEl.append(iconEl, nameEl, actionsEl);
+            // locked timers can not be removed (reopen first)
+            if(!timer.saved){
+                actionsEl.append(this.actionIcon('fa-times', 'remove', () => this.removeTimer(timer)));
+            }
 
             // times below title and buttons
             let timeEl = this.el('div', 'pf-utils-timer-time');
@@ -528,7 +533,15 @@ define([
             timeEl.append(totalEl, lapEl);
             this._timeEls.set(timer.id, {timeEl, totalEl, lapEl});
 
-            blockEl.append(headEl, timeEl);
+            if(timer.collapsed){
+                // collapsed: small times right next to the title
+                timeEl.classList.add('small');
+                headEl.append(iconEl, nameEl, timeEl, actionsEl);
+                blockEl.append(headEl);
+            }else{
+                headEl.append(iconEl, nameEl, actionsEl);
+                blockEl.append(headEl, timeEl);
+            }
 
             if(!timer.collapsed){
                 if(timer.laps.length){
@@ -575,7 +588,9 @@ define([
                 }
 
                 let lapDelTd = this.el('td', 'pf-utils-lap-del');
-                lapDelTd.append(this.actionIcon('fa-times', 'delete lap', () => this.deleteLap(timer, idx)));
+                if(!timer.saved){
+                    lapDelTd.append(this.actionIcon('fa-times', 'delete lap', () => this.deleteLap(timer, idx)));
+                }
 
                 let lapTr = this.el('tr');
                 lapTr.append(
