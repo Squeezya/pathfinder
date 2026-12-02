@@ -1717,7 +1717,9 @@ define([
                 // time left of the whole lifetime, colored by the time left (see getTimeLevel())
                 y += 2;
                 let timeLevel = RegionMap.getTimeLevel(row);
-                cardEl.append(svgEl('rect', {class: 'pf-region-map-whcard-track', x: pad, y, width: innerW, height: 4, rx: 2}));
+                // -> track (elapsed time): faint in the same color, so the color shows even with little time left
+                let trackClass = 'pf-region-map-whcard-track' + (timeLevel ? ` pf-region-map-timefill-${timeLevel}` : '');
+                cardEl.append(svgEl('rect', {class: trackClass, x: pad, y, width: innerW, height: 4, rx: 2}));
                 if(timeLevel && row.used !== null){
                     cardEl.append(svgEl('rect', {class: `pf-region-map-whcard-fill pf-region-map-timefill-${timeLevel}`,
                         x: pad, y, width: Math.max(0, innerW * (1 - row.used)), height: 4, rx: 2}));
@@ -2180,6 +2182,7 @@ define([
                 setRect(stubEl.pfTagEl, rect);
                 // time left: fill from the left, same box, as wide as the share of the lifetime left
                 if(stubEl.pfFillEl){
+                    setRect(stubEl.pfTrackEl, rect);
                     setRect(stubEl.pfFillEl, Object.assign({}, rect, {width: Math.max(0, rect.width * stubEl.pfTimeLeft)}));
                 }
                 stubEl.pfTagFitted = true;
@@ -2794,6 +2797,9 @@ define([
                     // time left of the lifetime: fill from the left, shrinking, colored by the time left (see getTimeLevel())
                     let timeLevel = row ? RegionMap.getTimeLevel(row) : '';
                     let fillEl = timeLevel ? svgEl('rect', {class: `pf-region-map-wh-tagfill pf-region-map-timefill-${timeLevel}`, rx: 4, ry: 4}) : null;
+                    // elapsed part: the whole tag, faint in the same color
+                    let trackEl = timeLevel ? svgEl('rect', {class: `pf-region-map-wh-tagtrack pf-region-map-timefill-${timeLevel}`, rx: 4, ry: 4}) : null;
+                    groupEl.pfTrackEl = trackEl;
                     groupEl.pfFillEl = fillEl;
                     groupEl.pfTimeLeft = row && row.used !== null ? 1 - row.used : 0;
                     if(connection.id === this._whCardConnectionId){
@@ -2822,7 +2828,7 @@ define([
                         svgEl('line', {x1: 0, y1: 0, x2: x2, y2: y2}),
                         svgEl('circle', {cx: x2, cy: y2, r: 3}),
                         tagEl,
-                        ...(fillEl ? [fillEl] : []),
+                        ...(fillEl ? [trackEl, fillEl] : []),
                         textEl
                     );
                     this._whLayerEl.append(groupEl);
