@@ -356,6 +356,14 @@ define([
             this.renderTimers();
         }
 
+        // remove one lap: the other totals stay, its split time is merged into the following lap
+        deleteLap(timer, idx){
+            timer.laps.splice(idx, 1);
+            timer.lapNames.splice(idx, 1);
+            this.save();
+            this.renderTimers();
+        }
+
         resetTimer(timer){
             timer.acc = 0;
             timer.startedAt = timer.startedAt ? Date.now() : null;
@@ -487,7 +495,7 @@ define([
 
                     let lapTableEl = this.el('table', 'pf-utils-laps');
                     let headTr = this.el('tr', 'pf-utils-laps-head');
-                    ['Lap', 'Name', 'Lap time', 'Total'].forEach(text => headTr.append(this.el('th', '', {textContent: text})));
+                    ['Lap', 'Name', 'Lap time', 'Total', ''].forEach(text => headTr.append(this.el('th', '', {textContent: text})));
                     lapTableEl.append(headTr);
 
                     for(let idx = timer.laps.length - 1; idx >= offset; idx--){
@@ -505,12 +513,16 @@ define([
                             lapTimeTd.classList.add('slowest');
                         }
 
+                        let lapDelTd = this.el('td', 'pf-utils-lap-del');
+                        lapDelTd.append(this.actionIcon('fa-times', 'delete lap', () => this.deleteLap(timer, idx)));
+
                         let lapTr = this.el('tr');
                         lapTr.append(
                             this.el('td', 'pf-utils-lap-no', {textContent: `Lap ${idx + 1}`}),
                             lapNameTd,
                             lapTimeTd,
-                            this.el('td', 'pf-utils-lap-total', {textContent: UtilsModule.formatLap(timer.laps[idx])})
+                            this.el('td', 'pf-utils-lap-total', {textContent: UtilsModule.formatLap(timer.laps[idx])}),
+                            lapDelTd
                         );
                         lapTableEl.append(lapTr);
                     }
