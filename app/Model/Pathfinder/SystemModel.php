@@ -35,12 +35,16 @@ class SystemModel extends AbstractMapTrackingModel {
      * signature groupId of wormholes
      */
     const SIGNATURE_GROUP_WORMHOLE          = 5;
-    const SIGNATURE_GROUP_ORE               = 6;
 
     /**
      * signature groupIds of anomalies (no probes needed): combat, ore
      */
     const SIGNATURE_GROUPS_ANOMALY          = [1, 6];
+
+    /**
+     * signature groupIds with named sites (region map site view): combat, relic, data, gas, ore, ghost
+     */
+    const SIGNATURE_GROUPS_SITE             = [1, 2, 3, 4, 6, 7];
 
     /**
      * TTL for history signature data
@@ -250,7 +254,7 @@ class SystemModel extends AbstractMapTrackingModel {
             $signaturesData                 = $this->getSignaturesOverviewData();
             $data->wormholes                = $signaturesData['wormholes'];
             $data->signatureSummary         = $signaturesData['summary'];
-            $data->oreSites                 = $signaturesData['oreSites'];
+            $data->sites                    = $signaturesData['sites'];
             $data->jove                     = $this->hasJoveObservatory();
             $data->description              = $this->description ? : '';
 
@@ -1001,7 +1005,7 @@ class SystemModel extends AbstractMapTrackingModel {
      */
     public function getSignaturesOverviewData() : array {
         $wormholes = [];
-        $oreSites = [];
+        $sites = [];
         $summary = ['total' => 0, 'unknown' => 0, 'wormholes' => 0, 'anomalies' => 0, 'lastBy' => '', 'lastUpdated' => 0];
         if(!$this->dry()){
             $rows = $this->db->exec(
@@ -1020,10 +1024,6 @@ class SystemModel extends AbstractMapTrackingModel {
                     $summary['unknown']++;
                 }elseif(in_array($groupId, self::SIGNATURE_GROUPS_ANOMALY, true)){
                     $summary['anomalies']++;
-                    // site names (description) -> region map "Ore view"
-                    if($groupId === self::SIGNATURE_GROUP_ORE && !empty($row['description'])){
-                        $oreSites[] = ['name' => (string)$row['description'], 'updated' => (int)$row['updated']];
-                    }
                 }elseif($groupId === self::SIGNATURE_GROUP_WORMHOLE){
                     $summary['wormholes']++;
                     $wormholes[] = [
@@ -1034,13 +1034,17 @@ class SystemModel extends AbstractMapTrackingModel {
                         'created'       => (int)$row['created']
                     ];
                 }
+                // site names (description) -> region map site view
+                if(in_array($groupId, self::SIGNATURE_GROUPS_SITE, true) && !empty($row['description'])){
+                    $sites[] = ['groupId' => $groupId, 'name' => (string)$row['description'], 'updated' => (int)$row['updated']];
+                }
                 if((int)$row['updated'] > $summary['lastUpdated']){
                     $summary['lastUpdated'] = (int)$row['updated'];
                     $summary['lastBy'] = (string)($row['updatedBy'] ?? '');
                 }
             }
         }
-        return ['wormholes' => $wormholes, 'oreSites' => $oreSites, 'summary' => $summary];
+        return ['wormholes' => $wormholes, 'sites' => $sites, 'summary' => $summary];
     }
 
     /**

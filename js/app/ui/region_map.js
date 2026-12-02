@@ -64,7 +64,7 @@ define([
             let infoListEl = Object.assign(document.createElement('li'), {className: 'pf-region-map-tabtool pf-region-map-tabinfo'});
             this._infoEl = document.createElement('span');
             infoListEl.append(this._infoEl);
-            // map actions (also on the maximized map), usual map control order: map type, home view, maximize, help
+            // map actions (also on the maximized map): view, home view, maximize, map type, help
             this._toggleEl = newTool('fa-sitemap', 'Switch to the standard map (boxes and connections, read-only). Click again for the region view');
             this._fitEl = newTool('fa-expand', 'Fit the whole region');
             // maximize map (if available, see MapUtil.toggleMapMaximized()): two diagonal arrows, drawn (not in Font Awesome 5.9)
@@ -76,22 +76,38 @@ define([
                 iconEl.append(this._maximizeIconEl);
                 this._maximizeEl.firstChild.replaceChildren(iconEl);
             }
-            // Ore view: valuable ore sites on the systems instead of wormholes (stored per map)
-            this._oreView = false;
-            this._oreEl = newTool('fa-gem', 'Ore view: show valuable ore sites instead of wormholes');
-            this._oreEl.addEventListener('click', e => {
+            // view: wormholes, or the valuable sites of the chosen groups (stored per map). Icon: what is shown
+            this._siteGroups = new Set();
+            this._viewEl = newTool(RegionMap.wormholeViewIcon, 'View');
+            this._viewMenuEl = RegionMap.newViewMenu();
+            this._viewEl.append(this._viewMenuEl);
+            this._viewEl.firstChild.addEventListener('click', e => {
                 e.preventDefault();
                 e.stopPropagation();
-                this.setOreView(!this._oreView);
-                Util.getLocalStore('map').setItem(`${this._mapId}.regionOreView`, this._oreView);
+                this._viewMenuEl.classList.toggle('in');
             });
+            this._viewMenuEl.addEventListener('click', e => {
+                e.preventDefault();
+                e.stopPropagation();
+                let buttonEl = e.target.closest('button');
+                if(buttonEl){
+                    let key = buttonEl.dataset.group;       // '': wormholes
+                    let groups = new Set(key ? this._siteGroups : []);
+                    if(key && !groups.delete(key)){
+                        groups.add(key);
+                    }
+                    this.setSiteGroups([...groups]);
+                    Util.getLocalStore('map').setItem(`${this._mapId}.regionSiteGroups`, [...groups]);
+                }
+            });
+            this.setSiteGroups([]);
             Util.getLocalStore('map').getItem(this._mapId).then(data => {
-                if(data && data.regionOreView){
-                    this.setOreView(true);
+                if(data && data.regionSiteGroups){
+                    this.setSiteGroups(data.regionSiteGroups);
                 }
             });
             this._legendButtonEl = newTool('fa-question', 'Legend');
-            this._mapToolEls = [this._toggleEl, this._oreEl, this._fitEl, this._maximizeEl, this._legendButtonEl].filter(el => el);
+            this._mapToolEls = [this._viewEl, this._fitEl, this._maximizeEl, this._toggleEl, this._legendButtonEl].filter(el => el);
             // ... then (not on the maximized map) share
             this._shareEl = newTool('fa-share-alt', 'Share the interesting wormholes of the region (drifter space, small ship holes) as text for Discord (markdown)');
             this._shareEl.classList.add('pf-region-map-tabtool-group');
@@ -492,52 +508,93 @@ define([
         }
 
         /**
-         * switch between the wormhole view (default) and the Ore view
-         * @param oreView
+         * dropdown of the view tool: wormholes (default) or site groups, any number of them
+         * @returns {HTMLDivElement}
          */
-        setOreView(oreView){
-            this._oreView = oreView;
-            this._wrapperEl.classList.toggle('pf-region-map-ore', oreView);
-            this._oreEl.classList.toggle(RegionMap.toolOnClass, oreView);
+        static newViewMenu(){
+            let menuEl = Object.assign(document.createElement('div'), {className: 'pf-region-map-viewmenu pf-region-map-dropdown'});
+            let option = (group, icon, label) => {
+                let buttonEl = Object.assign(document.createElement('button'), {type: 'button'});
+                buttonEl.dataset.group = group;
+                buttonEl.innerHTML = `<i class="fas fa-fw ${icon}"></i> ${label}<i class="fas fa-fw fa-check"></i>`;
+                menuEl.append(buttonEl);
+            };
+            option('', RegionMap.wormholeViewIcon, 'Wormholes');
+            menuEl.append(Object.assign(document.createElement('hr'), {}));
+            RegionMap.siteGroups.forEach(group => option(group.key, group.icon, `${group.label} sites`));
+            return menuEl;
+        }
+
+        /**
+         * show the sites of these groups instead of wormholes. None: wormhole view
+         * @param keys  RegionMap.siteGroups keys
+         */
+        setSiteGroups(keys){
+            let groups = RegionMap.siteGroups.filter(group => keys.includes(group.key));
+            this._siteGroups = new Set(groups.map(group => group.key));
+            if(this._wrapperEl){
+                this._wrapperEl.classList.toggle('pf-region-map-siteview', groups.length > 0);
+            }
+            // tool: icon of the one group, layers for several
+            let icon = !groups.length ? RegionMap.wormholeViewIcon : (groups.length > 1 ? 'fa-layer-group' : groups[0].icon);
+            this._viewEl.firstChild.firstChild.className = `fas fa-fw ${icon}`;
+            this._viewEl.firstChild.setAttribute('aria-label',
+                `View: ${groups.map(group => `${group.label} sites`).join(', ') || 'Wormholes'}`);
+            this._viewEl.classList.toggle(RegionMap.toolOnClass, groups.length > 0);
+            for(let buttonEl of this._viewMenuEl.querySelectorAll('button')){
+                let key = buttonEl.dataset.group;
+                buttonEl.classList.toggle('active', key ? this._siteGroups.has(key) : !groups.length);
+            }
             if(this._layout && !this._destroyed){
                 this.drawOverlays();
             }
         }
 
         /**
-         * valuable ore sites of a system, one entry per kind (see RegionMap.oreSites)
-         * -> age: since the site changed or the system was last scanned, older than oreMaxAge: not shown
+         * valuable sites of a system in the chosen groups, one entry per name (see RegionMap.siteKinds)
+         * -> age: since the site changed or the system was last scanned, older than siteMaxAge: not shown
          * @param systemData
-         * @returns {{kind: Object, count: number, age: number}[]}
+         * @param groups    Set of RegionMap.siteGroups keys
+         * @returns {{kind: Object, label: string, count: number, age: number}[]}
          */
-        static getOreRows(systemData){
+        static getSiteRows(systemData, groups){
             let now = Date.now() / 1000;
             let lastScanned = Util.getObjVal(systemData || {}, 'lastScanned') || 0;
-            let sites = (Util.getObjVal(systemData || {}, 'oreSites') || []).map(site => ({
+            let sites = (Util.getObjVal(systemData || {}, 'sites') || []).map(site => ({
+                groupId: site.groupId,
                 name: site.name,
                 age: Math.max(0, now - Math.max(site.updated, lastScanned))
-            })).filter(site => site.age < RegionMap.oreMaxAge);
+            })).filter(site => site.age < RegionMap.siteMaxAge);
 
-            return RegionMap.oreSites.reduce((rows, kind) => {
-                let found = sites.filter(site => kind.match.test(site.name));
-                if(found.length){
-                    rows.push({kind, count: found.length, age: Math.min(...found.map(site => site.age))});
+            let rows = new Map();       // label => row, in the order of siteKinds
+            for(let kind of RegionMap.siteKinds){
+                let groupIds = RegionMap.siteGroups.filter(group => groups.has(group.key) && kind.groups.includes(group.key))
+                    .flatMap(group => group.ids);
+                for(let site of sites){
+                    let found = groupIds.includes(site.groupId) && site.name.match(kind.match);
+                    if(found){
+                        let label = kind.label || found[0].trim().replace(/\s+site$/i, '');
+                        let row = rows.get(label) || {kind, label, count: 0, age: Infinity};
+                        row.count++;
+                        row.age = Math.min(row.age, site.age);
+                        rows.set(label, row);
+                    }
                 }
-                return rows;
-            }, []);
+            }
+            return [...rows.values()];
         }
 
         /**
-         * ore card, one row per kind: gem (ice: hexagon) in the ore color, name, age
+         * site card, one row per site name: shape of the group in its color (ore: color of the ore), name, age
          * and a bar with the time left until the row gets hidden
          * -> gold border: at least one top site
-         * @param rows  see getOreRows()
+         * @param rows  see getSiteRows()
          * @returns {SVGGElement}   drawn from y = 0, centered at x = 0, with pfW, pfH
          */
-        static newOreCard(rows){
+        static newSiteCard(rows){
             let pad = 5, rowH = 15, iconW = 12, gap = 8;
             let items = rows.map(row => {
-                let name = row.kind.label + (row.count > 1 ? ` ×${row.count}` : '');
+                let name = row.label + (row.count > 1 ? ` ×${row.count}` : '');
                 let age = RegionMap.formatAge(row.age);
                 // bold names are wider than the measured font
                 return {row, name, age, w: iconW + RegionMap.getTextWidth(name, 9) * 1.1 + gap + RegionMap.getTextWidth(age, 8)};
@@ -546,9 +603,9 @@ define([
             let h = pad * 2 + rows.length * rowH - 2;
             let left = -w / 2;
 
-            let cardEl = svgEl('g', {class: 'pf-region-map-orecard' +
-                (rows.some(row => row.kind.top) ? ' pf-region-map-orecard-top' : '')});
-            cardEl.append(svgEl('rect', {class: 'pf-region-map-orecard-bg', x: left, width: w, height: h, rx: 4}));
+            let cardEl = svgEl('g', {class: 'pf-region-map-sitecard' +
+                (rows.some(row => row.kind.top) ? ' pf-region-map-sitecard-top' : '')});
+            cardEl.append(svgEl('rect', {class: 'pf-region-map-sitecard-bg', x: left, width: w, height: h, rx: 4}));
             let text = (cls, x, y, content, attrs = {}) => {
                 let el = svgEl('text', Object.assign({class: cls, x, y}, attrs));
                 el.textContent = content;
@@ -556,19 +613,19 @@ define([
             };
             items.forEach(({row, name, age}, i) => {
                 let y = pad + i * rowH;
-                let timeLeft = 1 - row.age / RegionMap.oreMaxAge;
+                let timeLeft = 1 - row.age / RegionMap.siteMaxAge;
                 let level = timeLeft > 2 / 3 ? 'fresh' : (timeLeft > 1 / 3 ? 'mid' : 'late');
                 let barW = w - 2 * pad;
                 cardEl.append(svgEl('path', {
-                    class: `pf-region-map-orecard-icon pf-region-map-ore-${row.kind.key}`,
-                    d: row.kind.ice ? 'M0,-4.5 L4,-2.25 V2.25 L0,4.5 L-4,2.25 V-2.25 Z' : 'M0,-4.5 L4.5,0 L0,4.5 L-4.5,0 Z',
+                    class: `pf-region-map-sitecard-icon pf-region-map-sitecolor-${row.kind.color}`,
+                    d: RegionMap.siteShapes[row.kind.shape],
                     transform: `translate(${left + pad + 4.5},${y + 5})`
                 }));
-                text(row.kind.top ? 'pf-region-map-orecard-name-top' : '', left + pad + iconW, y + 8, name);
-                text(`pf-region-map-orecard-age pf-region-map-timefill-${level}`, left + w - pad, y + 8, age, {'text-anchor': 'end'});
+                text(row.kind.top ? 'pf-region-map-sitecard-name-top' : '', left + pad + iconW, y + 8, name);
+                text(`pf-region-map-sitecard-age pf-region-map-timefill-${level}`, left + w - pad, y + 8, age, {'text-anchor': 'end'});
                 cardEl.append(
-                    svgEl('rect', {class: 'pf-region-map-orecard-track', x: left + pad, y: y + 11, width: barW, height: 2, rx: 1}),
-                    svgEl('rect', {class: `pf-region-map-orecard-fill pf-region-map-timefill-${level}`,
+                    svgEl('rect', {class: 'pf-region-map-sitecard-track', x: left + pad, y: y + 11, width: barW, height: 2, rx: 1}),
+                    svgEl('rect', {class: `pf-region-map-sitecard-fill pf-region-map-timefill-${level}`,
                         x: left + pad, y: y + 11, width: barW * timeLeft, height: 2, rx: 1})
                 );
             });
@@ -578,34 +635,35 @@ define([
         }
 
         /**
-         * sample ore card for the legend
+         * sample site card for the legend
          * @returns {string}    svg
          */
-        static getLegendOreCard(){
-            let cardEl = RegionMap.newOreCard([
-                {kind: RegionMap.oreSites[0], count: 1, age: 3 * 3600},
-                {kind: RegionMap.oreSites[3], count: 2, age: 50 * 3600}
+        static getLegendSiteCard(){
+            let kind = label => RegionMap.siteKinds.find(siteKind => siteKind.label === label);
+            let cardEl = RegionMap.newSiteCard([
+                {kind: kind('Phased Field'), label: 'Phased Field', count: 1, age: 3 * 3600},
+                {kind: kind('Sanctum'), label: 'Sanctum', count: 2, age: 50 * 3600}
             ]);
             return `<svg class="pf-region-map-legend-card" width="${cardEl.pfW * 1.2}" height="${cardEl.pfH * 1.2}" ` +
                 `viewBox="${-cardEl.pfW / 2} 0 ${cardEl.pfW} ${cardEl.pfH}">${cardEl.outerHTML}</svg>`;
         }
 
         /**
-         * (re)build the ore card below the system name
+         * (re)build the site card below the system name
          * -> part of the label block: placeLabels() keeps it clear of other systems
          * @param node
-         * @param rows  see getOreRows()
+         * @param rows  see getSiteRows()
          */
-        setOreCard(node, rows){
-            node.labelBlockEl.querySelectorAll('.pf-region-map-orecard').forEach(el => el.remove());
+        setSiteCard(node, rows){
+            node.labelBlockEl.querySelectorAll('.pf-region-map-sitecard').forEach(el => el.remove());
             if(rows.length){
-                let cardEl = RegionMap.newOreCard(rows);
+                let cardEl = RegionMap.newSiteCard(rows);
                 let y = RegionMap.dotRadius + (node.border || node.system.extra ? 30 : 19);
                 cardEl.setAttribute('transform', `translate(0,${y})`);
                 node.labelBlockEl.append(cardEl);
                 this._nodeLayerEl.append(node.el);      // drawn above the other systems
             }
-            node.el.classList.toggle('pf-region-map-node-ore', rows.length > 0);
+            node.el.classList.toggle('pf-region-map-node-sites', rows.length > 0);
         }
 
         /**
@@ -613,6 +671,9 @@ define([
          * @param targetEl  clicked element: the dropdown of the tool that holds it stays open
          */
         closeDropdowns(targetEl = null){
+            if(!targetEl || !this._viewEl.contains(targetEl)){
+                this._viewMenuEl.classList.remove('in');
+            }
             if(targetEl && this._legendButtonEl.contains(targetEl)){
                 return;
             }
@@ -2283,8 +2344,8 @@ define([
                     });
                 }
             }
-            // Ore view: wormholes are hidden, they take no space
-            if(!this._oreView){
+            // site view: wormholes are hidden, they take no space
+            if(!this._siteGroups.size){
                 rects.push(...this.getStubLabelRects());
             }
             for(let rect of this._cardRects || []){
@@ -2294,7 +2355,7 @@ define([
             // current location and selected system first, then systems with wormholes
             let rank = node => node.el.classList.contains('pf-region-map-node-current') ||
                 node.el.classList.contains('pf-region-map-node-active') ? 0 :
-                (node.el.classList.contains(this._oreView ? 'pf-region-map-node-ore' : 'pf-region-map-node-wh') ? 1 : 2);
+                (node.el.classList.contains(this._siteGroups.size ? 'pf-region-map-node-sites' : 'pf-region-map-node-wh') ? 1 : 2);
             nodes.sort((a, b) => rank(a) - rank(b));
 
             let r = RegionMap.dotRadius;
@@ -2304,7 +2365,7 @@ define([
                 if(!blockEl){
                     continue;
                 }
-                let shown = labelsOn || rank(node) === 0 || node.el.classList.contains('pf-region-map-node-ore');
+                let shown = labelsOn || rank(node) === 0 || node.el.classList.contains('pf-region-map-node-sites');
                 if(!shown){
                     blockEl.removeAttribute('transform');
                     continue;
@@ -2434,7 +2495,7 @@ define([
                 for(let level of RegionMap.scanLevels){
                     el.classList.toggle(`pf-region-map-scan-${level}`, level === scanLevel);
                 }
-                this.setOreCard(node, this._oreView ? RegionMap.getOreRows(mapData.systems.get(systemId)) : []);
+                this.setSiteCard(node, RegionMap.getSiteRows(mapData.systems.get(systemId), this._siteGroups));
 
                 // wormholes (from signatures) ---------------------------------------------------------------------
                 let wormholes = RegionMap.getWormholes(mapData.systems.get(systemId), mapData);
@@ -3604,7 +3665,7 @@ define([
                 ].map(([state, text]) => ['',
                     svgIcon(line(`pf-region-map-wh pf-region-map-wh-wh pf-region-map-whstate-${state}`, 'path')), `${text} (label, card and line color)`]),
                 ['', svgIcon(line('pf-region-map-wh pf-region-map-wh-wh pf-region-map-whstate-eol pf-region-map-wh-eol', 'path')), 'dashed: marked EOL (4h or 1h) on the connection'],
-                ['Ore view', RegionMap.getLegendOreCard(), `the gem button: cards with the valuable ore sites instead of wormholes. Gold border and name: Phased Field, A0 Rare, Large Kylixium, enriched Icicle (hexagon), Average Frontier; white: Enormous Mercoxit. The time since the last change or scan and its bar go from green to orange, hidden after ${RegionMap.oreMaxAge / 86400} days`, true],
+                ['Site view', RegionMap.getLegendSiteCard(), `the view button (left): cards with the valuable sites of the chosen groups instead of wormholes. Gold: the best ones (Phased Field, A0, Fleet Staging, relic sites, Mykoserocin, C320/C540, ...), white: also worth it. The time since the last change or scan and its bar go from green to orange, hidden after ${RegionMap.siteMaxAge / 86400} days`, true],
                 // stargates
                 ['Stargates', svgIcon(line('pf-region-map-link pf-region-map-sec-0')), 'stargate in the constellation'],
                 ['', svgIcon(line('pf-region-map-link pf-region-map-link-constellation pf-region-map-sec-0')), 'to another constellation or region'],
@@ -3758,15 +3819,57 @@ define([
     RegionMap.scanRecentAge = 12 * 3600;                            // s since the last scan: older -> dark dot
     RegionMap.scanStaleAge = 24 * 3600;                             // s since the last scan: older (or never) -> muted dot
     RegionMap.scanLevels = ['fresh', 'aging', 'old', 'never'];
-    RegionMap.oreMaxAge = 3 * 86400;                                // s: ore sites not seen for longer are hidden
-    RegionMap.oreSites = [                                          // Ore view: sites worth a label (signature description)
-        {match: /phased\s+(asteroid\s+)?field/i, label: 'Phased Field', key: 'phased', top: true},
-        {match: /blue a0 rare asteroids/i, label: 'A0 Rare', key: 'a0', top: true},
-        {match: /large kylixium/i, label: 'L Kylixium', key: 'kylixium', top: true},
-        {match: /enriched clear icicle/i, label: 'Icicle', key: 'icicle', ice: true, top: true},
-        {match: /average frontier deposit/i, label: 'Frontier', key: 'frontier', top: true},
-        {match: /enormous mercoxit/i, label: 'E Mercoxit', key: 'mercoxit', top: false}
+    RegionMap.siteMaxAge = 3 * 86400;                               // s: sites not seen for longer are hidden
+    RegionMap.wormholeViewIcon = 'fa-dot-circle';
+    RegionMap.siteGroups = [                                        // site view options, ids: signature groupId
+        {key: 'ore', label: 'Ore', icon: 'fa-gem', ids: [6]},
+        {key: 'combat', label: 'Combat', icon: 'fa-crosshairs', ids: [1]},
+        {key: 'relic', label: 'Relic', icon: 'fa-landmark', ids: [2]},
+        {key: 'data', label: 'Data', icon: 'fa-database', ids: [3, 7]},
+        {key: 'gas', label: 'Gas', icon: 'fa-cloud', ids: [4]}
     ];
+    RegionMap.siteShapes = {                                        // card row icons, ~9px around 0,0
+        diamond: 'M0,-4.5 L4.5,0 L0,4.5 L-4.5,0 Z',
+        hexagon: 'M0,-4.5 L4,-2.25 V2.25 L0,4.5 L-4,2.25 V-2.25 Z',
+        triangle: 'M0,-4.5 L4.5,3.8 H-4.5 Z',
+        square: 'M-3.8,-3.8 H3.8 V3.8 H-3.8 Z',
+        circle: 'M-4.2,0 a4.2,4.2 0 1,0 8.4,0 a4.2,4.2 0 1,0 -8.4,0 Z',
+        cloud: 'M-3,3.5 a2.5,2.5 0 0,1 -0.3,-5 a3.5,3.5 0 0,1 6.6,0 a2.5,2.5 0 0,1 -0.3,5 Z'
+    };
+    // sites worth a label, matched in the signature description. top: gold. label: else the matched text
+    RegionMap.siteKinds = (() => {
+        let kind = (groups, shape, color, top, match, label = '') => ({groups, shape, color, top, match, label});
+        let ore = (color, top, match, label, shape = 'diamond') => kind(['ore'], shape, color, top, match, label);
+        let combat = (top, match, label) => kind(['combat'], 'triangle', 'combat', top, match, label);
+        return [
+            ore('phased', true, /phased\s+(asteroid\s+)?field/i, 'Phased Field'),
+            ore('a0', true, /blue a0 rare asteroids/i, 'A0 Rare'),
+            ore('kylixium', true, /large kylixium/i, 'L Kylixium'),
+            ore('icicle', true, /enriched clear icicle/i, 'Icicle', 'hexagon'),
+            ore('frontier', true, /average frontier deposit/i, 'Frontier'),
+            ore('mercoxit', false, /enormous mercoxit/i, 'E Mercoxit'),
+            combat(true, /fleet staging/i, 'Fleet Staging'),
+            combat(true, /provincial hq/i, 'Provincial HQ'),
+            combat(true, /war supply complex/i, 'War Supply'),
+            combat(true, /prison camp/i, 'Prison Camp'),
+            combat(false, /\bsanctum\b/i, 'Sanctum'),
+            combat(false, /\bbase\b/i, 'Base'),
+            combat(false, /\bfortress\b/i, 'Fortress'),
+            combat(false, /military complex/i, 'Military Complex'),
+            combat(false, /\bindependence\b/i, 'Independence'),
+            combat(false, /\bradiance\b/i, 'Radiance'),
+            combat(false, /\bhierarchy\b/i, 'Hierarchy'),
+            kind(['relic'], 'square', 'relic', true, /\b(central|ruined) [a-z' -]+/i),
+            kind(['relic', 'data'], 'circle', 'data', true, /\b\w+ sleeper cache/i),
+            kind(['data'], 'circle', 'data', true, /covert research facility/i, 'Ghost Site'),
+            // Mykoserocin nebulae, then wormhole reservoirs: with Fullerite C320/C540, other fullerites
+            kind(['gas'], 'cloud', 'gas', true,
+                /\b(sister|helix|wild|blackeye|sunspark|diablo|smoking|ring|calabash|glass|bright|sparking|ghost|eagle|flame|pipe) nebula\b|\b\w+ mykoserocin/i),
+            kind(['gas'], 'cloud', 'gas', true, /\b(instrumental|vital) core reservoir/i),
+            kind(['gas'], 'cloud', 'gas', false,
+                /\b((barren|sizable|token|minor|ordinary) perimeter|(bountiful|vast) frontier) reservoir/i)
+        ];
+    })();
     RegionMap.interestIcons = {drifter: '🛸', frigate: '🔹', wolfRayet: '✨'};   // map tags and card rows
     RegionMap.interestTags = Object.fromEntries(Object.entries({drifter: 'drifter', frigate: 'frigates only', wolfRayet: 'Wolf-Rayet'})
         .map(([key, name]) => [key, `${RegionMap.interestIcons[key]} ${name}`]));    // share report
