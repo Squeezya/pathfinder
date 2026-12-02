@@ -2455,11 +2455,13 @@ define([
             let gates = this._gateSegments || [];
             let others = rects.filter(other => other.node !== node);
             let best = null;
-            [18, 30, 46, 66, 90].forEach((gap, ring) => {
+            [24, 36, 52, 72, 96].forEach((gap, ring) => {     // leader length, base px: never shorter than the first
                 for(let step = 0; step < 16; step++){
                     let angle = step * Math.PI / 8;         // 0: right, clockwise
-                    // card center: its edge "gap" away from the dot, in this direction
-                    let cx = Math.cos(angle) * (r + gap + w / 2), cy = Math.sin(angle) * (r + gap + h / 2);
+                    // card center: its closest point "gap" away from the dot edge in this direction (also diagonal)
+                    let cos = Math.cos(angle), sin = Math.sin(angle);
+                    let side = value => Math.abs(value) < 0.01 ? 0 : Math.sign(value);
+                    let cx = cos * (r + gap) + side(cos) * w / 2, cy = sin * (r + gap) + side(sin) * h / 2;
                     let dx = cx - w / 2 - box.x, dy = cy - h / 2 - box.y;
                     let rect = {
                         x1: node.x + (cx - w / 2) * scale, y1: node.y + (cy - h / 2) * scale,
