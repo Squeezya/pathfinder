@@ -115,6 +115,14 @@ define([
             this.setObserver();
             this.setReadOnlyGuard();
 
+            // current character jumped -> "follow"
+            this._followEvent = `pf:changedUserData.pfRegionMap${this._mapId}`;
+            $(document).on(this._followEvent, (e, changes) => {
+                if(changes.characterSystemId){
+                    this.followLocation();
+                }
+            });
+
             this._infoEl.textContent = 'loading region…';
             let extraIds = this.getExtraIds(this.getMapData());
             this._extraKey = extraIds.join(',');
@@ -395,6 +403,7 @@ define([
             }
             clearInterval(this._interval);
             clearTimeout(this._relayoutTimer);
+            $(document).off(this._followEvent);
             if(this._resizeObserver){
                 this._resizeObserver.disconnect();
             }
@@ -2645,6 +2654,27 @@ define([
                 }
             }
             return neighbours;
+        }
+
+        /**
+         * the current character jumped -> select the system if it is not on the map
+         * -> systems on the map are selected by the map itself (updateSystemUserData(), map.js)
+         */
+        followLocation(){
+            // -> not getCurrentLocationData(): the header breadcrumb is updated later (animation)
+            let systemId = parseInt(Util.getCurrentCharacterData('log.system.id')) || 0;
+            let node = this._layout ? this._layout.nodes.get(systemId) : null;
+            if(!node || !this.isVisible() || this.getSystemElement(systemId) || systemId === this.getActiveSystemId()){
+                return;
+            }
+            // border systems and "extra" systems belong to other regions
+            let regionId = node.system.border || node.system.extra ? 0 : this._regionId;
+            if(
+                Util.isFollowingTo(this._mapId, regionId) &&
+                MapUtil.systemFormsActive(MapUtil.getTabContentElementByMapElement($(this.getMapElement()))) === null
+            ){
+                this.onSystemClick(systemId);
+            }
         }
 
         /**

@@ -1974,6 +1974,37 @@ define([
         return userInfo;
     };
 
+    let followRegionOnlyKey = 'pfFollowRegionOnly';
+
+    /**
+     * "follow" limited to the region of a region map (per browser)
+     * @returns {boolean}
+     */
+    let isFollowRegionOnly = () => localStorage.getItem(followRegionOnlyKey) === '1';
+
+    /**
+     * @param value
+     */
+    let setFollowRegionOnly = value => localStorage.setItem(followRegionOnlyKey, value ? '1' : '0');
+
+    /**
+     * auto select the system the current character jumped into?
+     * -> "region only": on a region map the selection stays when leaving the region (e.g. through a wormhole)
+     * @param mapId
+     * @param systemRegionId   region of the system jumped into
+     * @returns {boolean}
+     */
+    let isFollowingTo = (mapId, systemRegionId) => {
+        if(
+            !getObjVal(Init, 'character.autoLocationSelect') ||
+            !getCurrentCharacterData('selectLocation')
+        ){
+            return false;
+        }
+        let mapRegionId = parseInt(getObjVal(getCurrentMapData(mapId), 'config.regionId')) || 0;
+        return !isFollowRegionOnly() || !mapRegionId || mapRegionId === parseInt(systemRegionId);
+    };
+
     /**
      * compares two userData objects for changes that are relevant
      * @param oldUserData
@@ -1993,6 +2024,7 @@ define([
             userId: valueChanged('id'),
             characterId: valueChanged('character.id'),
             characterLogLocation: valueChanged('character.logLocation'),
+            characterSelectLocation: valueChanged('character.selectLocation'),
             characterSystemId: valueChanged('character.log.system.id'),
             characterShipType: valueChanged('character.log.ship.typeId'),
             characterStationId: valueChanged('character.log.station.id'),
@@ -3926,6 +3958,9 @@ define([
         startMapCreate: startMapCreate,
         endMapCreate: endMapCreate,
         setCurrentUserData: setCurrentUserData,
+        isFollowRegionOnly: isFollowRegionOnly,
+        setFollowRegionOnly: setFollowRegionOnly,
+        isFollowingTo: isFollowingTo,
         getCurrentUserData: getCurrentUserData,
         getCurrentCharacter: getCurrentCharacter,
         getCurrentCharacterData: getCurrentCharacterData,
