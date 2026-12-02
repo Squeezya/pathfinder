@@ -786,6 +786,12 @@ define([
                 this.setViewBox(view.x + shiftX, view.y + shiftY, view.w, view.h);
             }else{
                 this.fitView();
+                // the size did not change since the region loaded (no resize event): show the stored view now
+                let rect = this._svgEl.getBoundingClientRect();
+                if(!this._sized && rect.width && rect.height){
+                    this._sized = true;
+                    this.restoreView();
+                }
             }
             this.drawOverlays();
         }
