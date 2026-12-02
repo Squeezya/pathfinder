@@ -201,7 +201,7 @@ define([
         if(
             currentUserIsHere &&
             !userWasHere &&
-            Util.isFollowingTo(map.getContainer().data('id'), system.data('regionId'))
+            Util.isFollowingTo(parseInt($(map.getContainer()).data('id')), system.data('regionId'))
         ){
             Util.triggerMenuAction(map.getContainer(), 'SelectSystem', {systemId: system.data('id'), forceSelect: false});
         }
