@@ -383,6 +383,30 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
     }
   }
 
+  // Ore view: site lines (also zoomed out), wormholes hidden
+  .pf-region-map-site {
+    fill: colors.$gray-lightest;
+    font-size: 10px;
+    stroke: $map-bg;
+    stroke-width: 3px;
+    paint-order: stroke;
+
+    &.pf-region-map-site-top {
+      fill: colors.$yellow;
+      font-weight: bold;
+    }
+  }
+
+  &.pf-region-map-ore {
+    .pf-region-map-wormholes,
+    .pf-region-map-whleaders,
+    .pf-region-map-whcards,
+    .pf-region-map-halo,
+    .pf-region-map-icons {
+      display: none;
+    }
+  }
+
   // Jove frame: no eye on the selected system (its ring would cut through it)
   .pf-region-map-node.pf-region-map-node-active .pf-region-map-jove-crest {
     display: none;

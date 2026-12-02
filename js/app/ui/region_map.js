@@ -76,8 +76,22 @@ define([
                 iconEl.append(this._maximizeIconEl);
                 this._maximizeEl.firstChild.replaceChildren(iconEl);
             }
+            // Ore view: valuable ore sites on the systems instead of wormholes (stored per map)
+            this._oreView = false;
+            this._oreEl = newTool('fa-gem', 'Ore view: show valuable ore sites instead of wormholes');
+            this._oreEl.addEventListener('click', e => {
+                e.preventDefault();
+                e.stopPropagation();
+                this.setOreView(!this._oreView);
+                Util.getLocalStore('map').setItem(`${this._mapId}.regionOreView`, this._oreView);
+            });
+            Util.getLocalStore('map').getItem(this._mapId).then(data => {
+                if(data && data.regionOreView){
+                    this.setOreView(true);
+                }
+            });
             this._legendButtonEl = newTool('fa-question', 'Legend');
-            this._mapToolEls = [this._toggleEl, this._fitEl, this._maximizeEl, this._legendButtonEl].filter(el => el);
+            this._mapToolEls = [this._toggleEl, this._oreEl, this._fitEl, this._maximizeEl, this._legendButtonEl].filter(el => el);
             // ... then (not on the maximized map) share
             this._shareEl = newTool('fa-share-alt', 'Share the interesting wormholes of the region (drifter space, small ship holes) as text for Discord (markdown)');
             this._shareEl.classList.add('pf-region-map-tabtool-group');
@@ -475,6 +489,64 @@ define([
             if(this._maximizeEl){
                 this._maximizeIconEl.setAttribute('d', maximized ? RegionMap.restoreIconPath : RegionMap.maximizeIconPath);
             }
+        }
+
+        /**
+         * switch between the wormhole view (default) and the Ore view
+         * @param oreView
+         */
+        setOreView(oreView){
+            this._oreView = oreView;
+            this._wrapperEl.classList.toggle('pf-region-map-ore', oreView);
+            this._oreEl.classList.toggle(RegionMap.toolOnClass, oreView);
+            if(this._layout && !this._destroyed){
+                this.drawOverlays();
+            }
+        }
+
+        /**
+         * valuable ore sites of a system, one entry per kind (see RegionMap.oreSites)
+         * -> age: since the site changed or the system was last scanned, older than oreMaxAge: not shown
+         * @param systemData
+         * @returns {{label: string, top: boolean}[]}
+         */
+        static getOreLabels(systemData){
+            let now = Date.now() / 1000;
+            let lastScanned = Util.getObjVal(systemData || {}, 'lastScanned') || 0;
+            let sites = (Util.getObjVal(systemData || {}, 'oreSites') || []).map(site => ({
+                name: site.name,
+                age: Math.max(0, now - Math.max(site.updated, lastScanned))
+            })).filter(site => site.age < RegionMap.oreMaxAge);
+
+            return RegionMap.oreSites.reduce((labels, kind) => {
+                let found = sites.filter(site => kind.match.test(site.name));
+                if(found.length){
+                    let age = Math.min(...found.map(site => site.age));
+                    let count = found.length > 1 ? ` ×${found.length}` : '';
+                    labels.push({label: `${kind.label}${count} · ${RegionMap.formatAge(age)}`, top: kind.top});
+                }
+                return labels;
+            }, []);
+        }
+
+        /**
+         * (re)build the ore site lines below the system name
+         * @param node
+         * @param labels  see getOreLabels()
+         */
+        setOreLabels(node, labels){
+            node.labelBlockEl.querySelectorAll('.pf-region-map-site').forEach(el => el.remove());
+            let y = RegionMap.dotRadius + (node.border || node.system.extra ? 36 : 25);
+            labels.forEach((site, i) => {
+                let textEl = svgEl('text', {
+                    class: `pf-region-map-site${site.top ? ' pf-region-map-site-top' : ''}`,
+                    y: y + i * 11,
+                    'text-anchor': 'middle'
+                });
+                textEl.textContent = site.label;
+                node.labelBlockEl.append(textEl);
+            });
+            node.el.classList.toggle('pf-region-map-node-ore', labels.length > 0);
         }
 
         /**
@@ -2152,7 +2224,10 @@ define([
                     });
                 }
             }
-            rects.push(...this.getStubLabelRects());
+            // Ore view: wormholes are hidden, they take no space
+            if(!this._oreView){
+                rects.push(...this.getStubLabelRects());
+            }
             for(let rect of this._cardRects || []){
                 rects.push(Object.assign({weight: 3}, rect));
             }
@@ -2169,7 +2244,7 @@ define([
                 if(!blockEl){
                     continue;
                 }
-                let shown = labelsOn || rank(node) === 0;
+                let shown = labelsOn || rank(node) === 0 || node.el.classList.contains('pf-region-map-node-ore');
                 if(!shown){
                     blockEl.removeAttribute('transform');
                     continue;
@@ -2299,6 +2374,8 @@ define([
                 for(let level of RegionMap.scanLevels){
                     el.classList.toggle(`pf-region-map-scan-${level}`, level === scanLevel);
                 }
+                this.setOreLabels(node, this._oreView ? RegionMap.getOreLabels(mapData.systems.get(systemId)) : []);
+
                 // wormholes (from signatures) ---------------------------------------------------------------------
                 let wormholes = RegionMap.getWormholes(mapData.systems.get(systemId), mapData);
                 if(wormholes.length){
@@ -3467,6 +3544,7 @@ define([
                 ].map(([state, text]) => ['',
                     svgIcon(line(`pf-region-map-wh pf-region-map-wh-wh pf-region-map-whstate-${state}`, 'path')), `${text} (label, card and line color)`]),
                 ['', svgIcon(line('pf-region-map-wh pf-region-map-wh-wh pf-region-map-whstate-eol pf-region-map-wh-eol', 'path')), 'dashed: marked EOL (4h or 1h) on the connection'],
+                ['Ore view', '<span class="pf-region-map-legend-size">💎</span>', `the gem button: valuable ore sites instead of wormholes. Gold: Phased Field, A0 Rare, Large Kylixium, enriched Icicle, Average Frontier; white: Enormous Mercoxit. With the time since the last change or scan, hidden after ${RegionMap.oreMaxAge / 86400} days`],
                 // stargates
                 ['Stargates', svgIcon(line('pf-region-map-link pf-region-map-sec-0')), 'stargate in the constellation'],
                 ['', svgIcon(line('pf-region-map-link pf-region-map-link-constellation pf-region-map-sec-0')), 'to another constellation or region'],
@@ -3620,6 +3698,15 @@ define([
     RegionMap.scanRecentAge = 12 * 3600;                            // s since the last scan: older -> dark dot
     RegionMap.scanStaleAge = 24 * 3600;                             // s since the last scan: older (or never) -> muted dot
     RegionMap.scanLevels = ['fresh', 'aging', 'old', 'never'];
+    RegionMap.oreMaxAge = 3 * 86400;                                // s: ore sites not seen for longer are hidden
+    RegionMap.oreSites = [                                          // Ore view: sites worth a label (signature description)
+        {match: /phased\s+(asteroid\s+)?field/i, label: 'Phased Field', top: true},
+        {match: /blue a0 rare asteroids/i, label: 'A0 Rare', top: true},
+        {match: /large kylixium/i, label: 'L Kylixium', top: true},
+        {match: /enriched clear icicle/i, label: 'Icicle', top: true},
+        {match: /average frontier deposit/i, label: 'Frontier', top: true},
+        {match: /enormous mercoxit/i, label: 'E Mercoxit', top: false}
+    ];
     RegionMap.interestIcons = {drifter: '🛸', frigate: '🔹', wolfRayet: '✨'};   // map tags and card rows
     RegionMap.interestTags = Object.fromEntries(Object.entries({drifter: 'drifter', frigate: 'frigates only', wolfRayet: 'Wolf-Rayet'})
         .map(([key, name]) => [key, `${RegionMap.interestIcons[key]} ${name}`]));    // share report
