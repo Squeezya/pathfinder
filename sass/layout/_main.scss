@@ -1997,6 +1997,24 @@ code {
     flex: none;          // shorthand for: flex-grow: 0, flex-shrink: 0, flex-basis: auto
     justify-content: flex-end;
   }
+
+  // phones: both texts do not fit in one row, let them wrap instead of widening the page
+  @media screen and (max-width: variables.$screen-xs-max) {
+    flex-wrap: wrap;
+    box-sizing: border-box;
+
+    .pf-footer-left,
+    .pf-footer-right{
+      flex: 1 1 100%;
+      min-width: 0;
+      justify-content: center;
+      text-align: center;
+    }
+
+    .pf-footer-center{
+      display: none;
+    }
+  }
 }
 
 // footer (navigation) ============================================================================
