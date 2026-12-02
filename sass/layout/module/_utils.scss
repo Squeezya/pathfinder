@@ -148,9 +148,17 @@
     }
 
     .pf-utils-cell-actions {
-      width: 96px;
+      width: 140px;
       white-space: nowrap;
       text-align: right;
+
+      // lap is the most used action: bigger hit area, separated from reset / remove
+      .pf-utils-lap-btn {
+        font-size: 18px;
+        padding: 4px 8px;
+        margin: 0 14px 0 8px;
+        vertical-align: middle;
+      }
 
       .pf-module-icon-button {
         margin-left: 4px;

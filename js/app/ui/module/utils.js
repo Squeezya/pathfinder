@@ -423,8 +423,8 @@ define([
             showDisplay(value);
         }
 
-        actionIcon(icon, title, fn){
-            let iconEl = this.newIconElement([icon, 'fa-fw', 'pf-module-icon-button']);
+        actionIcon(icon, title, fn, cls = ''){
+            let iconEl = this.newIconElement([icon, 'fa-fw', 'pf-module-icon-button'].concat(cls ? [cls] : []));
             iconEl.title = title;
             iconEl.onclick = fn;
             return iconEl;
@@ -468,7 +468,7 @@ define([
                 let actionsTd = this.el('td', 'pf-utils-cell-actions');
                 actionsTd.append(
                     this.actionIcon(timer.startedAt ? 'fa-pause' : 'fa-play', timer.startedAt ? 'pause' : 'start', () => this.toggleTimer(timer)),
-                    this.actionIcon('fa-flag', 'lap', () => this.lapTimer(timer)),
+                    this.actionIcon('fa-flag', 'lap', () => this.lapTimer(timer), 'pf-utils-lap-btn'),
                     this.actionIcon('fa-undo', 'reset', () => this.resetTimer(timer)),
                     this.actionIcon('fa-times', 'remove', () => this.removeTimer(timer))
                 );
