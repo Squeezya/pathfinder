@@ -3909,7 +3909,7 @@ define([
             ['whRed', 'Red wormholes (critical, closing)', 'critical'],
             ['whGrey', 'Grey wormholes (probably closed)', 'gone']
         ].map(([key, label, state]) => ({key, label,
-            icon: ({svgIcon, line}) => svgIcon(line(`pf-region-map-wh pf-region-map-wh-wh pf-region-map-whstate-${state}`, 'path'))}))
+            icon: ({svgIcon, iconDot}) => svgIcon(iconDot(`pf-region-map-node-wh pf-region-map-wh-${state}`, 'wh'))}))
     ];
     // wormhole state (color) => features key. 'closing' is dark red
     RegionMap.whStateFeatures = {normal: 'whGreen', reduced: 'whYellow', critical: 'whRed', closing: 'whRed', gone: 'whGrey'};
