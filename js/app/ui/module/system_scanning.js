@@ -94,8 +94,8 @@ define([
             // the region map redraws every few seconds: only rebuild when something shown changed (keeps hover)
             let key = systemWormholes ? JSON.stringify([systemWormholes.rows.map(row => [row.name, row.label, row.type, row.to,
                 row.state, row.timeEol, row.estimated, row.size, row.stageType, row.mass, row.connectionId,
-                row.destSystemId, row.destClass, row.destEffect, row.scope, row.preserveMass, row.born,
-                row.closes ? RegionMap.formatEveTime(row.closes) : '',
+                row.destSystemId, row.destClass, row.destEffect, row.scope, row.preserveMass, row.markedLate,
+                SystemScanningModule.getTimeInfo(row),
                 row.used === null ? null : Math.round(row.used * 100), RegionMap.formatTimeLeft(row)]),
                 systemWormholes.pilots, systemWormholes.jove, systemWormholes.signatures, this._otherSystemName,
                 systemWormholes.lastScanned ? RegionMap.formatAge(Math.max(0, Date.now() / 1000 - systemWormholes.lastScanned)) : '']) : '';
@@ -105,7 +105,7 @@ define([
             }
             this._renderKey = key;
             this._wormholes = systemWormholes;
-            this._copyEl.classList.toggle('hidden', !systemWormholes || !systemWormholes.rows.length);
+            this._copyEl.classList.toggle('hidden', !systemWormholes || !SystemScanningModule.getWormholeRows(systemWormholes).length);
             if(!systemWormholes){
                 this._infoEl.textContent = '';
                 this._bodyEl.replaceChildren(this.newLabelElement('Not in the region of this map', ['label-default']));
@@ -178,6 +178,19 @@ define([
         }
 
         /**
+         * age of a wormhole, the EVE time it closes, a warning for a time mark that outlived the type's lifetime
+         * @param row   RegionMap.getWormholes() row
+         * @returns {string}
+         */
+        static getTimeInfo(row){
+            return [row.born ? `${RegionMap.formatAge(Math.max(0, Date.now() / 1000 - row.born))} old` : '',
+                row.closes ? `closes ${RegionMap.getTimePrefix(row)}${RegionMap.formatEveTime(row.closes)} ET` : '',
+                // makes a wrong click visible: click the mark again to clear it
+                row.markedLate ? 'marked after its lifetime' : '']
+                .filter(Boolean).join(' · ');
+        }
+
+        /**
          * table row of a wormhole: signature, destination, time left, size, lifetime stage, mass
          * @param row   RegionMap.getWormholes() row
          * @returns {HTMLTableRowElement}
@@ -241,10 +254,7 @@ define([
             }
             let timeText = RegionMap.formatTimeLeft(row);
             barEl.append(Object.assign(document.createElement('span'), {textContent: timeText}));
-            // age and the EVE time it closes
-            let timeInfo = [row.born ? `${RegionMap.formatAge(Math.max(0, Date.now() / 1000 - row.born))} old` : '',
-                row.closes ? `closes ${RegionMap.getTimePrefix(row)}${RegionMap.formatEveTime(row.closes)} ET` : '']
-                .filter(Boolean).join(' · ');
+            let timeInfo = SystemScanningModule.getTimeInfo(row);
 
             let stages = Object.entries(RegionMap.whStages).filter(([, stage]) => stage.button);
 
@@ -306,13 +316,20 @@ define([
         }
 
         /**
+         * @param systemWormholes
+         * @returns {Array}     rows without jump bridges and abyssal connections (listed, but not wormholes)
+         */
+        static getWormholeRows(systemWormholes){
+            return systemWormholes.rows.filter(row => !row.scope || row.scope === 'wh');
+        }
+
+        /**
          * copy the wormholes as text for Discord (markdown)
          */
         copy(){
             let wormholes = this._wormholes;
-            if(wormholes && wormholes.rows.length){
-                // jump bridges are listed, but are not wormholes
-                let rows = wormholes.rows.filter(row => !row.scope || row.scope === 'wh');
+            let rows = wormholes ? SystemScanningModule.getWormholeRows(wormholes) : [];
+            if(rows.length){
                 RegionMap.copyReport(RegionMap.getWormholeReport(wormholes.name, rows), `${wormholes.name} wormholes`);
             }
         }

@@ -1626,7 +1626,7 @@ define([
             return {name: '', connectionId: connection.id, scope: connection.scope, preserveMass: types.includes('preserve_mass'),
                 to: other.name, destSystemId: other.systemId || 0, type: '', eolMarked: eol,
                 destClass: other.security || '', destEffect: other.effect || '',
-                label: (connection.scope === 'wh' ? '' : 'JB ') + RegionMap.getSystemLabel(other),
+                label: ({jumpbridge: 'JB ', abyssal: 'Abyssal '}[connection.scope] || '') + RegionMap.getSystemLabel(other),
                 size: sizeType && Init.wormholeSizes[sizeType] ? Init.wormholeSizes[sizeType].label : '',
                 mass: critical ? 'critical' : (reduced ? 'reduced' : 'stable'),
                 used: timeKnown ? RegionMap.getTimeUsed(left, fullSec) : null,
@@ -2148,31 +2148,10 @@ define([
                 let box = stubEl.pfTagEl ? (this.fitStubTag(stubEl), stubEl.pfTagEl.getBBox()) : null;
                 if(box && box.width && stubEl.pfNode){
                     let n = stubEl.pfNode;
-                    rects.push({x1: n.x + box.x * scale, y1: n.y + box.y * scale, x2: n.x + (box.x + box.width) * scale, y2: n.y + (box.y + box.height) * scale,
-                        connectionId: parseInt(stubEl.dataset.connectionId)});
+                    rects.push({x1: n.x + box.x * scale, y1: n.y + box.y * scale, x2: n.x + (box.x + box.width) * scale, y2: n.y + (box.y + box.height) * scale});
                 }
             }
             return rects;
-        }
-
-        /**
-         * part of the map on screen in svg units, inside margins: the svg can be wider or taller than its viewBox
-         * (preserveAspectRatio "meet": the viewBox is centered)
-         * @param top       px
-         * @param right     px
-         * @param bottom    px
-         * @param left      px
-         * @returns {{x: number, y: number, w: number, h: number}|null}
-         */
-        getVisibleArea(top = 0, right = 0, bottom = 0, left = 0){
-            let vb = this._viewBox;
-            let rect = this._svgEl.getBoundingClientRect();
-            if(!vb || !rect.width || !rect.height){
-                return vb || null;
-            }
-            let k = Math.max(vb.w / rect.width, vb.h / rect.height);     // svg units per px
-            let x = vb.x - (rect.width * k - vb.w) / 2, y = vb.y - (rect.height * k - vb.h) / 2;
-            return {x: x + left * k, y: y + top * k, w: Math.max(0, (rect.width - left - right) * k), h: Math.max(0, (rect.height - top - bottom) * k)};
         }
 
         /**
@@ -2606,7 +2585,12 @@ define([
                     let lineSides = [a, b].flatMap(node => (whRowsByNode.get(node) || [])
                         .filter(row => row.connectionId === connection.id).map(row => ({node, row})));
                     // click: select the side with a signature ID, if any (its Scanning module edits the wormhole)
-                    groupEl.dataset.destSystemId = (lineSides.find(side => side.row.name) || lineSides[0] || {node: a}).node.system.id;
+                    // -> already selected: the other end
+                    let lineNode = (lineSides.find(side => side.row.name) || lineSides[0] || {node: a}).node;
+                    if(lineNode.system.id === mapData.activeSystemId){
+                        lineNode = lineNode === a ? b : a;
+                    }
+                    groupEl.dataset.destSystemId = lineNode.system.id;
                     let d = `M${a.x},${a.y} Q${cx},${cy} ${b.x},${b.y}`;
                     groupEl.append(svgEl('path', {d, class: 'pf-region-map-wh-hit'}), svgEl('path', {d, class: cls}));
                     // interesting ("wanted") wormhole: icons at the middle of the line
@@ -2720,9 +2704,19 @@ define([
 
             // wormholes of the selected system (editable), also without wormholes -> "Wormholes" module below the map
             let systemWormholes = null;
-            if(activeNode){
-                let system = activeNode.system;
-                let rows = whRowsByNode.get(activeNode) || [];
+            // -> also systems of the map outside the region (a clicked wormhole tag): rows from the map data
+            let activeData = mapData.systems.get(mapData.activeSystemId);
+            if(activeNode || activeData){
+                let system = activeNode ? activeNode.system : {id: mapData.activeSystemId, name: activeData.name};
+                let rows = activeNode ? whRowsByNode.get(activeNode) || [] : RegionMap.getWormholes(activeData, mapData);
+                if(!activeNode){
+                    for(let connection of mapData.connections){
+                        if(connection.scope === 'wh' && [connection.source, connection.target].some(end => end.systemId === system.id) &&
+                            !rows.some(row => row.connectionId === connection.id)){
+                            rows.push(RegionMap.getConnectionWormhole(connection, system.id, mapData));
+                        }
+                    }
+                }
                 rows.sort((x, y) => RegionMap.whStateOrder.indexOf(x.state) - RegionMap.whStateOrder.indexOf(y.state) ||
                     x.label.localeCompare(y.label));
                 let systemData = mapData.systems.get(system.id) || {};
@@ -2988,7 +2982,6 @@ define([
             // label positions depend on the zoom (labels scale less than distances)
             cancelAnimationFrame(this._placeLabelsFrame);
             this._placeLabelsFrame = requestAnimationFrame(() => {
-                this.placeWormholeCards();
                 this.placeLabels();
             });
             // wormhole stubs and curves were placed for the old zoom (tags keep their screen size): again once it settles
