@@ -2743,12 +2743,13 @@ define([
                     groupEl.pfLabelEl = textEl;
                     groupEl.pfTagEl = tagEl;
                     // time left of the lifetime: fill from the left, shrinking, colored by the time left (see getTimeLevel())
-                    let timeLevel = row && this.isFeatureShown('timeLeft') ? RegionMap.getTimeLevel(row) : '';
+                    let showTime = this.isFeatureShown('timeLeft');
+                    let timeLevel = row && showTime ? RegionMap.getTimeLevel(row) : '';
                     let fillEl = timeLevel ? svgEl('rect', {class: `pf-region-map-wh-tagfill pf-region-map-timefill-${timeLevel}`, rx: 4, ry: 4}) : null;
                     // elapsed part: the whole tag, faint in the same color
                     let trackEl = timeLevel ? svgEl('rect', {class: `pf-region-map-wh-tagtrack pf-region-map-timefill-${timeLevel}`, rx: 4, ry: 4}) : null;
                     // tag border: time left too (grey if unknown), the line keeps the wormhole state (mass) color
-                    if(this.isFeatureShown('timeLeft')){
+                    if(showTime){
                         tagEl.classList.add(`pf-region-map-wh-tag-time-${timeLevel || 'unknown'}`);
                     }
                     groupEl.pfTrackEl = trackEl;
