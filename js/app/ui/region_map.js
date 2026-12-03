@@ -2513,10 +2513,22 @@ define([
 
         /**
          * @param connection    see getMapData()
+         * @param state         of the linked signature, if any (see getConnectionClass())
          * @returns {boolean}   line (or stub) drawn
          */
-        isConnectionShown(connection){
+        isConnectionShown(connection, state){
+            if(connection.scope === 'wh'){
+                return this.isWhStateShown(state || RegionMap.getConnectionState(connection));
+            }
             return connection.scope !== 'jumpbridge' || this.isFeatureShown('jumpBridges');
+        }
+
+        /**
+         * @param state     RegionMap.whStateOrder
+         * @returns {boolean}   wormholes of this color are not hidden (features tool)
+         */
+        isWhStateShown(state){
+            return this.isFeatureShown(RegionMap.whStateFeatures[state]);
         }
 
         /**
@@ -2583,11 +2595,13 @@ define([
                 }
                 // probably closed wormholes (older than their lifetime): grey icon only (no glow, line or tag), and only
                 // when the system has no other wormholes ('gone' is last in whStateOrder). No icon once closed for whGoneTime
-                let whState = marked.length ? RegionMap.whStateOrder.find(state => marked.some(wh => wh.state === state)) : '';
+                // -> hidden colors (features tool) do not count
+                let shownWh = marked.filter(wh => this.isWhStateShown(wh.state));
+                let whState = shownWh.length ? RegionMap.whStateOrder.find(state => shownWh.some(wh => wh.state === state)) : '';
                 for(let state of RegionMap.whStateOrder){
                     el.classList.toggle(`pf-region-map-wh-${state}`, whState === state);
                 }
-                el.classList.toggle('pf-region-map-node-wh', marked.length > 0);
+                el.classList.toggle('pf-region-map-node-wh', shownWh.length > 0);
                 let jove = this.isFeatureShown('jove') && !!Util.getObjVal(mapData.systems.get(systemId) || {}, 'jove');
                 el.classList.toggle('pf-region-map-node-jove', jove);
                 // Jove Observatory frame around the dot: only built for Jove systems (the class shows/hides it)
@@ -2631,7 +2645,8 @@ define([
             for(let connection of mapData.connections){
                 let a = nodes.get(connection.source.systemId);
                 let b = nodes.get(connection.target.systemId);
-                if(a && b && !whGoneByConnection.get(connection.id) && this.isConnectionShown(connection)){
+                if(a && b && !whGoneByConnection.get(connection.id) &&
+                    this.isConnectionShown(connection, whStateByConnection.get(connection.id))){
                     curveBends.set(connection.id, this.getCurveBend(a, b, placed));
                 }
             }
@@ -2657,8 +2672,9 @@ define([
                     }
                 }
 
-                // probably closed or hidden jump bridge: row only, no line
-                if(whGoneByConnection.get(connection.id) || !this.isConnectionShown(connection)){
+                // probably closed or hidden (color, jump bridge): row only, no line
+                if(whGoneByConnection.get(connection.id) ||
+                    !this.isConnectionShown(connection, whStateByConnection.get(connection.id))){
                     continue;
                 }
                 if(connection.scope === 'wh'){
@@ -3886,8 +3902,17 @@ define([
                 '<rect x="-15" y="-6" width="19" height="12" rx="4" fill="#5cb85c" fill-opacity="0.5"/>' +
                 '<rect x="-15" y="-6" width="30" height="12" rx="4" fill="none" stroke="#adadad"/>')},
         {key: 'jumpBridges', label: 'Jump bridges',
-            icon: ({svgIcon, line}) => svgIcon(line('pf-region-map-wh pf-region-map-wh-jumpbridge', 'path'))}
+            icon: ({svgIcon, line}) => svgIcon(line('pf-region-map-wh pf-region-map-wh-jumpbridge', 'path'))},
+        ...[
+            ['whGreen', 'Green wormholes (stable)', 'normal'],
+            ['whYellow', 'Yellow wormholes (reduced)', 'reduced'],
+            ['whRed', 'Red wormholes (critical, closing)', 'critical'],
+            ['whGrey', 'Grey wormholes (probably closed)', 'gone']
+        ].map(([key, label, state]) => ({key, label,
+            icon: ({svgIcon, line}) => svgIcon(line(`pf-region-map-wh pf-region-map-wh-wh pf-region-map-whstate-${state}`, 'path'))}))
     ];
+    // wormhole state (color) => features key. 'closing' is dark red
+    RegionMap.whStateFeatures = {normal: 'whGreen', reduced: 'whYellow', critical: 'whRed', closing: 'whRed', gone: 'whGrey'};
     RegionMap.siteGroups = [                                        // site view options, ids: signature groupId
         {key: 'ore', label: 'Ore', icon: 'fa-gem', ids: [6]},
         {key: 'combat', label: 'Combat', icon: 'fa-crosshairs', ids: [1]},
