@@ -104,9 +104,35 @@ define([
                     key = data && data.regionSiteGroups ? data.regionSiteGroups[0] : (data && data.regionOreView ? 'ore' : '');
                 }
                 this.setSiteGroup(key);
+                this.setHiddenFeatures(Util.getObjVal(data || {}, 'regionHiddenFeatures') || []);
             });
+            // features: parts of the region view that can be hidden (stored per map, like the layout settings)
+            this._hiddenFeatures = new Set();
+            this._featuresEl = newTool('fa-sliders-h', 'Map features');
+            this._featuresMenuEl = RegionMap.newFeaturesMenu();
+            this._featuresEl.append(this._featuresMenuEl);
+            this._featuresEl.firstChild.addEventListener('click', e => {
+                e.preventDefault();
+                e.stopPropagation();
+                this._featuresMenuEl.classList.toggle('in');
+            });
+            this._featuresMenuEl.addEventListener('click', e => {
+                e.preventDefault();
+                e.stopPropagation();
+                let buttonEl = e.target.closest('button');
+                if(buttonEl){
+                    let hidden = new Set(this._hiddenFeatures);
+                    let key = buttonEl.dataset.feature;
+                    if(!hidden.delete(key)){
+                        hidden.add(key);
+                    }
+                    this.setHiddenFeatures([...hidden]);       // menu stays open: several can be switched
+                    Util.getLocalStore('map').setItem(`${this._mapId}.regionHiddenFeatures`, [...hidden]);
+                }
+            });
+            this.setHiddenFeatures([]);
             this._legendButtonEl = newTool('fa-question', 'Legend');
-            this._mapToolEls = [this._viewEl, this._fitEl, this._maximizeEl, this._toggleEl, this._legendButtonEl].filter(el => el);
+            this._mapToolEls = [this._viewEl, this._featuresEl, this._fitEl, this._maximizeEl, this._toggleEl, this._legendButtonEl].filter(el => el);
             // ... then (not on the maximized map) share
             this._shareEl = newTool('fa-share-alt', 'Share the interesting wormholes of the region (drifter space, small ship holes) as text for Discord (markdown)');
             this._shareEl.classList.add('pf-region-map-tabtool-group');
@@ -547,6 +573,48 @@ define([
         }
 
         /**
+         * dropdown of the features tool: a checkbox for each part of the region view that can be hidden
+         * @returns {HTMLDivElement}
+         */
+        static newFeaturesMenu(){
+            let menuEl = Object.assign(document.createElement('div'), {className: 'pf-region-map-viewmenu pf-region-map-dropdown'});
+            for(let {key, label} of RegionMap.features){
+                let buttonEl = Object.assign(document.createElement('button'), {type: 'button'});
+                buttonEl.dataset.feature = key;
+                buttonEl.setAttribute('role', 'checkbox');
+                buttonEl.innerHTML = `<i class="far fa-fw"></i> ${label}`;
+                menuEl.append(buttonEl);
+            }
+            return menuEl;
+        }
+
+        /**
+         * @param keys  RegionMap.features keys that are not shown
+         */
+        setHiddenFeatures(keys){
+            this._hiddenFeatures = new Set(RegionMap.features.map(feature => feature.key).filter(key => keys.includes(key)));
+            for(let buttonEl of this._featuresMenuEl.querySelectorAll('button')){
+                let shown = this.isFeatureShown(buttonEl.dataset.feature);
+                buttonEl.setAttribute('aria-checked', String(shown));
+                buttonEl.firstChild.classList.toggle('fa-check-square', shown);
+                buttonEl.firstChild.classList.toggle('fa-square', !shown);
+            }
+            // highlighted: something is hidden
+            this._featuresEl.classList.toggle(RegionMap.toolOnClass, this._hiddenFeatures.size > 0);
+            if(this._layout && !this._destroyed){
+                this.drawOverlays();
+            }
+        }
+
+        /**
+         * @param key   RegionMap.features key
+         * @returns {boolean}
+         */
+        isFeatureShown(key){
+            return !this._hiddenFeatures.has(key);
+        }
+
+        /**
          * number of entries behind each view option: wormholes, valuable sites of each group
          * @param counts    view option key ('': wormholes) => number
          */
@@ -674,12 +742,15 @@ define([
         }
 
         /**
-         * close the legend (tools hidden or moved, click outside)
+         * close the dropdowns: view, features, legend (tools hidden or moved, click outside)
          * @param targetEl  clicked element: the dropdown of the tool that holds it stays open
          */
         closeDropdowns(targetEl = null){
             if(!targetEl || !this._viewEl.contains(targetEl)){
                 this._viewMenuEl.classList.remove('in');
+            }
+            if(!targetEl || !this._featuresEl.contains(targetEl)){
+                this._featuresMenuEl.classList.remove('in');
             }
             if(targetEl && this._legendButtonEl.contains(targetEl)){
                 return;
@@ -2436,6 +2507,14 @@ define([
         }
 
         /**
+         * @param connection    see getMapData()
+         * @returns {boolean}   line (or stub) drawn
+         */
+        isConnectionShown(connection){
+            return connection.scope !== 'jumpbridge' || this.isFeatureShown('jumpBridges');
+        }
+
+        /**
          * draw dynamic data: wormholes, mapped systems, characters, current location, selected system
          */
         drawOverlays(){
@@ -2465,7 +2544,7 @@ define([
                 let lastScanned = Util.getObjVal(mapData.systems.get(systemId) || {}, 'lastScanned') || 0;
                 // -> only systems of this region: border systems (other regions) keep their plain security color
                 let scanAge = lastScanned ? Math.max(0, Date.now() / 1000 - lastScanned) : Infinity;
-                let scanLevel = node.border ? '' : RegionMap.getScanLevel(scanAge);
+                let scanLevel = node.border || !this.isFeatureShown('scanAge') ? '' : RegionMap.getScanLevel(scanAge);
                 for(let level of RegionMap.scanLevels){
                     el.classList.toggle(`pf-region-map-scan-${level}`, level === scanLevel);
                 }
@@ -2504,7 +2583,7 @@ define([
                     el.classList.toggle(`pf-region-map-wh-${state}`, whState === state);
                 }
                 el.classList.toggle('pf-region-map-node-wh', marked.length > 0);
-                let jove = !!Util.getObjVal(mapData.systems.get(systemId) || {}, 'jove');
+                let jove = this.isFeatureShown('jove') && !!Util.getObjVal(mapData.systems.get(systemId) || {}, 'jove');
                 el.classList.toggle('pf-region-map-node-jove', jove);
                 // Jove Observatory frame around the dot: only built for Jove systems (the class shows/hides it)
                 if(jove && !el.querySelector('.pf-region-map-jove')){
@@ -2515,10 +2594,12 @@ define([
                 }
 
                 let killData = this._killData || {kills: {}, offset: 0};
-                this.setKillFrame(node, killData.kills[systemId], killData.offset);
+                this.setKillFrame(node, this.isFeatureShown('kills') ? killData.kills[systemId] : [], killData.offset);
 
                 let badgeEl = el.querySelector('.pf-region-map-badge');
-                let userCount = (mapData.pilots.get(systemId) || []).length;
+                // hidden: only your own location keeps its badge
+                let userCount = this.isFeatureShown('pilots') || systemId === locationId ?
+                    (mapData.pilots.get(systemId) || []).length : 0;
                 // your location: green circle around the pilots badge (at least you are there)
                 if(systemId === locationId){
                     userCount = Math.max(userCount, 1);
@@ -2545,7 +2626,7 @@ define([
             for(let connection of mapData.connections){
                 let a = nodes.get(connection.source.systemId);
                 let b = nodes.get(connection.target.systemId);
-                if(a && b && !whGoneByConnection.get(connection.id)){
+                if(a && b && !whGoneByConnection.get(connection.id) && this.isConnectionShown(connection)){
                     curveBends.set(connection.id, this.getCurveBend(a, b, placed));
                 }
             }
@@ -2571,8 +2652,8 @@ define([
                     }
                 }
 
-                // probably closed: row only, no line
-                if(whGoneByConnection.get(connection.id)){
+                // probably closed or hidden jump bridge: row only, no line
+                if(whGoneByConnection.get(connection.id) || !this.isConnectionShown(connection)){
                     continue;
                 }
                 if(connection.scope === 'wh'){
@@ -2641,7 +2722,7 @@ define([
                     groupEl.pfLabelEl = textEl;
                     groupEl.pfTagEl = tagEl;
                     // time left of the lifetime: fill from the left, shrinking, colored by the time left (see getTimeLevel())
-                    let timeLevel = row ? RegionMap.getTimeLevel(row) : '';
+                    let timeLevel = row && this.isFeatureShown('timeLeft') ? RegionMap.getTimeLevel(row) : '';
                     let fillEl = timeLevel ? svgEl('rect', {class: `pf-region-map-wh-tagfill pf-region-map-timefill-${timeLevel}`, rx: 4, ry: 4}) : null;
                     // elapsed part: the whole tag, faint in the same color
                     let trackEl = timeLevel ? svgEl('rect', {class: `pf-region-map-wh-tagtrack pf-region-map-timefill-${timeLevel}`, rx: 4, ry: 4}) : null;
@@ -2659,7 +2740,8 @@ define([
                     };
                     addSpans([['pf-region-map-wh-tag-arrow', '⇄ '], ['', `${icons ? icons + ' ' : ''}${label}`],
                         ['pf-region-map-wh-tag-size', size ? ` ${size}` : '']].filter(([, content]) => content));
-                    let spans = RegionMap.getSystemInfoMarks(other).flatMap((mark, i, marks) => [
+                    let marks = this.isFeatureShown('systemInfo') ? RegionMap.getSystemInfoMarks(other) : [];
+                    let spans = marks.flatMap((mark, i, marks) => [
                         ...(i ? [['pf-region-map-wh-tag-size', mark.kind === 'static' && marks[i - 1].kind === 'static' ? ' ' : ' · ']] : []),
                         [`pf-region-map-sysmark ${mark.cls}`, mark.name]
                     ]);
@@ -2744,7 +2826,7 @@ define([
             this.placeLabels();
 
             this._infoEl.textContent = `${this._regionData.name} · ${RegionMap.plural(whCount, 'wormhole connection')} in this region` +
-                (this._killData && !this._killData.ready ? ' · kill data incomplete' : '');
+                (this.isFeatureShown('kills') && this._killData && !this._killData.ready ? ' · kill data incomplete' : '');
             this._fitEl.firstChild.setAttribute('aria-label', `Fit the whole region (${this._infoEl.textContent})`);  // narrow screens: no info
             this.drawSelected(mapData);
         }
@@ -3771,6 +3853,15 @@ define([
     RegionMap.scanLevels = ['fresh', 'aging', 'old', 'never'];
     RegionMap.siteMaxAge = 3 * 86400;                               // s: sites not seen for longer are hidden
     RegionMap.wormholeViewIcon = 'fa-dot-circle';
+    RegionMap.features = [                                          // can be hidden with the features tool, default: shown
+        {key: 'kills', label: 'Recent kill frames'},
+        {key: 'jove', label: 'Jove Observatory frames'},
+        {key: 'pilots', label: 'Pilot counts (others)'},
+        {key: 'scanAge', label: 'Scan age dimming'},
+        {key: 'systemInfo', label: 'Statics and effects on tags'},
+        {key: 'timeLeft', label: 'Time left bars on tags'},
+        {key: 'jumpBridges', label: 'Jump bridges'}
+    ];
     RegionMap.siteGroups = [                                        // site view options, ids: signature groupId
         {key: 'ore', label: 'Ore', icon: 'fa-gem', ids: [6]},
         {key: 'combat', label: 'Combat', icon: 'fa-crosshairs', ids: [1]},
