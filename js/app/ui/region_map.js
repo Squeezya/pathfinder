@@ -2743,10 +2743,15 @@ define([
                     groupEl.pfLabelEl = textEl;
                     groupEl.pfTagEl = tagEl;
                     // time left of the lifetime: fill from the left, shrinking, colored by the time left (see getTimeLevel())
-                    let timeLevel = row && this.isFeatureShown('timeLeft') ? RegionMap.getTimeLevel(row) : '';
+                    let showTime = this.isFeatureShown('timeLeft');
+                    let timeLevel = row && showTime ? RegionMap.getTimeLevel(row) : '';
                     let fillEl = timeLevel ? svgEl('rect', {class: `pf-region-map-wh-tagfill pf-region-map-timefill-${timeLevel}`, rx: 4, ry: 4}) : null;
                     // elapsed part: the whole tag, faint in the same color
                     let trackEl = timeLevel ? svgEl('rect', {class: `pf-region-map-wh-tagtrack pf-region-map-timefill-${timeLevel}`, rx: 4, ry: 4}) : null;
+                    // tag border: time left too (grey if unknown), the line keeps the wormhole state (mass) color
+                    if(showTime){
+                        tagEl.classList.add(`pf-region-map-wh-tag-time-${timeLevel || 'unknown'}`);
+                    }
                     groupEl.pfTrackEl = trackEl;
                     groupEl.pfFillEl = fillEl;
                     groupEl.pfTimeLeft = row && row.used !== null ? 1 - row.used : 0;
@@ -3722,7 +3727,8 @@ define([
                     ['closing', `almost closed: under ${RegionMap.whClosingTime / 3600}h left, or marked <1h or 0h, whatever the mass`],
                     ['gone', `probably closed (older than its lifetime): no line, system icon for ${RegionMap.whGoneTime / 3600}h, Scanning module`]
                 ].map(([state, text]) => ['',
-                    svgIcon(line(`pf-region-map-wh pf-region-map-wh-wh pf-region-map-whstate-${state}`, 'path')), `${text} (label and line color)`]),
+                    svgIcon(line(`pf-region-map-wh pf-region-map-wh-wh pf-region-map-whstate-${state}`, 'path')), `${text} (line color)`]),
+                ['', '', 'tag border and fill: time left. Green, yellow (a third of the lifetime used), orange (two thirds), red (under 4h), grey (unknown)'],
                 ['', svgIcon(line('pf-region-map-wh pf-region-map-wh-wh pf-region-map-whstate-normal pf-region-map-wh-eol', 'path')), 'dashed: marked EOL (4h or 1h) on the connection'],
                 ['Site view', RegionMap.getLegendSiteCard(), `the view button (left): cards with the valuable sites of the chosen group instead of wormholes, a line to their system. Gold: the best ones (Phased Field, A0, Fleet Staging, relic sites, Mykoserocin, C320/C540, ...), white: also worth it. The time since the last change or scan and its bar go from green to orange, hidden after ${RegionMap.siteMaxAge / 86400} days`, true],
                 // stargates
@@ -3897,7 +3903,7 @@ define([
         {key: 'systemInfo', label: 'Statics and effects on tags',
             icon: ({svgIcon}) => svgIcon('<text y="3" text-anchor="middle" font-size="9">' +
                 '<tspan fill="#d9534f">C5</tspan><tspan fill="#adadad"> · </tspan><tspan fill="#428bca">PU</tspan></text>')},
-        {key: 'timeLeft', label: 'Time left bars on tags',     // tag with its fill
+        {key: 'timeLeft', label: 'Time left on tags',     // tag with its fill
             icon: ({svgIcon}) => svgIcon('<rect x="-15" y="-6" width="30" height="12" rx="4" fill="#5cb85c" fill-opacity="0.15"/>' +
                 '<rect x="-15" y="-6" width="19" height="12" rx="4" fill="#5cb85c" fill-opacity="0.5"/>' +
                 '<rect x="-15" y="-6" width="30" height="12" rx="4" fill="none" stroke="#adadad"/>')},
