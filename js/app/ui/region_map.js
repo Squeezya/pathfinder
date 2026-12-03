@@ -1545,6 +1545,21 @@ define([
         }
 
         /**
+         * split a destination label around the system's level, so it can be shown in its color
+         * -> k-space labels come without H/L/0.0 (see getSystemLabel()), the level is shown anyway
+         * @param label     "C5 J115522", "Amamake", "JB Amamake"
+         * @param security  "C5", "H", "L", "0.0", '' if unknown
+         * @returns {{prefix: string, security: string, name: string}}
+         */
+        static getLabelParts(label, security){
+            let [, prefix, name] = label.match(/^(JB |Abyssal )?(.*)$/);
+            if(security && (name === security || name.startsWith(`${security} `))){
+                name = name.slice(security.length + 1);
+            }
+            return {prefix: prefix || '', security: security || '', name};
+        }
+
+        /**
          * scan age level (dot colors on the map, Scanning module)
          * @param scanAge   s since the last scan, Infinity: never
          * @returns {string}    fresh, aging, old, never (see RegionMap.scanLevels)
@@ -2718,10 +2733,7 @@ define([
                     let stubRows = (whRowsByNode.get(node) || []).filter(row => row.connectionId === connection.id);
                     let row = stubRows.find(row => row.name) || stubRows[0];
                     let icons = RegionMap.getInterestIcons(row);        // interesting ("wanted") wormhole
-                    let label = other.alias && other.alias !== other.name ? `${other.alias}` : other.name;
-                    if(other.security && other.security !== label && !/^(H|L|0\.0)$/.test(other.security)){
-                        label = `${other.security} ${label}`;
-                    }
+                    let {security, name} = RegionMap.getLabelParts(RegionMap.getSystemLabel(other), other.security);
                     // size: from the connection, else from the linked signature's wormhole type
                     let sizeType = connection.types.find(type => type.startsWith('wh_jump_mass_'));
                     let size = sizeType && Init.wormholeSizes[sizeType] ? Init.wormholeSizes[sizeType].label :
@@ -2767,7 +2779,9 @@ define([
                             textEl.append(spanEl);
                         }
                     };
-                    addSpans([['pf-region-map-wh-tag-arrow', '⇄ '], ['', `${icons ? icons + ' ' : ''}${label}`],
+                    addSpans([['pf-region-map-wh-tag-arrow', '⇄ '], ['', icons ? `${icons} ` : ''],
+                        [`pf-region-map-sysmark ${Util.getSecurityClassForSystem(security)}`, security],
+                        ['', `${security && name ? ' ' : ''}${name}`],
                         ['pf-region-map-wh-tag-size', size ? ` ${size}` : '']].filter(([, content]) => content));
                     let marks = this.isFeatureShown('systemInfo') ? RegionMap.getSystemInfoMarks(other) : [];
                     let spans = marks.flatMap((mark, i, marks) => [

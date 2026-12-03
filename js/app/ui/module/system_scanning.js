@@ -1,7 +1,8 @@
 define([
+    'app/util',
     'module/base',
     'app/ui/region_map'
-], (BaseModule, RegionMap) => {
+], (Util, BaseModule, RegionMap) => {
     'use strict';
 
     /**
@@ -224,9 +225,18 @@ define([
 
             // destination: icons of wanted wormholes, click -> select that system
             let destEl = Object.assign(document.createElement('span'), {
-                className: this._config.destClass,
-                textContent: [RegionMap.getInterestIcons(row), row.label].filter(Boolean).join(' ')
+                className: this._config.destClass
             });
+            let {prefix, security, name} = RegionMap.getLabelParts(row.label, row.destClass);
+            let icons = RegionMap.getInterestIcons(row);
+            destEl.append(icons ? `${icons} ` : '', prefix);
+            if(security){
+                destEl.append(Object.assign(document.createElement('span'), {
+                    className: Util.getSecurityClassForSystem(security),
+                    textContent: security
+                }), name ? ' ' : '');
+            }
+            destEl.append(name);
             if(row.destSystemId){
                 destEl.dataset.destSystemId = row.destSystemId;
             }
