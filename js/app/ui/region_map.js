@@ -2602,6 +2602,9 @@ define([
                     el.classList.toggle(`pf-region-map-wh-${state}`, whState === state);
                 }
                 el.classList.toggle('pf-region-map-node-wh', shownWh.length > 0);
+                // icon and glow red: a wormhole here has under 4h left (like its tag border)
+                el.classList.toggle('pf-region-map-wh-lowtime', this.isFeatureShown('timeLeft') &&
+                    shownWh.some(wh => RegionMap.getTimeLevel(wh) === 'eol'));
                 let jove = this.isFeatureShown('jove') && !!Util.getObjVal(mapData.systems.get(systemId) || {}, 'jove');
                 el.classList.toggle('pf-region-map-node-jove', jove);
                 // Jove Observatory frame around the dot: only built for Jove systems (the class shows/hides it)
@@ -3712,7 +3715,7 @@ define([
                 ['', svgIcon(iconDot('pf-region-map-scan-never', 'scan')), `muted (washed out): not scanned in ${RegionMap.scanStaleAge / 3600}h or never (the Scanning module shows the age)`],
                 // wormholes: icon in the dot, glow, card rows and lines share the color
                 ['Wormholes', svgIcon(iconDot('pf-region-map-node-wh pf-region-map-wh-normal', 'wh')),
-                    'wormholes here (icon and glow: most urgent wormhole)'],
+                    'wormholes here (icon and glow: most urgent wormhole, red if one has under 4h left)'],
                 ['', svgIcon('<g class="pf-region-map-wh pf-region-map-wh-wh pf-region-map-whstate-normal pf-region-map-wh-stub"><line x1="-12" y1="6" x2="4" y2="-4"/><circle cx="4" cy="-4" r="3"/></g>'),
                     'leaving the region: the tag (⇄ where it leads · size) is a wormhole, plain names are systems. Tap it (or a line) to select a system: the Scanning module edits its wormholes. ' +
                     'Second line: the statics of that system, then shattered and its effect (colors as on the standard map)'],

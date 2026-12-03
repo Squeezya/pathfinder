@@ -703,6 +703,12 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
       .pf-region-map-whmark .pf-region-map-icon-bg { animation: pf-region-map-wh-eol 1.6s ease-in-out infinite; }
     }
 
+    // under 4h left, whatever the mass (after the state colors: wins)
+    &.pf-region-map-wh-lowtime {
+      .pf-region-map-halo { fill: $wh-eol; }
+      .pf-region-map-whmark-glyph { stroke: $wh-eol; }
+    }
+
 
     // scan age: lighter <4h, slightly dimmed <12h, dark <24h, muted if older or never (opaque: links stay hidden behind it)
     // -> colors precomputed per security band: mobile Safari ignores CSS filter() on SVG shapes (all dots looked alike)
