@@ -2770,7 +2770,7 @@ define([
                     groupEl.pfTrackEl = trackEl;
                     groupEl.pfFillEl = fillEl;
                     groupEl.pfTimeLeft = row && row.used !== null ? 1 - row.used : 0;
-                    // line 1: ⇄ in the wormhole color, destination light (readable on any background), size muted
+                    // line 1: destination light (readable on any background), size muted
                     // line 2 (wormhole space): the destination's statics, then shattered and effect written out
                     let addSpans = spans => {
                         for(let [cls, content, attrs] of spans){
@@ -2779,7 +2779,7 @@ define([
                             textEl.append(spanEl);
                         }
                     };
-                    addSpans([['pf-region-map-wh-tag-arrow', '⇄ '], ['', icons ? `${icons} ` : ''],
+                    addSpans([['', icons ? `${icons} ` : ''],
                         [`pf-region-map-sysmark ${Util.getSecurityClassForSystem(security)}`, security],
                         ['', `${security && name ? ' ' : ''}${name}`],
                         ['pf-region-map-wh-tag-size', size ? ` ${size}` : '']].filter(([, content]) => content));
@@ -3731,7 +3731,7 @@ define([
                 ['Wormholes', svgIcon(iconDot('pf-region-map-node-wh pf-region-map-wh-normal', 'wh')),
                     'wormholes here (icon and glow: most urgent wormhole, red if one has under 4h left)'],
                 ['', svgIcon('<g class="pf-region-map-wh pf-region-map-wh-wh pf-region-map-whstate-normal pf-region-map-wh-stub"><line x1="-12" y1="6" x2="4" y2="-4"/><circle cx="4" cy="-4" r="3"/></g>'),
-                    'leaving the region: the tag (⇄ where it leads · size) is a wormhole, plain names are systems. Tap it (or a line) to select a system: the Scanning module edits its wormholes. ' +
+                    'leaving the region: the tag (where it leads · size) is a wormhole, plain names are systems. Tap it (or a line) to select a system: the Scanning module edits its wormholes. ' +
                     'Second line: the statics of that system, then shattered and its effect (colors as on the standard map)'],
                 ['', `<span class="pf-region-map-legend-size">${Object.values(RegionMap.interestIcons).join(' ')}</span>`,
                     'wanted wormholes (tags and lines): 🛸 drifter space, 🔹 frigates only (S holes and C13), ✨ Wolf-Rayet. The share button lists them'],
