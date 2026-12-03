@@ -47,6 +47,22 @@
   flex: 0 0 auto;
   z-index: 10;
 
+  // pip (features tool: number shown), like the one of the layout settings
+  > a[data-badge]:after {
+    content: attr(data-badge);
+    position: absolute;
+    top: -4px;
+    left: 60%;
+    background: colors.$gray-dark;
+    color: colors.$orange;
+    border-radius: 9px;
+    padding: 3px 4px;
+    font-size: 11px;
+    font-weight: bold;
+    line-height: 1;
+    white-space: nowrap;
+  }
+
   // drawn icon (maximize), sized like a fixed width Font Awesome icon
   .pf-region-map-tabtool-svg {
     width: 1.25em;
