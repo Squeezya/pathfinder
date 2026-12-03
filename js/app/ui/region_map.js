@@ -115,6 +115,7 @@ define([
             });
             // features: parts of the region view that can be hidden (stored per map, like the layout settings)
             this._featuresEl = newTool('fa-sliders-h', 'Map features');
+            this._featuresEl.classList.add(RegionMap.featuresToolClass);
             this._featuresMenuEl = RegionMap.newFeaturesMenu();
             addMenu(this._featuresEl, this._featuresMenuEl, buttonEl => {      // menu stays open: several can be switched
                 let hidden = new Set(this._hiddenFeatures);
@@ -127,11 +128,11 @@ define([
             });
             this.setHiddenFeatures([]);
             this._legendButtonEl = newTool('fa-question', 'Legend');
-            this._mapToolEls = [this._viewEl, this._featuresEl, this._fitEl, this._maximizeEl, this._toggleEl, this._legendButtonEl].filter(el => el);
+            this._mapToolEls = [this._viewEl, this._fitEl, this._maximizeEl, this._toggleEl, this._legendButtonEl].filter(el => el);
             // ... then (not on the maximized map) share
             this._shareEl = newTool('fa-share-alt', 'Share the interesting wormholes of the region (drifter space, small ship holes) as text for Discord (markdown)');
             this._shareEl.classList.add('pf-region-map-tabtool-group');
-            this._tabToolEls = [infoListEl, ...this._mapToolEls, this._shareEl];
+            this._tabToolEls = [infoListEl, ...this._mapToolEls, this._shareEl, this._featuresEl];
             // maximized map: the tab bar is covered -> the tools float on the map
             this._floatingToolsEl = Object.assign(document.createElement('ul'), {className: 'nav nav-tabs pf-region-map-tabtools-floating'});
 
@@ -191,10 +192,7 @@ define([
 
             // location and map users change between map updates -> redraw dynamic data regularly (only if visible)
             this._interval = setInterval(() => {
-                if(!this._tabToolEls[0].isConnected){
-                    this.attachTabTools();
-                }
-                this.updateTabTools();
+                this.attachTabTools();      // tab bar rebuilt, or the settings tab added later
                 if(this.isVisible()){
                     this.loadKills();
                     this.drawOverlays();
@@ -486,7 +484,7 @@ define([
                     $(this._tabBarEl).off(`shown.bs.tab.pfRegionMap${this._mapId}`);
                 }
                 this._tabBarEl = tabBarEl;
-                $(tabBarEl).on(`shown.bs.tab.pfRegionMap${this._mapId}`, () => this.updateTabTools());
+                $(tabBarEl).on(`shown.bs.tab.pfRegionMap${this._mapId}`, () => this.attachTabTools());
             }
             // all tools in the tab bar, before the add/settings tabs. Maximized: the map actions float on the map
             if(this._tabBarEl && this._tabToolEls[0].parentNode !== this._tabBarEl){
@@ -499,6 +497,15 @@ define([
                 this.closeDropdowns();
                 let beforeEl = maximized ? null : this._shareEl;
                 this._mapToolEls.forEach(el => mapToolsParentEl.insertBefore(el, beforeEl));
+            }
+            // features: right before the layout settings tab (added after the map tabs). Maximized: floats, too
+            let settingsEl = this._tabBarEl && this._tabBarEl.querySelector(':scope > li > a[data-tab-type="settings"]');
+            let featuresBeforeEl = maximized || !settingsEl ? null : settingsEl.parentNode;
+            // -> other region maps (hidden) have their features tool there, too: any order
+            if(mapToolsParentEl && (this._featuresEl.parentNode !== mapToolsParentEl ||
+                (featuresBeforeEl && this._featuresEl.nextElementSibling !== featuresBeforeEl &&
+                    !this._featuresEl.nextElementSibling.classList.contains(RegionMap.featuresToolClass)))){
+                mapToolsParentEl.insertBefore(this._featuresEl, featuresBeforeEl);
             }
             this.updateTabTools();
         }
@@ -595,6 +602,8 @@ define([
                 buttonEl.firstChild.classList.toggle('fa-check-square', shown);
                 buttonEl.firstChild.classList.toggle('fa-square', !shown);
             }
+            // pip: number of shown features
+            this._featuresEl.firstChild.dataset.badge = String(RegionMap.features.length - this._hiddenFeatures.size);
             // highlighted: something is hidden
             this._featuresEl.classList.toggle(RegionMap.toolOnClass, this._hiddenFeatures.size > 0);
             if(this._layout && !this._destroyed){
@@ -3860,6 +3869,7 @@ define([
     RegionMap.scanLevels = ['fresh', 'aging', 'old', 'never'];
     RegionMap.siteMaxAge = 3 * 86400;                               // s: sites not seen for longer are hidden
     RegionMap.wormholeViewIcon = 'fa-dot-circle';
+    RegionMap.featuresToolClass = 'pf-region-map-featurestool';
     RegionMap.features = [                                          // can be hidden with the features tool, default: shown
         {key: 'kills', label: 'Recent kill frames', icon: ({kill}) => kill()},
         {key: 'jove', label: 'Jove Observatory frames', icon: ({jove}) => jove()},
