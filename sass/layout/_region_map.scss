@@ -164,8 +164,9 @@ $kill: #ff3b4e;
 $wh-normal: #4cd964;
 $wh-reduced: #f07820;
 $wh-eol:    #ff4040;
-$wh-closed: #a8242c;    // almost or probably closed
-$wh-states: (normal: $wh-normal, reduced: $wh-reduced, critical: $wh-eol, closing: $wh-closed, gone: $wh-closed);
+$wh-closing: #a8242c;   // almost closed, possibly still open
+$wh-gone:    #7a7a7a;   // probably closed
+$wh-states: (normal: $wh-normal, reduced: $wh-reduced, critical: $wh-eol, closing: $wh-closing, gone: $wh-gone);
 
 // time fill levels by the share of the lifetime left (wormhole tags, card rows, Scanning module)
 $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, eol: $wh-eol);
@@ -667,8 +668,8 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
       display: inline;
     }
 
-    &.pf-region-map-wh-closing .pf-region-map-whmark-glyph,
-    &.pf-region-map-wh-gone .pf-region-map-whmark-glyph { stroke: $wh-closed; }
+    &.pf-region-map-wh-closing .pf-region-map-whmark-glyph { stroke: $wh-closing; }
+    &.pf-region-map-wh-gone .pf-region-map-whmark-glyph { stroke: $wh-gone; }
     &.pf-region-map-wh-reduced .pf-region-map-whmark-glyph { stroke: $wh-reduced; }
     &.pf-region-map-wh-critical {
       .pf-region-map-whmark-glyph { stroke: $wh-eol; }

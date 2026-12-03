@@ -1441,7 +1441,8 @@ define([
                     used: RegionMap.getTimeUsed(left, fullSec), timeEol: eol || (left > 0 && left < RegionMap.whEolTime),
                     critical, reduced, massKnown: !!connection, born: Math.floor(sig.created) || 0, closes: left > 0 ? Math.floor(now + left) : 0,
                     estimated: !knownLifetime && stage.left === null && !atLeast, atLeast, stageType: stage.type,
-                    markedLate: seenAfterLifetime ? lifetime : 0, state};
+                    markedLate: seenAfterLifetime ? lifetime : 0, state,
+                    expired: state === 'gone' && left < -RegionMap.whGoneTime};     // closed for long: no system icon
             });
         }
 
@@ -2481,7 +2482,8 @@ define([
 
                 // wormholes (from signatures) ---------------------------------------------------------------------
                 let wormholes = RegionMap.getWormholes(mapData.systems.get(systemId), mapData);
-                viewCounts[''] = (viewCounts[''] || 0) + wormholes.length;
+                let marked = wormholes.filter(wh => !wh.expired);       // system icon and view count
+                viewCounts[''] = (viewCounts[''] || 0) + marked.length;
                 if(wormholes.length){
                     whRowsByNode.set(node, [...wormholes]);
                 }
@@ -2496,12 +2498,12 @@ define([
                     }
                 }
                 // probably closed wormholes (older than their lifetime): grey icon only (no glow, line or tag), and only
-                // when the system has no other wormholes ('gone' is last in whStateOrder)
-                let whState = wormholes.length ? RegionMap.whStateOrder.find(state => wormholes.some(wh => wh.state === state)) : '';
+                // when the system has no other wormholes ('gone' is last in whStateOrder). No icon once closed for whGoneTime
+                let whState = marked.length ? RegionMap.whStateOrder.find(state => marked.some(wh => wh.state === state)) : '';
                 for(let state of RegionMap.whStateOrder){
                     el.classList.toggle(`pf-region-map-wh-${state}`, whState === state);
                 }
-                el.classList.toggle('pf-region-map-node-wh', wormholes.length > 0);
+                el.classList.toggle('pf-region-map-node-wh', marked.length > 0);
                 let jove = !!Util.getObjVal(mapData.systems.get(systemId) || {}, 'jove');
                 el.classList.toggle('pf-region-map-node-jove', jove);
                 // Jove Observatory frame around the dot: only built for Jove systems (the class shows/hides it)
@@ -3604,7 +3606,7 @@ define([
                     ['reduced', 'mass reduced'],
                     ['critical', 'mass critical'],
                     ['closing', `almost closed: under ${RegionMap.whClosingTime / 3600}h left, or marked <1h or 0h, whatever the mass`],
-                    ['gone', 'probably closed (older than its lifetime): system icon and the Scanning module, no line']
+                    ['gone', `probably closed (older than its lifetime): no line, system icon for ${RegionMap.whGoneTime / 3600}h, Scanning module`]
                 ].map(([state, text]) => ['',
                     svgIcon(line(`pf-region-map-wh pf-region-map-wh-wh pf-region-map-whstate-${state}`, 'path')), `${text} (label and line color)`]),
                 ['', svgIcon(line('pf-region-map-wh pf-region-map-wh-wh pf-region-map-whstate-normal pf-region-map-wh-eol', 'path')), 'dashed: marked EOL (4h or 1h) on the connection'],
@@ -3853,6 +3855,7 @@ define([
     };
     RegionMap.whEolTime = 4 * 3600;                                 // s left: "end of life" (in-game EOL is the last 4h)
     RegionMap.whClosingTime = 3600;                                 // s left: "almost closed" (color)
+    RegionMap.whGoneTime = 4 * 3600;                                // s a probably closed wormhole keeps its system icon
     RegionMap.whDefaultLifetime = 16;                               // h, lifetime if the wormhole type is unknown (K162)
     RegionMap.whClosedTag = 'closed?';                              // tag of a probably closed wormhole
     RegionMap.whStateOrder = ['closing', 'critical', 'reduced', 'normal', 'gone']; // mark color of a system: first state found
