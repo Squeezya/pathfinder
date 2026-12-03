@@ -13,14 +13,32 @@ define([
     'app/map/util',
     'app/module_map',
     'app/key',
-    'app/ui/form_element'
-], ($, Init, Util, Logging, Page, Counter, MapWorker, MapUtil, ModuleMap) => {
+    'app/ui/form_element',
+    'bootbox'
+], ($, Init, Util, Logging, Page, Counter, MapWorker, MapUtil, ModuleMap, FormElement, bootbox) => {
     'use strict';
 
     // main update intervals/trigger (heartbeat)
     let updateTimeouts = {
         mapUpdate: 0,
         userUpdate: 0
+    };
+
+    // "add this connection?" -> answer is sent with the next user data ping
+    let jumpAnswer = null;
+    let askedJumpId = null;
+
+    let askPendingJump = (pendingJump, mapId) => {
+        if(askedJumpId === pendingJump.id){
+            return;
+        }
+        askedJumpId = pendingJump.id;
+
+        let escape = value => $('<div>').text(value).html();
+
+        bootbox.confirm(`Add the connection ${escape(pendingJump.source)} - ${escape(pendingJump.target)} to the map?`, result => {
+            jumpAnswer = {mapId: mapId, id: pendingJump.id, accept: result ? 1 : 0};
+        });
     };
 
     // log keys -----------------------------------------------------------------------------------------------
@@ -452,6 +470,12 @@ define([
             systemData: mapId ? Util.getCurrentSystemData(mapId) : []
         };
 
+        // the answer belongs to one map -> wait until that map is visible again
+        if(jumpAnswer && jumpAnswer.mapId === mapId){
+            updatedUserData.jumpAnswer = jumpAnswer;
+            jumpAnswer = null;
+        }
+
         if(newSystemPositions){
             updatedUserData.newSystemPositions = newSystemPositions;
         }
@@ -476,6 +500,10 @@ define([
                 Util.triggerMenuAction(document, 'Logout');
             }else{
                 $(document).setProgramStatus('online');
+
+                if(data.pendingJump){
+                    askPendingJump(data.pendingJump, mapId);
+                }
 
                 if(data.userData !== undefined){
                     // store current user data global (cache)

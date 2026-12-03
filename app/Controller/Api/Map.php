@@ -28,6 +28,13 @@ class Map extends Controller\AccessController {
     const CACHE_KEY_USER_DATA                       = 'CACHED.USER_DATA.%s';
     const CACHE_KEY_HISTORY                         = 'CACHED_MAP_HISTORY_%s';
 
+    // seconds a tracked jump waits for the user's answer
+    const PENDING_JUMP_TTL = 43200;
+
+    protected function getPendingJumpCacheKey(Pathfinder\CharacterModel $character, Pathfinder\MapModel $map) : string {
+        return 'PENDING_JUMP_' . $character->_id . '_' . $map->_id;
+    }
+
     /**
      * get user data cache key
      * @param int $mapId
@@ -815,8 +822,34 @@ class Map extends Controller\AccessController {
             // get map and check map access
             if( !is_null($map = $activeCharacter->getMap($mapId)) ){
                 // check character log (current system) and manipulate map (e.g. add new system)
+                // answer to "add this connection?" for a tracked jump
+                $answer = (array)($postData['jumpAnswer'] ?? []);
+                $pendingKey = $this->getPendingJumpCacheKey($activeCharacter, $map);
+                if(
+                    $answer &&
+                    $f3->exists($pendingKey, $pending) &&
+                    ($answer['id'] ?? '') === $pending['id'] &&
+                    !$pending['declined']
+                ){
+                    if((int)($answer['accept'] ?? 0)){
+                        $f3->clear($pendingKey);
+                        $map = $this->updateMapByCharacter($map, $activeCharacter, $pending['positions'], $pending);
+                    }else{
+                        $pending['declined'] = true;
+                        $f3->set($pendingKey, $pending, self::PENDING_JUMP_TTL);
+                    }
+                }
+
                 if($mapTracking){
                     $map = $this->updateMapByCharacter($map, $activeCharacter, $newSystemPositions);
+                }
+
+                if($f3->exists($pendingKey, $pending) && !$pending['declined']){
+                    $return->pendingJump = [
+                        'id'     => $pending['id'],
+                        'source' => $pending['sourceName'],
+                        'target' => $pending['targetName']
+                    ];
                 }
 
                 // mapUserData ----------------------------------------------------------------------------------------
@@ -864,10 +897,11 @@ class Map extends Controller\AccessController {
      * @param Pathfinder\MapModel $map
      * @param Pathfinder\CharacterModel $character
      * @param array<string, mixed> $newSystemPositions
+     * @param array<string, mixed>|null $confirmed pending jump the user agreed to add
      * @return Pathfinder\MapModel
      * @throws \Exception
      */
-    protected function updateMapByCharacter(Pathfinder\MapModel $map, Pathfinder\CharacterModel $character,  $newSystemPositions = []) : Pathfinder\MapModel {
+    protected function updateMapByCharacter(Pathfinder\MapModel $map, Pathfinder\CharacterModel $character,  $newSystemPositions = [], ?array $confirmed = null) : Pathfinder\MapModel {
         // map changed. update cache (system/connection) changed
         $mapDataChanged = false;
 
@@ -880,8 +914,17 @@ class Map extends Controller\AccessController {
             $targetSystemId = (int)$targetLog->systemId;
 
             // get 'character log' from source system. If not log found -> assume $sourceLog == $targetLog
-            $sourceLog = $character->getLogPrevSystem($map->_id, $targetSystemId) ? : $targetLog;
-            $sourceSystemId = (int)$sourceLog->systemId;
+            if($confirmed){
+                // the character may have moved or changed ship since the jump
+                $targetSystemId = (int)$confirmed['targetSystemId'];
+                $sourceSystemId = (int)$confirmed['sourceSystemId'];
+                $targetLog->shipTypeId = $confirmed['shipTypeId'];
+                $targetLog->shipTypeName = $confirmed['shipTypeName'];
+                $targetLog->shipMass = $confirmed['shipMass'];
+            }else{
+                $sourceLog = $character->getLogPrevSystem($map->_id, $targetSystemId) ? : $targetLog;
+                $sourceSystemId = (int)$sourceLog->systemId;
+            }
 
             if($sourceSystemId){
                 $defaultPositions = (array)($newSystemPositions['defaults'] ?? []);
@@ -1020,6 +1063,84 @@ class Map extends Controller\AccessController {
                         }
                     }
 
+                    // new connections are only added after the user confirmed them ====================================
+                    $pendingKey = $this->getPendingJumpCacheKey($character, $map);
+                    if($sameSystem){
+                        // do not add the system of an unanswered or declined jump while the character stays there
+                        if(
+                            $this->getF3()->exists($pendingKey, $pending) &&
+                            $pending['targetSystemId'] === $targetSystemId
+                        ){
+                            $addSourceSystem = false;
+                        }
+                    }elseif(
+                        !$confirmed &&
+                        $addConnection &&
+                        !($sourceExists && $targetExists && $map->searchConnection($sourceSystem, $targetSystem))
+                    ){
+                        // .. do not add connection if character got "podded" -------------------------------------
+                        if($targetLog->shipTypeId == 670){
+                            // refresh clone data from ESI — login-time data may be stale
+                            $character->updateCloneData();
+
+                            if($character->cloneLocationId){
+                                if(
+                                    (
+                                        'station' == $character->cloneLocationType &&
+                                        $character->cloneLocationId == $targetLog->stationId
+                                    ) || (
+                                        'structure' == $character->cloneLocationType &&
+                                        $character->cloneLocationId == $targetLog->structureId
+                                    )
+                                ){
+                                    if(empty($route) && $sourceSystem->systemId !== null && $targetSystem->systemId !== null){
+                                        $route = (new Controller\Api\Rest\Route())->searchRoute($sourceSystem->systemId, $targetSystem->systemId, 1);
+                                    }
+
+                                    if(!empty($route) && !$route['routePossible']){
+                                        $addConnection = false;
+                                    }
+                                }
+                            }
+                        }
+
+                        // .. do not add connection to/from trade hub systems (cannot spawn wormholes) ---------------
+                        // Jita, Amarr, Dodixie, Rens, Hek
+                        $tradeHubSystems = [30000142, 30002187, 30002659, 30002510, 30002053];
+                        if(
+                            in_array($targetSystemId, $tradeHubSystems) ||
+                            in_array($sourceSystemId, $tradeHubSystems)
+                        ){
+                            if(empty($route) && $sourceSystem->systemId !== null && $targetSystem->systemId !== null){
+                                $route = (new Controller\Api\Rest\Route())->searchRoute($sourceSystem->systemId, $targetSystem->systemId, 1);
+                            }
+
+                            if(!empty($route) && !$route['routePossible']){
+                                $addConnection = false;
+                            }
+                        }
+
+                        if($addConnection){
+                            $this->getF3()->set($pendingKey, [
+                                'id'             => bin2hex(random_bytes(8)),
+                                'declined'       => false,
+                                'sourceSystemId' => $sourceSystemId,
+                                'targetSystemId' => $targetSystemId,
+                                'sourceName'     => $sourceSystem->name,
+                                'targetName'     => $targetSystem->name,
+                                'positions'      => $newSystemPositions,
+                                'shipTypeId'     => $targetLog->shipTypeId,
+                                'shipTypeName'   => $targetLog->shipTypeName,
+                                'shipMass'       => $targetLog->shipMass
+                            ], self::PENDING_JUMP_TTL);
+
+                            $addSourceSystem = false;
+                            $addTargetSystem = false;
+                            $addConnection = false;
+                        }
+                        // else: filtered out (podded, trade hub) -> systems are added, no question
+                    }
+
                     // save source system =============================================================================
                     if(
                         $addSourceSystem &&
@@ -1073,48 +1194,6 @@ class Map extends Controller\AccessController {
                             $addConnection &&
                             !$connection
                         ){
-                            // .. do not add connection if character got "podded" -------------------------------------
-                            if($targetLog->shipTypeId == 670){
-                                // refresh clone data from ESI — login-time data may be stale
-                                $character->updateCloneData();
-
-                                if($character->cloneLocationId){
-                                    if(
-                                        (
-                                            'station' == $character->cloneLocationType &&
-                                            $character->cloneLocationId == $targetLog->stationId
-                                        ) || (
-                                            'structure' == $character->cloneLocationType &&
-                                            $character->cloneLocationId == $targetLog->structureId
-                                        )
-                                    ){
-                                        if(empty($route) && $sourceSystem->systemId !== null && $targetSystem->systemId !== null){
-                                            $route = (new Controller\Api\Rest\Route())->searchRoute($sourceSystem->systemId, $targetSystem->systemId, 1);
-                                        }
-
-                                        if(!empty($route) && !$route['routePossible']){
-                                            $addConnection = false;
-                                        }
-                                    }
-                                }
-                            }
-
-                            // .. do not add connection to/from trade hub systems (cannot spawn wormholes) ---------------
-                            // Jita, Amarr, Dodixie, Rens, Hek
-                            $tradeHubSystems = [30000142, 30002187, 30002659, 30002510, 30002053];
-                            if(
-                                in_array($targetSystemId, $tradeHubSystems) ||
-                                in_array($sourceSystemId, $tradeHubSystems)
-                            ){
-                                if(empty($route) && $sourceSystem->systemId !== null && $targetSystem->systemId !== null){
-                                    $route = (new Controller\Api\Rest\Route())->searchRoute($sourceSystem->systemId, $targetSystem->systemId, 1);
-                                }
-
-                                if(!empty($route) && !$route['routePossible']){
-                                    $addConnection = false;
-                                }
-                            }
-
                             if($addConnection){
                                 $connection = $map->getNewConnection($sourceSystem, $targetSystem);
                                 $connection = $map->saveConnection($connection, $character);
