@@ -1388,6 +1388,7 @@ define([
                 let typeTo = to;
                 let label = '';
                 let destSystemId = 0;       // CCP systemId of the linked destination: click its name to select it
+                let destInfo = [];          // effect, shattered, statics of the linked destination
                 if(connection && systemData){
                     let otherId = connection.source === systemData.id ? connection.target : connection.source;
                     let other = systemsById.get(otherId);
@@ -1400,6 +1401,7 @@ define([
                         }
                         label = RegionMap.getSystemLabel(other);
                         destSystemId = other.systemId || 0;
+                        destInfo = RegionMap.getSystemInfoMarks(other);
                     }
                 }
                 if(!label){
@@ -1440,7 +1442,7 @@ define([
                     (whType && whType.size ? whType.size.label : '');
 
                 return {name: sig.name, connectionId: connection ? connection.id : null, scope: connection ? connection.scope : 'wh',
-                    preserveMass: connectionTypes.includes('preserve_mass'), to, destSystemId, eolMarked: eol, destClass, destEffect,
+                    preserveMass: connectionTypes.includes('preserve_mass'), to, destSystemId, destInfo, eolMarked: eol, destClass, destEffect,
                     type: [type, typeTo !== to ? typeTo : ''].filter(Boolean).join(' '), label, size,
                     mass: critical ? 'critical' : (reduced ? 'reduced' : 'stable'),
                     used: RegionMap.getTimeUsed(left, fullSec), timeEol: eol || (left > 0 && left < RegionMap.whEolTime),
@@ -1573,6 +1575,31 @@ define([
         }
 
         /**
+         * wormhole space facts of a system, as marked on the standard map: effect, shattered, statics
+         * -> short mark (colored like on the standard map) for wormhole tags, name written out for cards
+         * @param systemData    map system data
+         * @returns {Array<{kind: string, cls: string, mark: string, name: string}>}
+         */
+        static getSystemInfoMarks(systemData){
+            let marks = [];
+            let effectClass = systemData.effect ? MapUtil.getEffectInfoForSystem(systemData.effect, 'class') : '';
+            if(effectClass){
+                marks.push({kind: 'effect', cls: effectClass, mark: '\u25a0',
+                    name: MapUtil.getEffectInfoForSystem(systemData.effect, 'name')});
+            }
+            if(systemData.shattered){
+                marks.push({kind: 'shattered', cls: Util.getSecurityClassForSystem('SH'), mark: '\u25d4', name: 'shattered'});
+            }
+            for(let wormholeName of (systemData.statics || [])){
+                let security = Util.getObjVal(Init.wormholes, `${wormholeName}.security`);
+                if(security){
+                    marks.push({kind: 'static', cls: Util.getSecurityClassForSystem(security), mark: security, name: security});
+                }
+            }
+            return marks;
+        }
+
+        /**
          * card row for a wormhole connection without a linked signature on this side
          * @param connection    getMapData() connection
          * @param systemId      CCP systemId of this side
@@ -1604,7 +1631,7 @@ define([
             let sizeType = types.find(type => type.startsWith('wh_jump_mass_'));
             let state = connection.scope === 'wh' ? RegionMap.getConnectionState(connection) : 'normal';
             return {name: '', connectionId: connection.id, scope: connection.scope, preserveMass: types.includes('preserve_mass'),
-                to: other.name, destSystemId: other.systemId || 0, type: '', eolMarked: eol,
+                to: other.name, destSystemId: other.systemId || 0, destInfo: RegionMap.getSystemInfoMarks(other), type: '', eolMarked: eol,
                 destClass: other.security || '', destEffect: other.effect || '',
                 label: (connection.scope === 'wh' ? '' : 'JB ') + RegionMap.getSystemLabel(other),
                 size: sizeType && Init.wormholeSizes[sizeType] ? Init.wormholeSizes[sizeType].label : '',
@@ -1749,7 +1776,16 @@ define([
             let fromText = from ? `in ${from}` : '';
             let headW = sigW + (sigW ? 5 : 0) + textW(fromText, 8) + iconBtn + 12;
             let destW = destEnd - pad + (closedW ? closedW + 6 : 0);
-            let w = Math.ceil(pad * 2 + Math.max(176, headW, destW, textW(info[0], 8)));
+            // destination facts written out: "■ Pulsar · shattered · static C3 H"
+            let marks = row.destInfo || [];
+            let statics = marks.filter(mark => mark.kind === 'static');
+            let facts = marks.filter(mark => mark.kind !== 'static').map(mark => [[mark.cls, `${mark.mark} ${mark.name}`]]);
+            if(statics.length){
+                facts.push([['', 'static'], ...statics.flatMap(mark => [['', ' '], [mark.cls, mark.name]])]);
+            }
+            let factSpans = facts.flatMap((fact, i) => i ? [['', ' · '], ...fact] : fact);
+            let factsW = textW(factSpans.map(([, content]) => content).join(''), 8);
+            let w = Math.ceil(pad * 2 + Math.max(176, headW, destW, factsW, textW(info[0], 8)));
             let innerW = w - 2 * pad;
             let infoLines = [info[0], ...info.slice(1).flatMap(note => RegionMap.wrapText(note, 8, innerW))];
 
@@ -1799,6 +1835,17 @@ define([
                 cardEl.append(tagEl);
             }
             y += 18;
+
+            if(factSpans.length){
+                let factsEl = svgEl('text', {x: pad, y: y + 7});
+                for(let [cls, content] of factSpans){
+                    let spanEl = svgEl('tspan', cls ? {class: `pf-region-map-sysmark ${cls}`} : {});
+                    spanEl.textContent = content;
+                    factsEl.append(spanEl);
+                }
+                cardEl.append(factsEl);
+                y += 11;
+            }
 
             // type, age, time left, notes
             infoLines.forEach((line, i) => {
@@ -2966,8 +3013,15 @@ define([
                             }};
                     }
                     // ⇄ in the wormhole color, destination light (readable on any background), size muted
+                    // then the destination's effect and shattered marks, and its statics after a separator
+                    let marks = RegionMap.getSystemInfoMarks(other);
+                    let firstStatic = marks.findIndex(mark => mark.kind === 'static');
                     for(let [cls, text] of [['pf-region-map-wh-tag-arrow', '⇄ '], ['', `${icons ? icons + ' ' : ''}${label}`],
-                        ['pf-region-map-wh-tag-size', size ? ` ${size}` : '']]){
+                        ['pf-region-map-wh-tag-size', size ? ` ${size}` : ''],
+                        ...marks.flatMap((mark, i) => [
+                            ['pf-region-map-wh-tag-size', i === firstStatic ? ' | ' : ' '],
+                            [`pf-region-map-sysmark ${mark.cls}`, mark.mark]
+                        ])]){
                         if(text){
                             let spanEl = svgEl('tspan', cls ? {class: cls} : {});
                             spanEl.textContent = text;
@@ -3947,7 +4001,8 @@ define([
                 ['Wormholes', svgIcon(iconDot('pf-region-map-node-wh pf-region-map-wh-normal', 'wh')),
                     'wormholes here (icon and glow: most urgent wormhole)'],
                 ['', svgIcon('<g class="pf-region-map-wh pf-region-map-wh-wh pf-region-map-whstate-normal pf-region-map-wh-stub"><line x1="-12" y1="6" x2="4" y2="-4"/><circle cx="4" cy="-4" r="3"/></g>'),
-                    'leaving the region: the tag (⇄ where it leads · size) is a wormhole, plain names are systems. Tap it (or a line) for its card'],
+                    'leaving the region: the tag (⇄ where it leads · size) is a wormhole, plain names are systems. Tap it (or a line) for its card. ' +
+                    'After the size: ■ effect and ◔ shattered, then the statics behind | (colors as on the standard map, names on the card)'],
                 ['', `<span class="pf-region-map-legend-size">${Object.values(RegionMap.interestIcons).join(' ')}</span>`,
                     'wanted wormholes (tags, lines and cards): 🛸 drifter space, 🔹 frigates only (S holes and C13), ✨ Wolf-Rayet. The share button lists them'],
                 ['', RegionMap.getLegendCard(), 'card of a clicked wormhole (the selected system\'s wormholes are in the Scanning module below the map): ' +

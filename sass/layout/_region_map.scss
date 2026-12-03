@@ -859,6 +859,11 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
     }
   }
 
+  // destination facts (effect, shattered, statics) on tags and cards: the standard map's colors (set by "color")
+  .pf-region-map-sysmark {
+    fill: currentColor;
+  }
+
   // time fill colors (wormhole tags, card time bar): fresh, a third used, two thirds used, under 4h left (EOL red)
   @each $level, $color in $time-levels {
     .pf-region-map-timefill-#{$level} {
