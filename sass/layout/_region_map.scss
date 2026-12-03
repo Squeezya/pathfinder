@@ -863,6 +863,17 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
         stroke-width: 1.2;
         stroke-opacity: 0.85;
         transition: fill 0.12s;
+
+        // time left (see $time-levels), instead of the wormhole state color
+        @each $level, $color in $time-levels {
+          &.pf-region-map-wh-tag-time-#{$level} {
+            stroke: $color;
+          }
+        }
+
+        &.pf-region-map-wh-tag-time-unknown {
+          stroke: $wh-gone;
+        }
       }
 
       &:hover .pf-region-map-wh-tag {
