@@ -491,8 +491,6 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
 
   &.pf-region-map-siteview {
     .pf-region-map-wormholes,
-    .pf-region-map-whleaders,
-    .pf-region-map-whcards,
     .pf-region-map-halo,
     .pf-region-map-icons {
       display: none;
@@ -756,7 +754,7 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
   }
 
   // wormholes --------------------------------------------------------------------------------------------------------
-  // wide invisible line under each wormhole line/stub: easy to click (opens the connection menu)
+  // wide invisible line under each wormhole line/stub: easy to click (selects a system)
   .pf-region-map-wh-hit {
     fill: none;
     stroke: transparent !important;
@@ -864,6 +862,10 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
     fill: currentColor;
   }
 
+  .pf-region-map-sysmark-blackhole {
+    color: colors.$gray-lighter;
+  }
+
   // time fill colors (wormhole tags, card time bar): fresh, a third used, two thirds used, under 4h left (EOL red)
   @each $level, $color in $time-levels {
     .pf-region-map-timefill-#{$level} {
@@ -877,237 +879,6 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
     stroke: none;
     fill: colors.$gray-lightest;
     pointer-events: none;
-  }
-
-  // wormhole card of a clicked wormhole: header, destination, info, time bar, size/time/mass buttons --------------------
-  // -> everything is written on the card (no hover texts): it has to work on touch screens
-  @each $state, $color in $wh-states {
-    .pf-region-map-whcard.pf-region-map-whstate-#{$state} {
-      color: $color;
-    }
-  }
-
-  // white like the selected ring
-  .pf-region-map-whleader {
-    stroke: colors.$gray-lightest;
-    stroke-width: 1.2;
-    stroke-opacity: 0.6;
-    pointer-events: none;
-  }
-
-  // the card is not part of the map: no panning, normal cursor, text can be selected and copied (js skips the pan)
-  .pf-region-map-whcard {
-    cursor: default;
-    user-select: text;
-    -webkit-user-select: text;
-
-    text {
-      font-size: 8px;
-      fill: colors.$gray-lighter;
-      stroke: none;
-      pointer-events: auto;
-      cursor: text;
-    }
-
-    // border in the wormhole color
-    .pf-region-map-whcard-bg {
-      fill: rgba($map-bg, 0.96);
-      stroke: currentColor;
-      stroke-width: 1;
-      stroke-opacity: 0.55;
-      vector-effect: non-scaling-stroke;
-    }
-
-    // signature ID on this side: chip
-    .pf-region-map-whcard-sig {
-      rect {
-        fill: rgba(colors.$gray-lightest, 0.1);
-        stroke: rgba(colors.$gray-lightest, 0.25);
-        stroke-width: 0.6;
-      }
-
-      text {
-        fill: colors.$gray-lightest;
-        letter-spacing: 0.4px;
-      }
-    }
-
-    // destination: big, in the wormhole color
-    .pf-region-map-whcard-dest {
-      font-size: 11px;
-      fill: currentColor;
-    }
-
-    .pf-region-map-whcard-link {
-      cursor: pointer;
-    }
-
-    .pf-region-map-whcard-chevron {
-      fill: none;
-      stroke: currentColor;
-      stroke-width: 1.3;
-      stroke-linecap: round;
-      stroke-linejoin: round;
-      opacity: 0.7;
-      pointer-events: none;
-    }
-
-    .pf-region-map-whcard-note {
-      fill: colors.$gray-light;
-      font-style: italic;
-    }
-
-    // probably closed (older than its lifetime): name crossed out, "closed?" tag, buttons dimmed
-    .pf-region-map-whcard-strike {
-      stroke: $wh-closed;
-      stroke-width: 1.2;
-      pointer-events: none;
-    }
-
-    .pf-region-map-whcard-closed {
-      pointer-events: none;
-
-      rect {
-        fill: rgba($wh-closed, 0.25);
-        stroke: $wh-closed;
-        stroke-width: 0.8;
-      }
-
-      text {
-        font-size: 7px;
-        fill: colors.$gray-lightest;
-        pointer-events: none;       // card texts are selectable (pointer-events: auto), this tag is not
-      }
-    }
-
-    // time left of the whole lifetime
-    .pf-region-map-whcard-track {
-      pointer-events: none;
-
-      // time known: the time color (see the timefill classes), faint. Else grey
-      &[class*='pf-region-map-timefill-'] {
-        fill-opacity: 0.25;
-      }
-
-      &:not([class*='pf-region-map-timefill-']) {
-        fill: rgba(colors.$gray-light, 0.35);
-      }
-    }
-
-    .pf-region-map-whcard-fill {
-      pointer-events: none;
-    }
-
-    .pf-region-map-whcard-label {
-      font-size: 7px;
-      fill: colors.$gray-light;
-      letter-spacing: 0.6px;
-      pointer-events: none;
-    }
-
-    // segmented buttons: size, lifetime stage, mass
-    .pf-region-map-whseg {
-      rect {
-        fill: rgba(colors.$gray-lightest, 0.04);
-        stroke: rgba(colors.$gray-light, 0.8);
-        stroke-width: 0.6;
-      }
-
-      &.pf-region-map-whseg-on {
-        rect {
-          fill: colors.$gray-lighter;
-          stroke: colors.$gray-lighter;
-        }
-
-        text {
-          fill: $map-bg;
-        }
-      }
-
-      // green: at least 1 day left. Amber: under 1 day left, mass reduced. Red: under 4h/1h left, mass critical
-      &.pf-region-map-whstage-wh_young.pf-region-map-whseg-on rect {
-        fill: colors.$green;
-        stroke: colors.$green;
-      }
-
-      &.pf-region-map-whstage-wh_decay.pf-region-map-whseg-on rect,
-      &.pf-region-map-whmass-reduced.pf-region-map-whseg-on rect,
-      &.pf-region-map-whflag-preserve.pf-region-map-whseg-on rect {
-        fill: $wh-reduced;
-        stroke: $wh-reduced;
-      }
-
-      &.pf-region-map-whstage-wh_eol1.pf-region-map-whseg-on rect,
-      &.pf-region-map-whstage-wh_eol2.pf-region-map-whseg-on rect,
-      &.pf-region-map-whstage-wh_eol3.pf-region-map-whseg-on rect,
-      &.pf-region-map-whmass-critical.pf-region-map-whseg-on rect {
-        fill: $wh-eol;
-        stroke: $wh-eol;
-      }
-
-      // detach: deletes the connection (after a confirm)
-      &.pf-region-map-whseg-detach {
-        rect {
-          stroke: rgba($wh-eol, 0.8);
-        }
-
-        text {
-          fill: $wh-eol;
-        }
-      }
-    }
-
-    // header button: close
-    .pf-region-map-whcard-icon {
-      rect {
-        fill: transparent;
-      }
-
-      path {
-        fill: none;
-        stroke: colors.$gray-lighter;
-        stroke-width: 1.3;
-        stroke-linecap: round;
-      }
-    }
-
-    [data-wh-action], [data-wh-close] {
-      cursor: pointer;
-      user-select: none;
-      -webkit-user-select: none;
-      -webkit-tap-highlight-color: transparent;
-
-      rect {
-        transition: fill 0.12s;
-      }
-
-      text {
-        pointer-events: none;
-      }
-
-      &:active rect {
-        fill: rgba(colors.$gray-lightest, 0.2);
-      }
-    }
-
-    // hover only where there is one (no sticky hover after a tap)
-    @media (hover: hover) {
-      [data-wh-action]:not(.pf-region-map-whseg-on):hover rect,
-      [data-wh-close]:hover rect {
-        fill: rgba(colors.$gray-lightest, 0.1);
-        stroke: colors.$gray-lightest;
-      }
-
-      .pf-region-map-whcard-link:hover {
-        text-decoration: underline;
-      }
-    }
-
-    // probably closed, or no connection yet (signature without "Leads to"): buttons dimmed
-    &.pf-region-map-whstate-gone .pf-region-map-whseg,
-    &.pf-region-map-whcard-static .pf-region-map-whseg {
-      opacity: 0.45;
-    }
   }
 
   .pf-region-map-legend-card {
@@ -1187,7 +958,12 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
   // time left: bar of the whole lifetime, fill shrinking to the left
   // same width in every row: the fill of the bars can be compared
   .pf-system-scanning-time {
-    flex: 0 0 90px;
+    flex: 0 0 150px;
+
+    .pf-system-scanning-type {
+      margin-left: 0;
+      font-size: 10px;
+    }
   }
 
   .pf-system-scanning-timebar {
@@ -1264,6 +1040,7 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
     background: $wh-eol;
   }
 
+  [data-wh-action="flag:preserve_mass"].active,
   [data-wh-action="mass:wh_reduced"].active {
     background: $wh-reduced;
   }

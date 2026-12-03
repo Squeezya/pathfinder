@@ -8,7 +8,7 @@ define([
      * SystemScanningModule class
      * -> scan state of the selected system on a region map (last scan, by whom, signature counts) and its wormholes:
      *    destination, size, time left, lifetime stage, mass
-     *    (editable), pilots in the system. Data and actions come from the RegionMap of the map (RegionMap.getInstance(), onSystemWormholes())
+     *    (editable), preserve mass, scope, detach, jump bridges, pilots in the system. Data and actions come from the RegionMap of the map (RegionMap.getInstance(), onSystemWormholes())
      * -> not rendered on maps without a region view
      * @type {SystemScanningModule}
      */
@@ -94,7 +94,8 @@ define([
             // the region map redraws every few seconds: only rebuild when something shown changed (keeps hover)
             let key = systemWormholes ? JSON.stringify([systemWormholes.rows.map(row => [row.name, row.label, row.type, row.to,
                 row.state, row.timeEol, row.estimated, row.size, row.stageType, row.mass, row.connectionId,
-                row.destSystemId, row.destClass, row.destEffect,
+                row.destSystemId, row.destClass, row.destEffect, row.scope, row.preserveMass, row.born,
+                row.closes ? RegionMap.formatEveTime(row.closes) : '',
                 row.used === null ? null : Math.round(row.used * 100), RegionMap.formatTimeLeft(row)]),
                 systemWormholes.pilots, systemWormholes.jove, systemWormholes.signatures, this._otherSystemName,
                 systemWormholes.lastScanned ? RegionMap.formatAge(Math.max(0, Date.now() / 1000 - systemWormholes.lastScanned)) : '']) : '';
@@ -183,6 +184,8 @@ define([
          */
         newRowElement(row){
             let editable = !!row.connectionId;
+            // jump bridges, abyssal: no size, time or mass, only scope and detach
+            let wormhole = !row.scope || row.scope === 'wh';
             let cls = this._config.rowClass;
             let rowEl = Object.assign(document.createElement('tr'), {
                 className: `${cls} ${cls}-${row.state}` + (row.timeEol ? ` ${cls}-eol` : '') + (editable ? '' : ` ${cls}-static`)
@@ -238,6 +241,10 @@ define([
             }
             let timeText = RegionMap.formatTimeLeft(row);
             barEl.append(Object.assign(document.createElement('span'), {textContent: timeText}));
+            // age and the EVE time it closes
+            let timeInfo = [row.born ? `${RegionMap.formatAge(Math.max(0, Date.now() / 1000 - row.born))} old` : '',
+                row.closes ? `closes ${RegionMap.getTimePrefix(row)}${RegionMap.formatEveTime(row.closes)} ET` : '']
+                .filter(Boolean).join(' · ');
 
             let stages = Object.entries(RegionMap.whStages).filter(([, stage]) => stage.button);
 
@@ -247,14 +254,29 @@ define([
                 return el;
             };
 
-            rowEl.append(
-                td(this._config.sigClass, row.name ? row.name.toUpperCase() : '?'),
-                td('', ...destCellEls),
-                td(this._config.timeClass, barEl),
+            // size, time left, lifetime stage, mass
+            let wormholeCells = () => [
+                td(this._config.timeClass, barEl, Object.assign(document.createElement('div'), {
+                    className: this._config.typeClass, textContent: timeInfo
+                })),
                 td('', groupEl(RegionMap.whSizes.map(([label, type]) => button(label, `size:${type}`, row.size === label)))),
                 td('', groupEl(stages.map(([type, stage]) => button(stage.button, `stage:${type}`, row.stageType === type)))),
                 td('', groupEl(RegionMap.whMasses.map(([mass, type]) => button(mass === 'critical' ? 'crit' : mass, `mass:${type}`,
                     editable && row.mass === mass))))
+            ];
+            // preserve mass, scope (not abyssal: it stays abyssal), detach (delete the connection)
+            let connectionCells = () => [
+                ...(wormhole ? [td('', groupEl([button('preserve mass', 'flag:preserve_mass', row.preserveMass)]))] : []),
+                ...(wormhole || row.scope === 'jumpbridge' ? [td('', groupEl(RegionMap.whScopes.map(([label, scope]) =>
+                    button(label, `scope:${scope}`, (row.scope || 'wh') === scope))))] : []),
+                td('', groupEl([button('detach', 'detach:', false)]))
+            ];
+
+            rowEl.append(
+                td(this._config.sigClass, row.name ? row.name.toUpperCase() : (wormhole ? '?' : '')),
+                td('', ...destCellEls),
+                ...(wormhole ? wormholeCells() : []),
+                ...(editable ? connectionCells() : [])
             );
             return rowEl;
         }
@@ -289,7 +311,9 @@ define([
         copy(){
             let wormholes = this._wormholes;
             if(wormholes && wormholes.rows.length){
-                RegionMap.copyReport(RegionMap.getWormholeReport(wormholes.name, wormholes.rows), `${wormholes.name} wormholes`);
+                // jump bridges are listed, but are not wormholes
+                let rows = wormholes.rows.filter(row => !row.scope || row.scope === 'wh');
+                RegionMap.copyReport(RegionMap.getWormholeReport(wormholes.name, rows), `${wormholes.name} wormholes`);
             }
         }
 
