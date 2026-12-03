@@ -76,25 +76,32 @@ define([
                 iconEl.append(this._maximizeIconEl);
                 this._maximizeEl.firstChild.replaceChildren(iconEl);
             }
+            // tool with a dropdown menu: a click on the tool toggles it, onButton() handles clicks on its buttons
+            let addMenu = (toolEl, menuEl, onButton) => {
+                toolEl.append(menuEl);
+                toolEl.firstChild.addEventListener('click', e => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    this.closeDropdowns(toolEl);
+                    menuEl.classList.toggle('in');
+                });
+                menuEl.addEventListener('click', e => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    let buttonEl = e.target.closest('button');
+                    if(buttonEl){
+                        onButton(buttonEl);
+                    }
+                });
+            };
             // view: wormholes, or the valuable sites of one group (stored per map). Icon: what is shown
             this._siteGroup = '';
             this._viewEl = newTool(RegionMap.wormholeViewIcon, 'View');
             this._viewMenuEl = RegionMap.newViewMenu();
-            this._viewEl.append(this._viewMenuEl);
-            this._viewEl.firstChild.addEventListener('click', e => {
-                e.preventDefault();
-                e.stopPropagation();
-                this._viewMenuEl.classList.toggle('in');
-            });
-            this._viewMenuEl.addEventListener('click', e => {
-                e.preventDefault();
-                e.stopPropagation();
-                let buttonEl = e.target.closest('button');
-                if(buttonEl){
-                    this._viewMenuEl.classList.remove('in');
-                    this.setSiteGroup(buttonEl.dataset.group);     // '': wormholes
-                    Util.getLocalStore('map').setItem(`${this._mapId}.regionSiteGroup`, this._siteGroup);
-                }
+            addMenu(this._viewEl, this._viewMenuEl, buttonEl => {
+                this._viewMenuEl.classList.remove('in');
+                this.setSiteGroup(buttonEl.dataset.group);     // '': wormholes
+                Util.getLocalStore('map').setItem(`${this._mapId}.regionSiteGroup`, this._siteGroup);
             });
             this.setSiteGroup('');
             Util.getLocalStore('map').getItem(this._mapId).then(data => {
@@ -107,28 +114,16 @@ define([
                 this.setHiddenFeatures(Util.getObjVal(data || {}, 'regionHiddenFeatures') || []);
             });
             // features: parts of the region view that can be hidden (stored per map, like the layout settings)
-            this._hiddenFeatures = new Set();
             this._featuresEl = newTool('fa-sliders-h', 'Map features');
             this._featuresMenuEl = RegionMap.newFeaturesMenu();
-            this._featuresEl.append(this._featuresMenuEl);
-            this._featuresEl.firstChild.addEventListener('click', e => {
-                e.preventDefault();
-                e.stopPropagation();
-                this._featuresMenuEl.classList.toggle('in');
-            });
-            this._featuresMenuEl.addEventListener('click', e => {
-                e.preventDefault();
-                e.stopPropagation();
-                let buttonEl = e.target.closest('button');
-                if(buttonEl){
-                    let hidden = new Set(this._hiddenFeatures);
-                    let key = buttonEl.dataset.feature;
-                    if(!hidden.delete(key)){
-                        hidden.add(key);
-                    }
-                    this.setHiddenFeatures([...hidden]);       // menu stays open: several can be switched
-                    Util.getLocalStore('map').setItem(`${this._mapId}.regionHiddenFeatures`, [...hidden]);
+            addMenu(this._featuresEl, this._featuresMenuEl, buttonEl => {      // menu stays open: several can be switched
+                let hidden = new Set(this._hiddenFeatures);
+                let key = buttonEl.dataset.feature;
+                if(!hidden.delete(key)){
+                    hidden.add(key);
                 }
+                this.setHiddenFeatures([...hidden]);
+                Util.getLocalStore('map').setItem(`${this._mapId}.regionHiddenFeatures`, [...this._hiddenFeatures]);
             });
             this.setHiddenFeatures([]);
             this._legendButtonEl = newTool('fa-question', 'Legend');
@@ -577,12 +572,13 @@ define([
          * @returns {HTMLDivElement}
          */
         static newFeaturesMenu(){
-            let menuEl = Object.assign(document.createElement('div'), {className: 'pf-region-map-viewmenu pf-region-map-dropdown'});
-            for(let {key, label} of RegionMap.features){
+            let menuEl = Object.assign(document.createElement('div'), {className: 'pf-region-map-viewmenu pf-region-map-featuresmenu pf-region-map-dropdown'});
+            let icons = RegionMap.getIconBuilders();
+            for(let {key, label, icon} of RegionMap.features){
                 let buttonEl = Object.assign(document.createElement('button'), {type: 'button'});
                 buttonEl.dataset.feature = key;
                 buttonEl.setAttribute('role', 'checkbox');
-                buttonEl.innerHTML = `<i class="far fa-fw"></i> ${label}`;
+                buttonEl.innerHTML = `<i class="far fa-fw"></i><span class="pf-region-map-featureicon">${icon(icons)}</span>${label}`;
                 menuEl.append(buttonEl);
             }
             return menuEl;
@@ -3632,11 +3628,10 @@ define([
         // static data (cached for all instances) ------- --------------------------------------------------------------
 
         /**
-         * legend panel: what colors, rings, badges and line styles mean
-         * @returns {HTMLDivElement}
+         * small svg samples of map elements (legend, features menu)
+         * @returns {Object<string, Function>}
          */
-        static newLegendElement(){
-            let legendEl = Object.assign(document.createElement('div'), {className: 'pf-region-map-legend pf-region-map-dropdown'});
+        static getIconBuilders(){
             let svgIcon = content => `<svg width="34" height="18" viewBox="-17 -9 34 18">${content}</svg>`;
             let dot = (cls, extra = '') => `<g class="pf-region-map-node ${cls}">` +
                 `<circle class="pf-region-map-ring" r="8"/><circle class="pf-region-map-dot" r="5"/>${extra}</g>`;
@@ -3650,6 +3645,23 @@ define([
                 `<line x1="-15" y1="0" x2="15" y2="0" class="${cls}"/>` :
                 `<path d="M-15,4 Q0,-8 15,4" class="${cls}"/>`;
             let badge = count => RegionMap.getCountBadgeSvg(count, 3, -5, 0.6);
+            // system dot with a frame around it (taller than the other samples)
+            let framed = (name, content, scale) => `<svg width="34" height="34" viewBox="-17 -17 34 34">` +
+                `<g class="pf-region-map-node pf-region-map-sec-0 pf-region-map-node-${name}" transform="scale(${scale})">` +
+                `<circle class="pf-region-map-dot" r="${RegionMap.dotRadius}"/><g class="pf-region-map-${name}">${content}</g></g></svg>`;
+            // the map dot and frame at 0.75 (a taller row: smaller, the vortex and the eye would be blobs)
+            let jove = () => framed('jove', RegionMap.getJoveSvg(), 0.75);
+            let kill = () => framed('kill', RegionMap.getKillSvg(), 0.65);
+            return {svgIcon, dot, iconDot, line, badge, jove, kill};
+        }
+
+        /**
+         * legend panel: what colors, rings, badges and line styles mean
+         * @returns {HTMLDivElement}
+         */
+        static newLegendElement(){
+            let legendEl = Object.assign(document.createElement('div'), {className: 'pf-region-map-legend pf-region-map-dropdown'});
+            let {svgIcon, dot, iconDot, line, badge, jove, kill} = RegionMap.getIconBuilders();
             let rows = [
                 // systems
                 ['Security', svgIcon([10, 5, 4, 1, 0].map((level, i) =>
@@ -3657,14 +3669,9 @@ define([
                     'system color: 1.0 … 0.5 highsec, 0.4 … 0.1 lowsec, nullsec'],
                 ['Selected', svgIcon(dot('pf-region-map-sec-0 pf-region-map-node-active')), 'white pulsing ring: selected system (its details are below the map)'],
                 ['Pilots', svgIcon(dot('pf-region-map-sec-0', badge(2))), 'pill with a person and the count, top right: pilots with access to this map in that system'],
-                // the map dot and frame at 0.75 (a taller row: smaller, the vortex and the eye would be blobs)
-                ['Jove', `<svg width="34" height="34" viewBox="-17 -17 34 34">` +
-                    `<g class="pf-region-map-node pf-region-map-sec-0 pf-region-map-node-jove" transform="scale(0.75)">` +
-                    `<circle class="pf-region-map-dot" r="${RegionMap.dotRadius}"/><g class="pf-region-map-jove">${RegionMap.getJoveSvg()}</g></g></svg>`,
+                ['Jove', jove(),
                     'round frame with a vortex and an eye on top: Jove Observatory, Drifter wormholes can spawn here'],
-                ['Kills', `<svg width="34" height="34" viewBox="-17 -17 34 34">` +
-                    `<g class="pf-region-map-node pf-region-map-sec-0 pf-region-map-node-kill" transform="scale(0.65)">` +
-                    `<circle class="pf-region-map-dot" r="${RegionMap.dotRadius}"/><g class="pf-region-map-kill">${RegionMap.getKillSvg()}</g></g></svg>`,
+                ['Kills', kill(),
                     `red spiked ring: a player lost a ship, pod or structure here in the last ${RegionMap.killMaxAge / 60} min (zKillboard, ` +
                     'this region only). No ring does not mean safe'],
                 ['You', svgIcon(dot('pf-region-map-sec-0 pf-region-map-node-current', badge(3))), 'you are there: green rings go out from the pilots count, green outline around it, name in green'],
@@ -3854,13 +3861,22 @@ define([
     RegionMap.siteMaxAge = 3 * 86400;                               // s: sites not seen for longer are hidden
     RegionMap.wormholeViewIcon = 'fa-dot-circle';
     RegionMap.features = [                                          // can be hidden with the features tool, default: shown
-        {key: 'kills', label: 'Recent kill frames'},
-        {key: 'jove', label: 'Jove Observatory frames'},
-        {key: 'pilots', label: 'Pilot counts (others)'},
-        {key: 'scanAge', label: 'Scan age dimming'},
-        {key: 'systemInfo', label: 'Statics and effects on tags'},
-        {key: 'timeLeft', label: 'Time left bars on tags'},
-        {key: 'jumpBridges', label: 'Jump bridges'}
+        {key: 'kills', label: 'Recent kill frames', icon: ({kill}) => kill()},
+        {key: 'jove', label: 'Jove Observatory frames', icon: ({jove}) => jove()},
+        {key: 'pilots', label: 'Pilot counts outside your system',
+            icon: ({svgIcon, dot, badge}) => svgIcon(dot('pf-region-map-sec-0', badge(2)))},
+        {key: 'scanAge', label: 'Scan age dimming',     // bright and muted dot
+            icon: ({svgIcon, iconDot}) => svgIcon(['fresh', 'never'].map((level, i) =>
+                `<g transform="translate(${i * 16 - 8},0)">${iconDot(`pf-region-map-scan-${level}`)}</g>`).join(''))},
+        {key: 'systemInfo', label: 'Statics and effects on tags',
+            icon: ({svgIcon}) => svgIcon('<text y="3" text-anchor="middle" font-size="9">' +
+                '<tspan fill="#d9534f">C5</tspan><tspan fill="#adadad"> · </tspan><tspan fill="#428bca">PU</tspan></text>')},
+        {key: 'timeLeft', label: 'Time left bars on tags',     // tag with its fill
+            icon: ({svgIcon}) => svgIcon('<rect x="-15" y="-6" width="30" height="12" rx="4" fill="#5cb85c" fill-opacity="0.15"/>' +
+                '<rect x="-15" y="-6" width="19" height="12" rx="4" fill="#5cb85c" fill-opacity="0.5"/>' +
+                '<rect x="-15" y="-6" width="30" height="12" rx="4" fill="none" stroke="#adadad"/>')},
+        {key: 'jumpBridges', label: 'Jump bridges',
+            icon: ({svgIcon, line}) => svgIcon(line('pf-region-map-wh pf-region-map-wh-jumpbridge', 'path'))}
     ];
     RegionMap.siteGroups = [                                        // site view options, ids: signature groupId
         {key: 'ore', label: 'Ore', icon: 'fa-gem', ids: [6]},
