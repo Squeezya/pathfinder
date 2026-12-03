@@ -157,6 +157,9 @@ $map-bg: #0b0f14;
 // Jove Observatory frame
 $jove: #7fd4ff;
 
+// kill frame
+$kill: #ff3b4e;
+
 // wormhole states (region map wormhole marks)
 $wh-normal: #4cd964;
 $wh-reduced: #f07820;
@@ -501,6 +504,11 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
     display: none;
   }
 
+  // selected system with a kill: the ring does not breathe, it would run into the kill frame
+  .pf-region-map-node.pf-region-map-node-active.pf-region-map-node-kill .pf-region-map-ring {
+    animation: none;
+  }
+
   // every system is selectable (details below the map)
   .pf-region-map-node {
     cursor: pointer;
@@ -678,6 +686,27 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
           fill: filter-color($color, $steps);
         }
       }
+    }
+
+    // kill frame: red spiked ring around the dot (and around the Jove frame), see setKillFrame()
+    .pf-region-map-kill-outline, .pf-region-map-kill-ring {
+      fill: none;
+    }
+
+    .pf-region-map-kill-outline {
+      stroke: $map-bg;
+      stroke-width: 3;
+    }
+
+    .pf-region-map-kill-ring {
+      stroke: $kill;
+      stroke-width: 1.4;
+    }
+
+    .pf-region-map-kill-spikes {
+      fill: $kill;
+      stroke: $map-bg;
+      stroke-width: 0.6;
     }
 
     // Jove Observatory frame: round blue portrait frame around the dot, nothing else on the map looks like it
