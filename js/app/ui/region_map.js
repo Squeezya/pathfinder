@@ -76,25 +76,32 @@ define([
                 iconEl.append(this._maximizeIconEl);
                 this._maximizeEl.firstChild.replaceChildren(iconEl);
             }
+            // tool with a dropdown menu: a click on the tool toggles it, onButton() handles clicks on its buttons
+            let addMenu = (toolEl, menuEl, onButton) => {
+                toolEl.append(menuEl);
+                toolEl.firstChild.addEventListener('click', e => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    this.closeDropdowns(toolEl);
+                    menuEl.classList.toggle('in');
+                });
+                menuEl.addEventListener('click', e => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    let buttonEl = e.target.closest('button');
+                    if(buttonEl){
+                        onButton(buttonEl);
+                    }
+                });
+            };
             // view: wormholes, or the valuable sites of one group (stored per map). Icon: what is shown
             this._siteGroup = '';
             this._viewEl = newTool(RegionMap.wormholeViewIcon, 'View');
             this._viewMenuEl = RegionMap.newViewMenu();
-            this._viewEl.append(this._viewMenuEl);
-            this._viewEl.firstChild.addEventListener('click', e => {
-                e.preventDefault();
-                e.stopPropagation();
-                this._viewMenuEl.classList.toggle('in');
-            });
-            this._viewMenuEl.addEventListener('click', e => {
-                e.preventDefault();
-                e.stopPropagation();
-                let buttonEl = e.target.closest('button');
-                if(buttonEl){
-                    this._viewMenuEl.classList.remove('in');
-                    this.setSiteGroup(buttonEl.dataset.group);     // '': wormholes
-                    Util.getLocalStore('map').setItem(`${this._mapId}.regionSiteGroup`, this._siteGroup);
-                }
+            addMenu(this._viewEl, this._viewMenuEl, buttonEl => {
+                this._viewMenuEl.classList.remove('in');
+                this.setSiteGroup(buttonEl.dataset.group);     // '': wormholes
+                Util.getLocalStore('map').setItem(`${this._mapId}.regionSiteGroup`, this._siteGroup);
             });
             this.setSiteGroup('');
             Util.getLocalStore('map').getItem(this._mapId).then(data => {
@@ -104,9 +111,23 @@ define([
                     key = data && data.regionSiteGroups ? data.regionSiteGroups[0] : (data && data.regionOreView ? 'ore' : '');
                 }
                 this.setSiteGroup(key);
+                this.setHiddenFeatures(Util.getObjVal(data || {}, 'regionHiddenFeatures') || []);
             });
+            // features: parts of the region view that can be hidden (stored per map, like the layout settings)
+            this._featuresEl = newTool('fa-sliders-h', 'Map features');
+            this._featuresMenuEl = RegionMap.newFeaturesMenu();
+            addMenu(this._featuresEl, this._featuresMenuEl, buttonEl => {      // menu stays open: several can be switched
+                let hidden = new Set(this._hiddenFeatures);
+                let key = buttonEl.dataset.feature;
+                if(!hidden.delete(key)){
+                    hidden.add(key);
+                }
+                this.setHiddenFeatures([...hidden]);
+                Util.getLocalStore('map').setItem(`${this._mapId}.regionHiddenFeatures`, [...this._hiddenFeatures]);
+            });
+            this.setHiddenFeatures([]);
             this._legendButtonEl = newTool('fa-question', 'Legend');
-            this._mapToolEls = [this._viewEl, this._fitEl, this._maximizeEl, this._toggleEl, this._legendButtonEl].filter(el => el);
+            this._mapToolEls = [this._viewEl, this._featuresEl, this._fitEl, this._maximizeEl, this._toggleEl, this._legendButtonEl].filter(el => el);
             // ... then (not on the maximized map) share
             this._shareEl = newTool('fa-share-alt', 'Share the interesting wormholes of the region (drifter space, small ship holes) as text for Discord (markdown)');
             this._shareEl.classList.add('pf-region-map-tabtool-group');
@@ -547,6 +568,49 @@ define([
         }
 
         /**
+         * dropdown of the features tool: a checkbox for each part of the region view that can be hidden
+         * @returns {HTMLDivElement}
+         */
+        static newFeaturesMenu(){
+            let menuEl = Object.assign(document.createElement('div'), {className: 'pf-region-map-viewmenu pf-region-map-featuresmenu pf-region-map-dropdown'});
+            let icons = RegionMap.getIconBuilders();
+            for(let {key, label, icon} of RegionMap.features){
+                let buttonEl = Object.assign(document.createElement('button'), {type: 'button'});
+                buttonEl.dataset.feature = key;
+                buttonEl.setAttribute('role', 'checkbox');
+                buttonEl.innerHTML = `<i class="far fa-fw"></i><span class="pf-region-map-featureicon">${icon(icons)}</span>${label}`;
+                menuEl.append(buttonEl);
+            }
+            return menuEl;
+        }
+
+        /**
+         * @param keys  RegionMap.features keys that are not shown
+         */
+        setHiddenFeatures(keys){
+            this._hiddenFeatures = new Set(RegionMap.features.map(feature => feature.key).filter(key => keys.includes(key)));
+            for(let buttonEl of this._featuresMenuEl.querySelectorAll('button')){
+                let shown = this.isFeatureShown(buttonEl.dataset.feature);
+                buttonEl.setAttribute('aria-checked', String(shown));
+                buttonEl.firstChild.classList.toggle('fa-check-square', shown);
+                buttonEl.firstChild.classList.toggle('fa-square', !shown);
+            }
+            // highlighted: something is hidden
+            this._featuresEl.classList.toggle(RegionMap.toolOnClass, this._hiddenFeatures.size > 0);
+            if(this._layout && !this._destroyed){
+                this.drawOverlays();
+            }
+        }
+
+        /**
+         * @param key   RegionMap.features key
+         * @returns {boolean}
+         */
+        isFeatureShown(key){
+            return !this._hiddenFeatures.has(key);
+        }
+
+        /**
          * number of entries behind each view option: wormholes, valuable sites of each group
          * @param counts    view option key ('': wormholes) => number
          */
@@ -674,12 +738,15 @@ define([
         }
 
         /**
-         * close the legend (tools hidden or moved, click outside)
+         * close the dropdowns: view, features, legend (tools hidden or moved, click outside)
          * @param targetEl  clicked element: the dropdown of the tool that holds it stays open
          */
         closeDropdowns(targetEl = null){
             if(!targetEl || !this._viewEl.contains(targetEl)){
                 this._viewMenuEl.classList.remove('in');
+            }
+            if(!targetEl || !this._featuresEl.contains(targetEl)){
+                this._featuresMenuEl.classList.remove('in');
             }
             if(targetEl && this._legendButtonEl.contains(targetEl)){
                 return;
@@ -2436,6 +2503,14 @@ define([
         }
 
         /**
+         * @param connection    see getMapData()
+         * @returns {boolean}   line (or stub) drawn
+         */
+        isConnectionShown(connection){
+            return connection.scope !== 'jumpbridge' || this.isFeatureShown('jumpBridges');
+        }
+
+        /**
          * draw dynamic data: wormholes, mapped systems, characters, current location, selected system
          */
         drawOverlays(){
@@ -2465,7 +2540,7 @@ define([
                 let lastScanned = Util.getObjVal(mapData.systems.get(systemId) || {}, 'lastScanned') || 0;
                 // -> only systems of this region: border systems (other regions) keep their plain security color
                 let scanAge = lastScanned ? Math.max(0, Date.now() / 1000 - lastScanned) : Infinity;
-                let scanLevel = node.border ? '' : RegionMap.getScanLevel(scanAge);
+                let scanLevel = node.border || !this.isFeatureShown('scanAge') ? '' : RegionMap.getScanLevel(scanAge);
                 for(let level of RegionMap.scanLevels){
                     el.classList.toggle(`pf-region-map-scan-${level}`, level === scanLevel);
                 }
@@ -2504,7 +2579,7 @@ define([
                     el.classList.toggle(`pf-region-map-wh-${state}`, whState === state);
                 }
                 el.classList.toggle('pf-region-map-node-wh', marked.length > 0);
-                let jove = !!Util.getObjVal(mapData.systems.get(systemId) || {}, 'jove');
+                let jove = this.isFeatureShown('jove') && !!Util.getObjVal(mapData.systems.get(systemId) || {}, 'jove');
                 el.classList.toggle('pf-region-map-node-jove', jove);
                 // Jove Observatory frame around the dot: only built for Jove systems (the class shows/hides it)
                 if(jove && !el.querySelector('.pf-region-map-jove')){
@@ -2515,10 +2590,12 @@ define([
                 }
 
                 let killData = this._killData || {kills: {}, offset: 0};
-                this.setKillFrame(node, killData.kills[systemId], killData.offset);
+                this.setKillFrame(node, this.isFeatureShown('kills') ? killData.kills[systemId] : [], killData.offset);
 
                 let badgeEl = el.querySelector('.pf-region-map-badge');
-                let userCount = (mapData.pilots.get(systemId) || []).length;
+                // hidden: only your own location keeps its badge
+                let userCount = this.isFeatureShown('pilots') || systemId === locationId ?
+                    (mapData.pilots.get(systemId) || []).length : 0;
                 // your location: green circle around the pilots badge (at least you are there)
                 if(systemId === locationId){
                     userCount = Math.max(userCount, 1);
@@ -2545,7 +2622,7 @@ define([
             for(let connection of mapData.connections){
                 let a = nodes.get(connection.source.systemId);
                 let b = nodes.get(connection.target.systemId);
-                if(a && b && !whGoneByConnection.get(connection.id)){
+                if(a && b && !whGoneByConnection.get(connection.id) && this.isConnectionShown(connection)){
                     curveBends.set(connection.id, this.getCurveBend(a, b, placed));
                 }
             }
@@ -2571,8 +2648,8 @@ define([
                     }
                 }
 
-                // probably closed: row only, no line
-                if(whGoneByConnection.get(connection.id)){
+                // probably closed or hidden jump bridge: row only, no line
+                if(whGoneByConnection.get(connection.id) || !this.isConnectionShown(connection)){
                     continue;
                 }
                 if(connection.scope === 'wh'){
@@ -2641,7 +2718,7 @@ define([
                     groupEl.pfLabelEl = textEl;
                     groupEl.pfTagEl = tagEl;
                     // time left of the lifetime: fill from the left, shrinking, colored by the time left (see getTimeLevel())
-                    let timeLevel = row ? RegionMap.getTimeLevel(row) : '';
+                    let timeLevel = row && this.isFeatureShown('timeLeft') ? RegionMap.getTimeLevel(row) : '';
                     let fillEl = timeLevel ? svgEl('rect', {class: `pf-region-map-wh-tagfill pf-region-map-timefill-${timeLevel}`, rx: 4, ry: 4}) : null;
                     // elapsed part: the whole tag, faint in the same color
                     let trackEl = timeLevel ? svgEl('rect', {class: `pf-region-map-wh-tagtrack pf-region-map-timefill-${timeLevel}`, rx: 4, ry: 4}) : null;
@@ -2659,7 +2736,8 @@ define([
                     };
                     addSpans([['pf-region-map-wh-tag-arrow', '⇄ '], ['', `${icons ? icons + ' ' : ''}${label}`],
                         ['pf-region-map-wh-tag-size', size ? ` ${size}` : '']].filter(([, content]) => content));
-                    let spans = RegionMap.getSystemInfoMarks(other).flatMap((mark, i, marks) => [
+                    let marks = this.isFeatureShown('systemInfo') ? RegionMap.getSystemInfoMarks(other) : [];
+                    let spans = marks.flatMap((mark, i, marks) => [
                         ...(i ? [['pf-region-map-wh-tag-size', mark.kind === 'static' && marks[i - 1].kind === 'static' ? ' ' : ' · ']] : []),
                         [`pf-region-map-sysmark ${mark.cls}`, mark.name]
                     ]);
@@ -2744,7 +2822,7 @@ define([
             this.placeLabels();
 
             this._infoEl.textContent = `${this._regionData.name} · ${RegionMap.plural(whCount, 'wormhole connection')} in this region` +
-                (this._killData && !this._killData.ready ? ' · kill data incomplete' : '');
+                (this.isFeatureShown('kills') && this._killData && !this._killData.ready ? ' · kill data incomplete' : '');
             this._fitEl.firstChild.setAttribute('aria-label', `Fit the whole region (${this._infoEl.textContent})`);  // narrow screens: no info
             this.drawSelected(mapData);
         }
@@ -3550,11 +3628,10 @@ define([
         // static data (cached for all instances) ------- --------------------------------------------------------------
 
         /**
-         * legend panel: what colors, rings, badges and line styles mean
-         * @returns {HTMLDivElement}
+         * small svg samples of map elements (legend, features menu)
+         * @returns {Object<string, Function>}
          */
-        static newLegendElement(){
-            let legendEl = Object.assign(document.createElement('div'), {className: 'pf-region-map-legend pf-region-map-dropdown'});
+        static getIconBuilders(){
             let svgIcon = content => `<svg width="34" height="18" viewBox="-17 -9 34 18">${content}</svg>`;
             let dot = (cls, extra = '') => `<g class="pf-region-map-node ${cls}">` +
                 `<circle class="pf-region-map-ring" r="8"/><circle class="pf-region-map-dot" r="5"/>${extra}</g>`;
@@ -3568,6 +3645,23 @@ define([
                 `<line x1="-15" y1="0" x2="15" y2="0" class="${cls}"/>` :
                 `<path d="M-15,4 Q0,-8 15,4" class="${cls}"/>`;
             let badge = count => RegionMap.getCountBadgeSvg(count, 3, -5, 0.6);
+            // system dot with a frame around it (taller than the other samples)
+            let framed = (name, content, scale) => `<svg width="34" height="34" viewBox="-17 -17 34 34">` +
+                `<g class="pf-region-map-node pf-region-map-sec-0 pf-region-map-node-${name}" transform="scale(${scale})">` +
+                `<circle class="pf-region-map-dot" r="${RegionMap.dotRadius}"/><g class="pf-region-map-${name}">${content}</g></g></svg>`;
+            // the map dot and frame at 0.75 (a taller row: smaller, the vortex and the eye would be blobs)
+            let jove = () => framed('jove', RegionMap.getJoveSvg(), 0.75);
+            let kill = () => framed('kill', RegionMap.getKillSvg(), 0.65);
+            return {svgIcon, dot, iconDot, line, badge, jove, kill};
+        }
+
+        /**
+         * legend panel: what colors, rings, badges and line styles mean
+         * @returns {HTMLDivElement}
+         */
+        static newLegendElement(){
+            let legendEl = Object.assign(document.createElement('div'), {className: 'pf-region-map-legend pf-region-map-dropdown'});
+            let {svgIcon, dot, iconDot, line, badge, jove, kill} = RegionMap.getIconBuilders();
             let rows = [
                 // systems
                 ['Security', svgIcon([10, 5, 4, 1, 0].map((level, i) =>
@@ -3575,14 +3669,9 @@ define([
                     'system color: 1.0 … 0.5 highsec, 0.4 … 0.1 lowsec, nullsec'],
                 ['Selected', svgIcon(dot('pf-region-map-sec-0 pf-region-map-node-active')), 'white pulsing ring: selected system (its details are below the map)'],
                 ['Pilots', svgIcon(dot('pf-region-map-sec-0', badge(2))), 'pill with a person and the count, top right: pilots with access to this map in that system'],
-                // the map dot and frame at 0.75 (a taller row: smaller, the vortex and the eye would be blobs)
-                ['Jove', `<svg width="34" height="34" viewBox="-17 -17 34 34">` +
-                    `<g class="pf-region-map-node pf-region-map-sec-0 pf-region-map-node-jove" transform="scale(0.75)">` +
-                    `<circle class="pf-region-map-dot" r="${RegionMap.dotRadius}"/><g class="pf-region-map-jove">${RegionMap.getJoveSvg()}</g></g></svg>`,
+                ['Jove', jove(),
                     'round frame with a vortex and an eye on top: Jove Observatory, Drifter wormholes can spawn here'],
-                ['Kills', `<svg width="34" height="34" viewBox="-17 -17 34 34">` +
-                    `<g class="pf-region-map-node pf-region-map-sec-0 pf-region-map-node-kill" transform="scale(0.65)">` +
-                    `<circle class="pf-region-map-dot" r="${RegionMap.dotRadius}"/><g class="pf-region-map-kill">${RegionMap.getKillSvg()}</g></g></svg>`,
+                ['Kills', kill(),
                     `red spiked ring: a player lost a ship, pod or structure here in the last ${RegionMap.killMaxAge / 60} min (zKillboard, ` +
                     'this region only). No ring does not mean safe'],
                 ['You', svgIcon(dot('pf-region-map-sec-0 pf-region-map-node-current', badge(3))), 'you are there: green rings go out from the pilots count, green outline around it, name in green'],
@@ -3771,6 +3860,24 @@ define([
     RegionMap.scanLevels = ['fresh', 'aging', 'old', 'never'];
     RegionMap.siteMaxAge = 3 * 86400;                               // s: sites not seen for longer are hidden
     RegionMap.wormholeViewIcon = 'fa-dot-circle';
+    RegionMap.features = [                                          // can be hidden with the features tool, default: shown
+        {key: 'kills', label: 'Recent kill frames', icon: ({kill}) => kill()},
+        {key: 'jove', label: 'Jove Observatory frames', icon: ({jove}) => jove()},
+        {key: 'pilots', label: 'Pilot counts outside your system',
+            icon: ({svgIcon, dot, badge}) => svgIcon(dot('pf-region-map-sec-0', badge(2)))},
+        {key: 'scanAge', label: 'Scan age dimming',     // bright and muted dot
+            icon: ({svgIcon, iconDot}) => svgIcon(['fresh', 'never'].map((level, i) =>
+                `<g transform="translate(${i * 16 - 8},0)">${iconDot(`pf-region-map-scan-${level}`)}</g>`).join(''))},
+        {key: 'systemInfo', label: 'Statics and effects on tags',
+            icon: ({svgIcon}) => svgIcon('<text y="3" text-anchor="middle" font-size="9">' +
+                '<tspan fill="#d9534f">C5</tspan><tspan fill="#adadad"> · </tspan><tspan fill="#428bca">PU</tspan></text>')},
+        {key: 'timeLeft', label: 'Time left bars on tags',     // tag with its fill
+            icon: ({svgIcon}) => svgIcon('<rect x="-15" y="-6" width="30" height="12" rx="4" fill="#5cb85c" fill-opacity="0.15"/>' +
+                '<rect x="-15" y="-6" width="19" height="12" rx="4" fill="#5cb85c" fill-opacity="0.5"/>' +
+                '<rect x="-15" y="-6" width="30" height="12" rx="4" fill="none" stroke="#adadad"/>')},
+        {key: 'jumpBridges', label: 'Jump bridges',
+            icon: ({svgIcon, line}) => svgIcon(line('pf-region-map-wh pf-region-map-wh-jumpbridge', 'path'))}
+    ];
     RegionMap.siteGroups = [                                        // site view options, ids: signature groupId
         {key: 'ore', label: 'Ore', icon: 'fa-gem', ids: [6]},
         {key: 'combat', label: 'Combat', icon: 'fa-crosshairs', ids: [1]},

@@ -318,8 +318,18 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
   z-index: 101;
 }
 
-// region view and its legend (same symbols)
+// features menu: a sample of each element between its checkbox and name
+.pf-region-map-featureicon {
+  display: inline-block;
+  width: 34px;
+  margin: 0 8px;
+  vertical-align: middle;
+  text-align: center;
+}
+
+// region view, its legend and features menu (same symbols)
 .pf-region-map,
+.pf-region-map-featuresmenu,
 .pf-region-map-legend {
   .pf-region-map-svg {
     display: block;
