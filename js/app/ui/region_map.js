@@ -164,6 +164,7 @@ define([
                 if(regionData && regionData.id){
                     this._regionData = regionData;
                     this.drawRegion();
+                    this.loadKills();
                 }else{
                     this._infoEl.textContent = 'region not found';
                 }
@@ -176,6 +177,7 @@ define([
                 }
                 this.updateTabTools();
                 if(this.isVisible()){
+                    this.loadKills();
                     this.drawOverlays();
                 }
             }, RegionMap.updateInterval);
@@ -1007,6 +1009,116 @@ define([
         }
 
         /**
+         * recent kills for the kill frames (collected by the server), shared by all region maps
+         * -> requested again after RegionMap.killRefreshInterval, sooner while the server is still collecting
+         * -> nothing is requested while the browser tab is hidden (the server stops collecting when nobody asks)
+         */
+        loadKills(){
+            if(!this._regionData || document.hidden){
+                return;
+            }
+            RegionMap.getRecentKills().then(data => {
+                // same response as last time: already drawn
+                if(this._destroyed || data === this._killData){
+                    return;
+                }
+                this._killData = data;
+                if(this.isVisible()){
+                    this.drawOverlays();
+                }
+            });
+        }
+
+        /**
+         * @returns {Promise<{kills: Object<string, Object>, offset: number, ready: boolean}>}
+         *          kills: systemId => unix times (server clock), offset: server - local clock (s)
+         */
+        static getRecentKills(){
+            let cached = RegionMap._killCache;
+            if(cached && Date.now() - cached.time < cached.maxAge){
+                return cached.promise;
+            }
+            let entry = {time: Date.now(), maxAge: RegionMap.killRefreshInterval, last: cached ? cached.last : null};
+            // jQuery AJAX: sends the character header of this tab
+            entry.promise = Promise.resolve($.ajax({url: '/api/Killboard/recent', dataType: 'json'}))
+                .then(data => {
+                    if(!data.ready){
+                        entry.maxAge = RegionMap.killRetryInterval;
+                    }
+                    entry.last = {kills: data.kills, offset: data.now - Date.now() / 1000, ready: data.ready};
+                    return entry.last;
+                })
+                .catch(e => {
+                    console.warn('recent kills', e.status);
+                    // keep the last known kills until they are too old
+                    return Object.assign({kills: {}, offset: 0}, entry.last, {ready: false});
+                });
+            RegionMap._killCache = entry;
+            return entry.promise;
+        }
+
+        /**
+         * kill frame around a system dot: shown for kills within RegionMap.killMaxAge
+         * @param node
+         * @param times     unix times of the kills of this system (server clock)
+         * @param offset    server - local clock (s)
+         */
+        setKillFrame(node, times = [], offset = 0){
+            let el = node.el;
+            let frameEl = el.querySelector('.pf-region-map-kill');
+            let now = Date.now() / 1000 + offset;
+            // JSON_FORCE_OBJECT: lists arrive as objects
+            let recent = Object.values(times).filter(time => now - time < RegionMap.killMaxAge);
+            el.classList.toggle('pf-region-map-node-kill', recent.length > 0);
+            if(!recent.length){
+                if(frameEl){
+                    frameEl.remove();
+                }
+                return;
+            }
+            if(!frameEl){
+                frameEl = svgEl('g', {class: 'pf-region-map-kill'});
+                frameEl.innerHTML = '<title></title>' + RegionMap.getKillSvg();
+                el.insertBefore(frameEl, el.querySelector('.pf-region-map-ring'));
+            }
+            frameEl.setAttribute('transform', `scale(${1 + RegionMap.getKillPad(el) / RegionMap.joveRadius})`);
+            let minutes = Math.max(0, Math.floor((now - Math.max(...recent)) / 60));
+            let title = `${RegionMap.plural(recent.length, 'kill')} in the last ${RegionMap.killMaxAge / 60} min, ` +
+                `latest ${minutes} min ago`;
+            let titleEl = frameEl.querySelector('title');
+            if(titleEl.textContent !== title){
+                titleEl.textContent = title;
+            }
+        }
+
+        /**
+         * extra radius of a system's kill frame: wide around the Jove frame and the selected ring, else 0
+         * @param el    system node
+         * @returns {number}    drawing units
+         */
+        static getKillPad(el){
+            let classes = el.classList;
+            return classes.contains('pf-region-map-node-kill') &&
+                (classes.contains('pf-region-map-node-jove') || classes.contains('pf-region-map-node-active')) ?
+                RegionMap.killWideRadius - RegionMap.joveRadius : 0;
+        }
+
+        /**
+         * svg of the kill frame: a red ring with four spikes on the diagonals (clear of the Jove eye and the name)
+         * @returns {string}
+         */
+        static getKillSvg(){
+            let r = RegionMap.joveRadius;
+            let circle = RegionMap.getCirclePath(r);
+            let point = (radius, degrees) => RegionMap.getPolarPoint(radius, degrees * Math.PI / 180);
+            let spikes = [45, 135, 225, 315].map(angle =>
+                `M${point(r, angle - 10)} L${point(r + 5, angle)} L${point(r, angle + 10)} Z`).join(' ');
+            return `<path class="pf-region-map-kill-outline" d="${circle}"/>` +
+                `<path class="pf-region-map-kill-ring" d="${circle}"/>` +
+                `<path class="pf-region-map-kill-spikes" d="${spikes}"/>`;
+        }
+
+        /**
          * hull class of a ship type
          * -> ship groups of the types: Init.universeCategories (ships category, sent with the map init data)
          * @param typeId
@@ -1771,6 +1883,25 @@ define([
         }
 
         /**
+         * path of a circle around 0,0
+         * @param r
+         * @returns {string}
+         */
+        static getCirclePath(r){
+            return `M${-r},0 a${r},${r} 0 1,0 ${r * 2},0 a${r},${r} 0 1,0 ${-r * 2},0 Z`;
+        }
+
+        /**
+         * "x,y" of a point on a circle around 0,0
+         * @param r
+         * @param angle     radians
+         * @returns {string}
+         */
+        static getPolarPoint(r, angle){
+            return `${(r * Math.cos(angle)).toFixed(2)},${(r * Math.sin(angle)).toFixed(2)}`;
+        }
+
+        /**
          * svg of the Jove Observatory frame: a round portrait frame (medallion) around the dot
          * -> ring, a vortex texture between the dot and the ring (the wormholes it brings: Drifter wormholes spawn in
          *    systems with an observatory) and the observatory "eye" as the crest on top (not on the selected system)
@@ -1784,10 +1915,8 @@ define([
                 return RegionMap._joveSvg;
             }
             let r = RegionMap.joveRadius, {w: eyeW, h: eyeH} = RegionMap.joveEye;
-            let circle = radius => `M${-radius},0 a${radius},${radius} 0 1,0 ${radius * 2},0 a${radius},${radius} 0 1,0 ${-radius * 2},0 Z`;
             let eye = `M${-eyeW},${-r} Q0,${-r - eyeH} ${eyeW},${-r} Q0,${-r + eyeH} ${-eyeW},${-r} Z`;
             // vortex: arms from the ring spiralling in to the dot edge, all turning the same way
-            let point = (radius, angle) => `${(radius * Math.cos(angle)).toFixed(2)},${(radius * Math.sin(angle)).toFixed(2)}`;
             let arms = 8;                           // few long arms: a swirl, not hatching
             let gap = 0.5;                          // free space at the ring and at the dot edge
             let twist = 1.3;                        // radians each arm turns from the ring to the dot
@@ -1795,13 +1924,13 @@ define([
             let vortex = Array.from({length: arms}, (_, i) => {
                 let angle = i * 2 * Math.PI / arms;
                 // along the ring first, then curving in
-                return `M${point(outer, angle)} C${point(outer - 0.3, angle + twist * 0.4)} ` +
-                    `${point(inner + 0.6, angle + twist * 0.75)} ${point(inner, angle + twist)}`;
+                return `M${RegionMap.getPolarPoint(outer, angle)} C${RegionMap.getPolarPoint(outer - 0.3, angle + twist * 0.4)} ` +
+                    `${RegionMap.getPolarPoint(inner + 0.6, angle + twist * 0.75)} ${RegionMap.getPolarPoint(inner, angle + twist)}`;
             }).join(' ');
             // dark outline under the ring: readable on top of links
-            RegionMap._joveSvg = `<path class="pf-region-map-jove-outline" d="${circle(r)}"/>` +
+            RegionMap._joveSvg = `<path class="pf-region-map-jove-outline" d="${RegionMap.getCirclePath(r)}"/>` +
                 `<path class="pf-region-map-jove-vortex" d="${vortex}"/>` +
-                `<path class="pf-region-map-jove-ring" d="${circle(r)}"/>` +
+                `<path class="pf-region-map-jove-ring" d="${RegionMap.getCirclePath(r)}"/>` +
                 '<g class="pf-region-map-jove-crest">' +
                 `<path class="pf-region-map-jove-eye" d="${eye}"/><circle class="pf-region-map-jove-pupil" cy="${-r}" r="1.2"/>` +
                 '</g>';
@@ -2247,7 +2376,11 @@ define([
             let gap = 10 * cardScale;
             // the card stays inside the visible map, clear of the bottom bar (selected system) and the resize corner
             let view = this.getVisibleArea(RegionMap.cardMargin, RegionMap.cardMargin, RegionMap.cardMarginBottom, RegionMap.cardMargin);
-            let dots = nodes.map(node => ({x1: node.x - dotHalf, y1: node.y - dotHalf, x2: node.x + dotHalf, y2: node.y + dotHalf, weight: 1, node}));
+            let dots = nodes.map(node => {
+                // a wide kill frame needs a bit more room
+                let half = dotHalf + RegionMap.getKillPad(node.el) * nodeScale;
+                return {x1: node.x - half, y1: node.y - half, x2: node.x + half, y2: node.y + half, weight: 1, node};
+            });
             for(let rect of this.getStubLabelRects()){
                 dots.push(Object.assign({weight: 0.5}, rect));
             }
@@ -2335,9 +2468,9 @@ define([
 
             // obstacles in svg units: dots, wormhole cards
             let rects = [];
-            let dotHalf = (RegionMap.dotRadius + 3) * scale;
             let eye = RegionMap.getJoveEyeRect();
             for(let node of nodes){
+                let dotHalf = (RegionMap.dotRadius + 3 + RegionMap.getKillPad(node.el)) * scale;
                 rects.push({x1: node.x - dotHalf, y1: node.y - dotHalf, x2: node.x + dotHalf, y2: node.y + dotHalf, node});
                 // pilots badge (top right): no node, so it also keeps the system's own name away
                 let badgeEl = node.el.querySelector('.pf-region-map-badge');
@@ -2394,11 +2527,13 @@ define([
                     this.placeSiteCard(node, box, scale, rects, leaders);
                     continue;
                 }
+                // a wide kill frame (Jove system, selected): the name keeps a bit more distance
+                let pad = RegionMap.getKillPad(node.el);
                 let candidates = [
-                    [0, 0],                                         // below
-                    [0, -(r + 3) - (box.y + box.height)],           // above
-                    [r + 5 - box.x, midY],                          // right
-                    [-(r + 5) - (box.x + box.width), midY]          // left
+                    [0, pad],                                       // below
+                    [0, -(r + 3 + pad) - (box.y + box.height)],     // above
+                    [r + 5 + pad - box.x, midY],                    // right
+                    [-(r + 5 + pad) - (box.x + box.width), midY]    // left
                 ];
                 let best = candidates[0], bestCost = Infinity;
                 for(let [dx, dy] of candidates){
@@ -2680,6 +2815,9 @@ define([
                     el.insertBefore(joveEl, el.querySelector('.pf-region-map-ring'));
                 }
 
+                let killData = this._killData || {kills: {}, offset: 0};
+                this.setKillFrame(node, killData.kills[systemId], killData.offset);
+
                 let badgeEl = el.querySelector('.pf-region-map-badge');
                 let userCount = (mapData.pilots.get(systemId) || []).length;
                 // your location: green circle around the pilots badge (at least you are there)
@@ -2903,7 +3041,8 @@ define([
             this.placeWormholeCards();
             this.placeLabels();
 
-            this._infoEl.textContent = `${this._regionData.name} · ${RegionMap.plural(whCount, 'wormhole connection')} in this region`;
+            this._infoEl.textContent = `${this._regionData.name} · ${RegionMap.plural(whCount, 'wormhole connection')} in this region` +
+                (this._killData && !this._killData.ready ? ' · kill data incomplete' : '');
             this._fitEl.firstChild.setAttribute('aria-label', `Fit the whole region (${this._infoEl.textContent})`);  // narrow screens: no info
             this.drawSelected(mapData);
         }
@@ -3793,6 +3932,11 @@ define([
                     `<g class="pf-region-map-node pf-region-map-sec-0 pf-region-map-node-jove" transform="scale(0.75)">` +
                     `<circle class="pf-region-map-dot" r="${RegionMap.dotRadius}"/><g class="pf-region-map-jove">${RegionMap.getJoveSvg()}</g></g></svg>`,
                     'round frame with a vortex and an eye on top: Jove Observatory, Drifter wormholes can spawn here'],
+                ['Kills', `<svg width="34" height="34" viewBox="-17 -17 34 34">` +
+                    `<g class="pf-region-map-node pf-region-map-sec-0 pf-region-map-node-kill" transform="scale(0.65)">` +
+                    `<circle class="pf-region-map-dot" r="${RegionMap.dotRadius}"/><g class="pf-region-map-kill">${RegionMap.getKillSvg()}</g></g></svg>`,
+                    `red spiked ring: a player lost a ship, pod or structure here in the last ${RegionMap.killMaxAge / 60} min (zKillboard, ` +
+                    'this region only). No ring does not mean safe'],
                 ['You', svgIcon(dot('pf-region-map-sec-0 pf-region-map-node-current', badge(3))), 'you are there: green rings go out from the pilots count, green outline around it, name in green'],
                 // scans
                 ['Scanned', svgIcon(iconDot('pf-region-map-scan-fresh', 'scan')), `bright: signatures pasted in the last ${RegionMap.scanFreshAge / 3600}h`],
@@ -3969,6 +4113,11 @@ define([
     RegionMap.dotRadius = 14;                                       // base dot radius (drawing units), scaled by getNodeScale()
     RegionMap.joveRadius = RegionMap.dotRadius + 3;                 // Jove Observatory frame ring: the dot obstacle of names and stubs, inside the selected ring (+4)
     RegionMap.joveEye = {w: 4.2, h: 3.6};                           // eye on top of the frame: half width, lens height
+    RegionMap.killWideRadius = RegionMap.joveRadius + 3.5;         // kill frame ring around the Jove frame or the selected ring
+    RegionMap.killMaxAge = 10 * 60;                                 // s: kill frame only for newer kills
+    RegionMap.killRefreshInterval = 60 * 1000;                      // ms between kill requests
+    RegionMap.killRetryInterval = 15 * 1000;                        // ... while the server data is incomplete
+    RegionMap._killCache = null;                                    // {time, maxAge, last, promise}, see getRecentKills()
     RegionMap.labelMinSpacing = 60;                                 // screen px between systems to show labels
     RegionMap.scanFreshAge = 4 * 3600;                              // s since the last scan: older -> slightly dimmed dot
     RegionMap.scanRecentAge = 12 * 3600;                            // s since the last scan: older -> dark dot

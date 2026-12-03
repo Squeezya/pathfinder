@@ -4,6 +4,7 @@ namespace Exodus4D\Pathfinder\Controller\Api;
 
 use Exodus4D\Pathfinder\Lib\Config;
 use Exodus4D\Pathfinder\Controller;
+use Exodus4D\Pathfinder\Lib\KillFeed;
 use GuzzleHttp\Client;
 use GuzzleHttp\Exception\GuzzleException;
 
@@ -13,6 +14,16 @@ use GuzzleHttp\Exception\GuzzleException;
  * -> logged-in characters only (AccessController): each request can hold a PHP worker for the outbound call
  */
 class Killboard extends Controller\AccessController {
+
+    /**
+     * player kills of the last 10 minutes per system, collected by the "collectKills" cronjob
+     * Route: GET /api/Killboard/recent
+     * @param \Base $f3
+     */
+    public function recent(\Base $f3) : void {
+        header('Content-Type: application/json');
+        echo json_encode(KillFeed::read(), JSON_FORCE_OBJECT);
+    }
 
     /**
      * Proxy GET https://r2z2.zkillboard.com/ephemeral/sequence.json
