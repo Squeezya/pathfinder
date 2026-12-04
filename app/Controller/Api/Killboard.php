@@ -54,9 +54,17 @@ class Killboard extends Controller\AccessController {
      * cache a killmail which a client has loaded from ESI
      * Route: POST /api/Killboard/store
      * @param \Base $f3
+     * @throws \Exception
      */
     public function store(\Base $f3) : void {
-        KillmailCache::set($f3->get('POST.hash'), json_decode((string)$f3->get('POST.killmail'), true));
+        if($character = $this->getCharacter()){
+            KillmailCache::set(
+                $f3->get('POST.hash'),
+                json_decode((string)$f3->get('POST.killmail'), true),
+                (int)$character->_id,
+                (string)$character->name
+            );
+        }
         $f3->status(204);
     }
 
@@ -133,7 +141,7 @@ class Killboard extends Controller\AccessController {
             echo $body = (string)$response->getBody();
 
             $data = json_decode($body, true);
-            KillmailCache::set($data['zkb']['hash'] ?? null, $data['esi'] ?? null, true);
+            KillmailCache::set($data['zkb']['hash'] ?? null, $data['esi'] ?? null);
         } catch(\Throwable $e){
             error_log(sprintf('Killboard::r2z2 seq=%d %s: %s', $sequenceId, $e::class, $e->getMessage()));
             $f3->status(204);
