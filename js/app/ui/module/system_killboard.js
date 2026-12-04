@@ -396,6 +396,13 @@ define([
 
                     this._killboardEl.insertAdjacentHTML(insertPos[1], Mustache.render(template, data));
 
+                    // standings are added afterwards, a slow ESI must not delay the killmails
+                    let killEl = this._killboardEl[animationPos];
+                    SystemKillboardModule.getStandings().then(standings => {
+                        SystemKillboardModule.markStanding(killEl, 'victim', standings, killmailData.victim);
+                        SystemKillboardModule.markStanding(killEl, 'attacker', standings, attackerFinal);
+                    });
+
                     // animate kill li-element
                     $(this._killboardEl[animationPos]).velocity('transition.expandIn', {
                         display: 'flex',
@@ -414,6 +421,65 @@ define([
                     });
                 });
             });
+        }
+
+        /**
+         * contact standings of the current character, by character/corporation/alliance Id
+         * -> resolves with an empty object if they can not be loaded
+         * @returns {Promise<Object>}
+         */
+        static getStandings(){
+            let now = Date.now();
+            if(!SystemKillboardModule.standingsPromise || now > SystemKillboardModule.standingsExpire){
+                // short, the server caches the contacts itself
+                SystemKillboardModule.standingsExpire = now + 60 * 1000;
+                SystemKillboardModule.standingsPromise = Promise.resolve($.ajax({
+                    url: '/api/Killboard/standings',
+                    dataType: 'json',
+                    timeout: 30000
+                })).then(standings => standings || {})
+                    .catch(() => ({}));
+            }
+            return SystemKillboardModule.standingsPromise;
+        }
+
+        /**
+         * mark the portrait of a victim/attacker with the standing towards them
+         * -> the most specific contact wins: character, corporation, alliance
+         * @param killEl
+         * @param role
+         * @param standings
+         * @param pilot
+         */
+        static markStanding(killEl, role, data, pilot){
+            let standings = data.standings || {};
+            let linkEl = killEl.querySelector(`[data-pilot="${role}"]`);
+            if(!linkEl || !pilot){
+                return;
+            }
+
+            let id = [pilot.character_id, pilot.corporation_id, pilot.alliance_id]
+                .find(entityId => entityId && standings[entityId] !== undefined);
+            let standing = id ? standings[id] : 0;
+
+            // grey only if all contacts were read, otherwise an unmarked pilot might be anything
+            if(!standing && !data.complete){
+                return;
+            }
+
+            let level = 'neutral';
+            if(standing > 0){
+                level = standing > 5 ? 'excellent' : 'good';
+            }else if(standing < 0){
+                level = standing < -5 ? 'terrible' : 'bad';
+            }
+
+            linkEl.classList.add('pf-standing', `pf-standing-${level}`);
+
+            // tooltips might be initialized already -> they keep the text in "data-original-title"
+            let imgEl = linkEl.querySelector('img');
+            let attribute = imgEl.hasAttribute('data-original-title') ? 'data-original-title' : 'title';
+            imgEl.setAttribute(attribute, `${imgEl.getAttribute(attribute)} (${level} standing ${standing > 0 ? '+' : ''}${standing})`);
         }
 
         /**

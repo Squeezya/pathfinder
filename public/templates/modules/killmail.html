@@ -4,12 +4,12 @@
     </a>
 
     {{#killmail.victim.character_id}}
-    <a class="flex-col {{#isPodKill}}badge-victim{{/isPodKill}}" href="{{{zKillboardUrl}}}/character/{{killmail.victim.character_id}}/" target="_blank" rel="noopener">
+    <a class="flex-col {{#isPodKill}}badge-victim{{/isPodKill}}" data-pilot="victim" href="{{{zKillboardUrl}}}/character/{{killmail.victim.character_id}}/" target="_blank" rel="noopener">
         <img class="media-object {{config.systemKillboardListImgM}}" src="{{#imgUrlChar}}{{killmail.victim.character_id}}{{/imgUrlChar}}" title="victim KB">
     </a>
     {{/killmail.victim.character_id}}
     {{^killmail.victim.character_id}}
-    <a class="flex-col" href="{{{zKillboardUrl}}}/corporation/{{killmail.victim.corporation_id}}/" target="_blank" rel="noopener">
+    <a class="flex-col" data-pilot="victim" href="{{{zKillboardUrl}}}/corporation/{{killmail.victim.corporation_id}}/" target="_blank" rel="noopener">
         <img class="media-object {{config.systemKillboardListImgM}}" src="{{#imgUrlCorp}}{{killmail.victim.corporation_id}}{{/imgUrlCorp}}" title="corporation KB">
     </a>
     {{/killmail.victim.character_id}}
@@ -34,7 +34,7 @@
             <img class="media-object {{config.systemKillboardListImgL}}" src="{{#imgUrlType}}{{ship_type_id}}{{/imgUrlType}}">
         </div>
 
-        <a class="flex-col" href="{{{zKillboardUrl}}}/character/{{character_id}}/" target="_blank" rel="noopener">
+        <a class="flex-col" data-pilot="attacker" href="{{{zKillboardUrl}}}/character/{{character_id}}/" target="_blank" rel="noopener">
             <img class="media-object {{config.systemKillboardListImgM}}" src="{{#imgUrlChar}}{{character_id}}{{/imgUrlChar}}" title="attacker KB">
         </a>
 

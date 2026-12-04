@@ -3,6 +3,7 @@
 namespace Exodus4D\Pathfinder\Controller\Api;
 
 use Exodus4D\Pathfinder\Lib\Config;
+use Exodus4D\Pathfinder\Lib\Standings;
 use Exodus4D\Pathfinder\Controller;
 use Exodus4D\Pathfinder\Lib\KillFeed;
 use GuzzleHttp\Client;
@@ -23,6 +24,18 @@ class Killboard extends Controller\AccessController {
     public function recent(\Base $f3) : void {
         header('Content-Type: application/json');
         echo json_encode(KillFeed::read(), JSON_FORCE_OBJECT);
+    }
+
+    /**
+     * contact standings of the current character, used to colour killmail entries
+     * Route: GET /api/Killboard/standings
+     * @param \Base $f3
+     * @throws \Exception
+     */
+    public function standings(\Base $f3) : void {
+        $character = $this->getCharacter();
+        header('Content-Type: application/json');
+        echo json_encode($character ? Standings::forCharacter($character, $this->getUserAgent()) : []);
     }
 
     /**
