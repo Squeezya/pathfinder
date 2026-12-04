@@ -156,6 +156,35 @@
       }
 
 
+      // "+" / "-" so the standing does not rely on colour alone
+      .pf-standing {
+        > img, &:hover > img {
+          border: 2px solid var(--standing-color);
+        }
+
+        &:before {
+          content: var(--standing-sign);
+          position: absolute;
+          z-index: 1;
+          top: -4px;
+          left: -3px;
+          width: 13px;
+          height: 13px;
+          line-height: 12px;
+          text-align: center;
+          font-size: 12px;
+          font-weight: bold;
+          color: #fff;
+          background-color: var(--standing-color);
+          border-radius: 3px;
+        }
+      }
+
+      .pf-standing-excellent { --standing-color: #2f6fd6; --standing-sign: "+"; }
+      .pf-standing-good { --standing-color: #4fb3e8; --standing-sign: "+"; }
+      .pf-standing-bad { --standing-color: #e2890d; --standing-sign: "-"; }
+      .pf-standing-terrible { --standing-color: #d9362b; --standing-sign: "-"; }
+
       .badge-victim {
         &:after {
           content: "\f714";

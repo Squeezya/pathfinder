@@ -3,6 +3,7 @@
 namespace Exodus4D\Pathfinder\Controller\Api;
 
 use Exodus4D\Pathfinder\Lib\Config;
+use Exodus4D\Pathfinder\Lib\Standings;
 use Exodus4D\Pathfinder\Controller;
 use GuzzleHttp\Client;
 use GuzzleHttp\Exception\GuzzleException;
@@ -13,6 +14,18 @@ use GuzzleHttp\Exception\GuzzleException;
  * -> logged-in characters only (AccessController): each request can hold a PHP worker for the outbound call
  */
 class Killboard extends Controller\AccessController {
+
+    /**
+     * contact standings of the current character, used to colour killmail entries
+     * Route: GET /api/Killboard/standings
+     * @param \Base $f3
+     * @throws \Exception
+     */
+    public function standings(\Base $f3) : void {
+        $character = $this->getCharacter();
+        header('Content-Type: application/json');
+        echo json_encode($character ? Standings::forCharacter($character) : [], JSON_FORCE_OBJECT);
+    }
 
     /**
      * Proxy GET https://r2z2.zkillboard.com/ephemeral/sequence.json

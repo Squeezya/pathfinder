@@ -382,7 +382,10 @@ define([
                     },
                 };
 
-                requirejs(['text!templates/modules/killmail.html', 'mustache'], (template, Mustache) => {
+                SystemKillboardModule.getStandings().then(standings => requirejs(['text!templates/modules/killmail.html', 'mustache'], (template, Mustache) => {
+                    data.victimStanding = SystemKillboardModule.getStandingData(standings, killmailData.victim);
+                    data.attackerStanding = SystemKillboardModule.getStandingData(standings, attackerFinal);
+
                     // show hint for recent kills
                     this._killboardLabelEl.classList.toggle('hidden', !(timeDiffHour === 0 && this._killboardLabelEl));
 
@@ -412,8 +415,62 @@ define([
                             chunkSize: chunkSize
                         }
                     });
-                });
+                }));
             });
+        }
+
+        /**
+         * contact standings of the current character, by character/corporation/alliance Id
+         * -> resolves with an empty object if they can not be loaded
+         * @returns {Promise<Object>}
+         */
+        static getStandings(){
+            let now = Date.now();
+            if(!SystemKillboardModule.standingsPromise || now > SystemKillboardModule.standingsExpire){
+                SystemKillboardModule.standingsExpire = now + 5 * 60 * 1000;
+                SystemKillboardModule.standingsPromise = new Promise(resolve => {
+                    $.ajax({
+                        url: '/api/Killboard/standings',
+                        dataType: 'json',
+                        timeout: 10000
+                    }).done(standings => resolve(standings || {}))
+                        .fail(() => {
+                            SystemKillboardModule.standingsExpire = Date.now() + 60 * 1000;
+                            resolve({});
+                        });
+                });
+            }
+            return SystemKillboardModule.standingsPromise;
+        }
+
+        /**
+         * standing towards a killmail victim/attacker
+         * -> the most specific contact wins: character, corporation, alliance
+         * @param standings
+         * @param pilot
+         * @returns {{className: string, label: string}|null} null if neutral or unknown
+         */
+        static getStandingData(standings, pilot){
+            if(!pilot){
+                return null;
+            }
+
+            let id = [pilot.character_id, pilot.corporation_id, pilot.alliance_id]
+                .find(id => id && standings[id] !== undefined);
+            let standing = id ? standings[id] : 0;
+
+            if(!standing){
+                return null;
+            }
+
+            let level = standing > 0 ?
+                (standing > 5 ? 'excellent' : 'good') :
+                (standing < -5 ? 'terrible' : 'bad');
+
+            return {
+                className: `pf-standing pf-standing-${level}`,
+                label: `(${level} standing ${standing > 0 ? '+' : ''}${standing})`
+            };
         }
 
         /**

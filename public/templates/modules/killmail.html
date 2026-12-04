@@ -4,13 +4,13 @@
     </a>
 
     {{#killmail.victim.character_id}}
-    <a class="flex-col {{#isPodKill}}badge-victim{{/isPodKill}}" href="{{{zKillboardUrl}}}/character/{{killmail.victim.character_id}}/" target="_blank" rel="noopener">
-        <img class="media-object {{config.systemKillboardListImgM}}" src="{{#imgUrlChar}}{{killmail.victim.character_id}}{{/imgUrlChar}}" title="victim KB">
+    <a class="flex-col {{#isPodKill}}badge-victim{{/isPodKill}} {{victimStanding.className}}" href="{{{zKillboardUrl}}}/character/{{killmail.victim.character_id}}/" target="_blank" rel="noopener">
+        <img class="media-object {{config.systemKillboardListImgM}}" src="{{#imgUrlChar}}{{killmail.victim.character_id}}{{/imgUrlChar}}" title="victim KB {{victimStanding.label}}">
     </a>
     {{/killmail.victim.character_id}}
     {{^killmail.victim.character_id}}
-    <a class="flex-col" href="{{{zKillboardUrl}}}/corporation/{{killmail.victim.corporation_id}}/" target="_blank" rel="noopener">
-        <img class="media-object {{config.systemKillboardListImgM}}" src="{{#imgUrlCorp}}{{killmail.victim.corporation_id}}{{/imgUrlCorp}}" title="corporation KB">
+    <a class="flex-col {{victimStanding.className}}" href="{{{zKillboardUrl}}}/corporation/{{killmail.victim.corporation_id}}/" target="_blank" rel="noopener">
+        <img class="media-object {{config.systemKillboardListImgM}}" src="{{#imgUrlCorp}}{{killmail.victim.corporation_id}}{{/imgUrlCorp}}" title="corporation KB {{victimStanding.label}}">
     </a>
     {{/killmail.victim.character_id}}
 
@@ -34,8 +34,8 @@
             <img class="media-object {{config.systemKillboardListImgL}}" src="{{#imgUrlType}}{{ship_type_id}}{{/imgUrlType}}">
         </div>
 
-        <a class="flex-col" href="{{{zKillboardUrl}}}/character/{{character_id}}/" target="_blank" rel="noopener">
-            <img class="media-object {{config.systemKillboardListImgM}}" src="{{#imgUrlChar}}{{character_id}}{{/imgUrlChar}}" title="attacker KB">
+        <a class="flex-col {{attackerStanding.className}}" href="{{{zKillboardUrl}}}/character/{{character_id}}/" target="_blank" rel="noopener">
+            <img class="media-object {{config.systemKillboardListImgM}}" src="{{#imgUrlChar}}{{character_id}}{{/imgUrlChar}}" title="attacker KB {{attackerStanding.label}}">
         </a>
 
         <div class="flex-col media-body">
