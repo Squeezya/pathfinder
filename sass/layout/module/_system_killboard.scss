@@ -18,7 +18,8 @@
       overflow: visible;
       min-height: 50px;
       will-change: transform, opacity, margin-left;
-      @include mixins.transition(padding-left 0.12s cubic-bezier(0.30, 0.80, 0.80, 1.70));
+      border-radius: 6px;
+      @include mixins.transition((background-color 0.15s ease-out, box-shadow 0.15s ease-out));
 
       // character headline
       h3 {
@@ -132,29 +133,11 @@
         @include mixins.transition(border-color 0.12s ease-out);
       }
 
-      &:before {
-        content: "\f054";
-        font-family: "Font Awesome 5 Free";
-        font-weight: bold;
-        position: absolute;
-        z-index: 10;
-        left: -18px;
-        top: 16px;
-        color: colors.$teal;
-        opacity: 0;
-        will-change: opacity, left;
-        @include mixins.transition(all 0.12s ease-out);
-      }
-
+      // the spread shadow pads the highlight without moving the content
       &:not(.pf-system-killboard-list-head):hover {
-        padding-left: 10px;
-
-        &:before {
-          opacity: 1;
-          left: -3px;
-        }
+        background-color: rgba(colors.$teal, 0.1);
+        box-shadow: 0 0 0 4px rgba(colors.$teal, 0.1), 0 0 0 5px rgba(colors.$teal, 0.25);
       }
-
 
       // "+" / "-" so the standing does not rely on colour alone
       .pf-standing {
