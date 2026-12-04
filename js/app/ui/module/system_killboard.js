@@ -73,6 +73,7 @@ define([
                             if(!response.ok){
                                 return Promise.reject(Object.assign({}, json, {
                                     status: response.status,
+                                    retryAfter: parseInt(response.headers.get('Retry-After')) || 60,
                                     statusText: response.statusText,
                                 }));
                             }
@@ -89,7 +90,12 @@ define([
 
                         let title = e.status ? e.status : e;
                         let text = e.error ? e.error : url;
-                        this.showNotify({title: title, text: text, type: 'error'});
+                        if(e.status === 429){
+                            SystemKillboardModule.esiPausedUntil = Date.now() + e.retryAfter * 1000;
+                            title = 'ESI rate limit';
+                            text = `Only cached kills are loaded for the next ${e.retryAfter} seconds`;
+                        }
+                        this.showNotify({title: title, text: text, type: e.status === 429 ? 'warning' : 'error'});
 
                         reject(e);
                     }).finally(() => {
@@ -197,6 +203,11 @@ define([
                             // -> manipulation does NOT affect cached data
                             this._tempZkbKillmailIndexes = Object.keys(result);
 
+                            // ask once for all kills this list can show
+                            this._serverKillmails = SystemKillboardModule.getServerKillmails(
+                                result.slice(0, this._config.maxCountKillHistoric)
+                            );
+
                             this.showKills(this._config.chunkCountKills);
                         }else{
                             // no kills found
@@ -269,10 +280,22 @@ define([
                     .then(payload => this.showKills(payload.data.chunkSize))
                     .catch(e => console.error(e));
             }else{
-                // ...not cached -> request data
-                let url = 'https://esi.evetech.net/latest/killmails/' + requestData.killId + '/' + requestData.hash + '/';
+                // ...not cached -> ask the server, then ESI
+                (this._serverKillmails || Promise.resolve({})).then(serverKillmails => {
+                    let killmailData = serverKillmails[requestData.killId];
+                    if(killmailData){
+                        return killmailData;
+                    }
+                    if(Date.now() < SystemKillboardModule.esiPausedUntil){
+                        return Promise.reject(new Error('ESI paused'));
+                    }
 
-                this.request(url).then(killmailData => {
+                    let url = 'https://esi.evetech.net/latest/killmails/' + requestData.killId + '/' + requestData.hash + '/';
+                    return this.request(url).then(killmailData => {
+                        SystemKillboardModule.storeServerKillmail(requestData.hash, killmailData);
+                        return killmailData;
+                    });
+                }).then(killmailData => {
                     let systemData = SystemKillboardModule.getSystemDataForCache(this._systemData);
                     SystemKillboardModule.getCache('killmail').set(cacheKey, {zkb: context.zkb, killmailData: killmailData, systemData: systemData});
 
@@ -285,6 +308,46 @@ define([
                     this.showKills(context.chunkSize);
                 });
             }
+        }
+
+        /**
+         * killmails the server has cached
+         * -> every killmail is cached on its own, a different list only misses the new ones
+         * @param zkbList zKillboard entries
+         * @returns {Promise<Object>} killmails by Id, empty if the server can not be asked
+         */
+        static getServerKillmails(zkbList){
+            let hashes = {};
+            zkbList.forEach(entry => {
+                let killId = parseInt(entry.killmail_id) || 0;
+                if(killId && !SystemKillboardModule.getCache('killmail').get(SystemKillboardModule.getCacheKey('killmail', killId))){
+                    hashes[killId] = entry.zkb.hash;
+                }
+            });
+
+            if(!Object.keys(hashes).length){
+                return Promise.resolve({});
+            }
+
+            return Promise.resolve($.ajax({
+                type: 'POST',
+                url: '/api/Killboard/cached',
+                data: {hashes: hashes},
+                dataType: 'json',
+                timeout: 5000
+            })).catch(() => ({}));
+        }
+
+        /**
+         * @param hash
+         * @param killmailData as received from ESI
+         */
+        static storeServerKillmail(hash, killmailData){
+            $.ajax({
+                type: 'POST',
+                url: '/api/Killboard/store',
+                data: {hash: hash, killmail: JSON.stringify(killmailData)}
+            });
         }
 
         /**
@@ -1178,6 +1241,7 @@ define([
     SystemKillboardModule.pollSequenceId = null;                                // current R2Z2 sequence cursor
     SystemKillboardModule.pollConsecutive404s = 0;                              // consecutive 404 count for stale-sequence detection
     SystemKillboardModule.systemNameCache = new Map();                             // permanent cache for EVE system names by systemId (names never change)
+    SystemKillboardModule.esiPausedUntil = 0;                                     // no ESI killmail requests until then (429)
     SystemKillboardModule.nameCache = new Map();                                   // character/corporation/alliance names by Id
     document.addEventListener('pf:toggleKillboardExclude', e => {
         let {mapId, systemId, name} = e.detail;
