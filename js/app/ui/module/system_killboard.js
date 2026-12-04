@@ -458,6 +458,11 @@ define([
                 return;
             }
 
+            // no frames for NPCs: no character, and no player corporation (those start above NPC corporation Ids)
+            if(!pilot.character_id && !(pilot.corporation_id >= 2000000)){
+                return;
+            }
+
             let id = [pilot.character_id, pilot.corporation_id, pilot.alliance_id]
                 .find(entityId => entityId && standings[entityId] !== undefined);
             let standing = id ? standings[id] : 0;
