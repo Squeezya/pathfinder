@@ -197,7 +197,7 @@ define([
          * @returns {HTMLTableRowElement}
          */
         newRowElement(row){
-            let editable = !!row.connectionId;
+            let editable = !!row.connectionId && !row.eveScout;
             // jump bridges, abyssal: no size, time or mass, only scope and detach
             let wormhole = !row.scope || row.scope === 'wh';
             let cls = this._config.rowClass;
@@ -246,7 +246,8 @@ define([
             }
             if(!editable){
                 // no hover text: say why the buttons do nothing
-                destCellEls.push(Object.assign(document.createElement('span'), {className: this._config.typeClass, textContent: 'set "Leads to" first'}));
+                destCellEls.push(Object.assign(document.createElement('span'), {className: this._config.typeClass,
+                    textContent: row.eveScout ? 'EVE-Scout' : 'set "Leads to" first'}));
             }
             if(row.type){
                 destCellEls.push(Object.assign(document.createElement('span'), {className: this._config.typeClass, textContent: row.type}));
