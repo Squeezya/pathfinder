@@ -4,6 +4,7 @@ namespace Exodus4D\Pathfinder\Controller\Api;
 
 use Exodus4D\Pathfinder\Lib\Config;
 use Exodus4D\Pathfinder\Lib\EveNames;
+use Exodus4D\Pathfinder\Lib\KillmailCache;
 use Exodus4D\Pathfinder\Lib\Standings;
 use Exodus4D\Pathfinder\Controller;
 use Exodus4D\Pathfinder\Lib\KillFeed;
@@ -48,6 +49,26 @@ class Killboard extends Controller\AccessController {
         $ids = array_map('intval', (array)$f3->get('POST.ids'));
         header('Content-Type: application/json');
         echo json_encode(EveNames::get($ids, $this->getUserAgent()), JSON_FORCE_OBJECT);
+    }
+
+    /**
+     * killmails which are cached on the server
+     * Route: POST /api/Killboard/cached
+     * @param \Base $f3
+     */
+    public function cached(\Base $f3) : void {
+        header('Content-Type: application/json');
+        echo json_encode(KillmailCache::get((array)$f3->get('POST.hashes')), JSON_FORCE_OBJECT);
+    }
+
+    /**
+     * cache a killmail which a client has loaded from ESI
+     * Route: POST /api/Killboard/store
+     * @param \Base $f3
+     */
+    public function store(\Base $f3) : void {
+        KillmailCache::set($f3->get('POST.hash'), json_decode((string)$f3->get('POST.killmail'), true));
+        $f3->status(204);
     }
 
     /**
@@ -120,7 +141,10 @@ class Killboard extends Controller\AccessController {
             }
 
             header('Content-Type: application/json');
-            echo (string)$response->getBody();
+            echo $body = (string)$response->getBody();
+
+            $data = json_decode($body, true);
+            KillmailCache::set($data['zkb']['hash'] ?? null, $data['esi'] ?? null, true);
         } catch(\Throwable $e){
             error_log(sprintf('Killboard::r2z2 seq=%d %s: %s', $sequenceId, $e::class, $e->getMessage()));
             $f3->status(204);
