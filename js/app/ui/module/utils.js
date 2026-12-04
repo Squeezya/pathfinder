@@ -160,6 +160,7 @@ define([
 
         init(){
             super.init();
+            this.getLocalStore().getItem('moduleCollapsed').then(collapsed => this.setModuleCollapsed(!!collapsed));
             this.getLocalStore().getItem('timers').then(timers => {
                 this._timers = Array.isArray(timers) ? timers : [];
                 this._timers.forEach(t => {
@@ -190,6 +191,27 @@ define([
             this.stopTicking();
             document.removeEventListener('click', this._closePicker);
             super.beforeDestroy();
+        }
+
+        newHeaderElement(text){
+            let headEl = super.newHeaderElement(text);
+            let toolbarEl = this.newHeadlineToolbarElement();
+            this._collapseEl = this.actionIcon('fa-chevron-up', 'collapse', () => {
+                let collapsed = !this.moduleElement.classList.contains('pf-utils-collapsed');
+                this.setModuleCollapsed(collapsed);
+                this.getLocalStore().setItem('moduleCollapsed', collapsed);
+            });
+            toolbarEl.append(this._collapseEl);
+            headEl.append(toolbarEl);
+            return headEl;
+        }
+
+        // only hides the body: timers and countdowns keep ticking (and beeping)
+        setModuleCollapsed(collapsed){
+            this.moduleElement.classList.toggle('pf-utils-collapsed', collapsed);
+            this._collapseEl.classList.toggle('fa-chevron-up', !collapsed);
+            this._collapseEl.classList.toggle('fa-chevron-down', collapsed);
+            this._collapseEl.title = collapsed ? 'expand' : 'collapse';
         }
 
         // ---- countdowns -------------------------------------------------------------------------------------------

@@ -2,6 +2,10 @@
 
 .pf-system-utils-module {
 
+  &.pf-utils-collapsed .pf-module-body {
+    display: none;
+  }
+
   // sections wrap below each other when the module is narrow (no horizontal scroll)
   .pf-module-body {
     display: flex;
