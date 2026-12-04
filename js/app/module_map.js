@@ -421,7 +421,17 @@ define([
             let promiseUpdateAll = [];
             let moduleElements = parentElement.querySelectorAll('.' + Module.className + '[data-module="' +  Module.name + '"]');
             for(let moduleElement of moduleElements){
-                promiseUpdateAll.push(moduleElement.getData('module').handle('update', payload));
+                let module = moduleElement.getData('module');
+                // system data can arrive after another system got selected -> keep it out of that system's modules
+                // -> id alone is not enough: systems that are not on the map (region map) all have id 0
+                if(
+                    Module.scope === 'system' &&
+                    module._systemData && payload &&
+                    (module._systemData.id !== payload.id || module._systemData.systemId !== payload.systemId)
+                ){
+                    continue;
+                }
+                promiseUpdateAll.push(module.handle('update', payload));
             }
             Promise.all(promiseUpdateAll).then(payload => resolve(payload));
         };
