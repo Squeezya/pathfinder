@@ -225,6 +225,11 @@ class Map extends AbstractRestController {
         $typeChange = $map->changed('typeId');
         $map->save($activeCharacter);
 
+        // region map -> holds every system of its region
+        if((int)$map->regionId && ($universeDB = $this->getDB('UNIVERSE'))){
+            Region::addRegionSystems($map, $activeCharacter, $universeDB);
+        }
+
         // access ids for $setMapAccess(): new map or type change -> owner only,
         // no share right or no share data sent -> null (access unchanged)
         $getAccessIds = function(Pathfinder\AbstractPathfinderModel $primaryModel, string $key) use ($isNew, $typeChange, $canShare, $mapData) : ?array {

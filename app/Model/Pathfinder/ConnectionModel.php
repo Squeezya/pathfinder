@@ -90,6 +90,10 @@ class ConnectionModel extends AbstractMapTrackingModel {
             'type' => Schema::DT_TIMESTAMP,
             'default' => null
         ],
+        'decayUpdated' => [
+            'type' => Schema::DT_TIMESTAMP,
+            'default' => null
+        ],
         'nominalLifespan' => [
             'type' => Schema::DT_INT,
             'default' => null
@@ -147,6 +151,7 @@ class ConnectionModel extends AbstractMapTrackingModel {
         $connectionData->updated        = strtotime($this->updated);
         $connectionData->created        = strtotime($this->created);
         $connectionData->eolUpdated     = $this->eolUpdated ? strtotime($this->eolUpdated) : false;
+        $connectionData->decayUpdated   = $this->decayUpdated ? strtotime($this->decayUpdated) : false;
 
         if( !empty($endpointsData = $this->getEndpointsData()) ){
             $connectionData->endpoints = $endpointsData;
@@ -194,6 +199,15 @@ class ConnectionModel extends AbstractMapTrackingModel {
         }elseif($newEolType !== $currentEolType){
             // phase added or changed -> reset per-phase timer
             $this->touch('eolUpdated');
+        }
+
+        // set decay timestamp ("at least 1 day left", "under 1 day left") when a stage gets marked or changed
+        $decayValues = [ConnectionType::WhYoung->value, ConnectionType::WhDecay->value];
+        $newDecayType = array_values(array_intersect($type, $decayValues));
+        if(empty($newDecayType)){
+            $this->decayUpdated = null;
+        }elseif($newDecayType !== array_values(array_intersect((array)$this->type, $decayValues))){
+            $this->touch('decayUpdated');
         }
 
         return $type;
@@ -454,9 +468,79 @@ class ConnectionModel extends AbstractMapTrackingModel {
      * @param self $self
      * @param array<string, mixed> $pkeys
      */
+    public function beforeEraseEvent($self, $pkeys): bool {
+        // field values are cleared before "aftererase" -> keep what the region map cleanup needs
+        $map = $self->get('mapId');
+        $self->erasedEndpoints = [
+            'regionId'  => is_object($map) ? (int)$map->regionId : 0,
+            'systemIds' => [(int)$self->get('source', true), (int)$self->get('target', true)]
+        ];
+        return parent::beforeEraseEvent($self, $pkeys);
+    }
+
+    /**
+     * @see beforeEraseEvent()
+     * @var array{regionId: int, systemIds: int[]}|null
+     */
+    protected ?array $erasedEndpoints = null;
+
     public function afterEraseEvent($self, $pkeys): void {
         $self->clearCacheData();
         $self->logActivity('connectionDelete');
+        $self->deleteOrphanRegionMapSystems();
+    }
+
+    /**
+     * region maps: remove systems from outside the region (wormhole destinations) that have no connection left
+     * -> they were only added for this connection (signature "Leads to") and would pile up otherwise
+     * -> region systems always stay
+     */
+    protected function deleteOrphanRegionMapSystems() : void {
+        $erased = $this->erasedEndpoints;
+        $this->erasedEndpoints = null;
+        if(!$erased || !$erased['regionId']){
+            return;
+        }
+
+        foreach($erased['systemIds'] as $systemId){
+            if(!$systemId){
+                continue;
+            }
+            /**
+             * @var SystemModel $system
+             */
+            $system = self::getNew('SystemModel');
+            $system->getById($systemId, 0);
+            if($system->dry() || !$system->active || $system->locked || (int)$system->regionId === $erased['regionId']){
+                continue;
+            }
+
+            $rows = $this->db->exec(
+                'SELECT COUNT(*) AS `count` FROM `connection` WHERE `active` = 1 AND (`source` = :id OR `target` = :id)',
+                [':id' => $systemId]
+            );
+            if((int)($rows[0]['count'] ?? 0)){
+                continue;
+            }
+
+            // like a system delete from the map: keep a system with a description, alias or signatures (hidden only)
+            // -> a failed cleanup must not fail the connection delete (or the cron run that deleted it)
+            try{
+                $map = $system->mapId;
+                if(
+                    !empty($system->description) ||
+                    ($map->persistentAliases && !empty($system->alias) && $system->alias != $system->name) ||
+                    ($map->persistentSignatures && !empty($system->getSignatures()))
+                ){
+                    $system->setActive(false);
+                    $system->save();
+                }else{
+                    $system->erase();
+                }
+            }catch(\Throwable $e){
+                error_log(sprintf('ConnectionModel::deleteOrphanRegionMapSystems system=%d %s: %s', $systemId, $e::class, $e->getMessage()));
+            }
+        }
     }
 
     /**

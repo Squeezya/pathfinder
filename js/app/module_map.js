@@ -14,10 +14,12 @@ define([
     'module/system_route',
     'module/system_intel',
     'module/system_killboard',
+    'module/system_scanning',
     'module/global_thera',
     'module/global_turnur',
     'module/connection_info',
-    'app/counter'
+    'app/counter',
+    'app/ui/region_map'
 ], (
     $,
     Init,
@@ -34,9 +36,12 @@ define([
     SystemRouteModule,
     SystemIntelModule,
     SystemKillboardModule,
+    SystemScanningModule,
     TheraModule,
     TurnurModule,
-    ConnectionInfoModule
+    ConnectionInfoModule,
+    Counter,
+    RegionMap
 ) => {
     'use strict';
 
@@ -48,6 +53,7 @@ define([
         mapTabLinkTextClass: 'nav-tabs-link',                                   // class for span elements in a tab
         mapTabSharedIconClass: 'pf-map-tab-shared-icon',                        // class for map shared icon
         mapTabContentWrapperClass: 'pf-map-tab-content-wrapper',                // class for map tab content wrapper
+        mapAreaRegionClass: 'pf-map-area-region',                               // class for map area of a "region map"
 
         // module
         moduleClass: 'pf-module',                                               // class for a module
@@ -75,6 +81,36 @@ define([
     };
 
     let mapTabChangeBlocked = false;                                            // flag for preventing map tab switch
+
+    /**
+     * region maps (map with a regionId): show the region view over the map, or remove it
+     * -> RegionMap instance is stored on the map area element
+     * @param areaMap       map area element
+     * @param mapConfig
+     */
+    let syncRegionMap = (areaMap, mapConfig) => {
+        if(!areaMap){
+            return;
+        }
+        let regionId = parseInt(Util.getObjVal(mapConfig, 'config.regionId')) || 0;
+        let regionMap = areaMap.pfRegionMap;
+        if(regionMap && regionMap.regionId !== regionId){
+            regionMap.destroy();
+            regionMap = null;
+            delete areaMap.pfRegionMap;
+        }
+        areaMap.classList.toggle(config.mapAreaRegionClass, regionId > 0);
+        if(regionId && !regionMap){
+            regionMap = areaMap.pfRegionMap = new RegionMap(areaMap, {
+                mapId: mapConfig.config.id,
+                regionId: regionId,
+                map: mapConfig.map
+            });
+        }
+        if(regionMap){
+            regionMap.update(mapConfig.map);
+        }
+    };
 
     /**
      * get the current active mapElement
@@ -105,6 +141,17 @@ define([
                 getModules()
                     .then(modules => filterModules(modules, 'system'))
                     .then(modules => removeModules(modules, e.target));
+                return;
+            }
+            if(data && data.payload && data.payload.virtual){
+                // system not on the map (region map) -> read only modules, no signatures/structures (need a map system)
+                getModules()
+                    .then(modules => filterModules(modules, 'system'))
+                    .then(modules => {
+                        let mapSystemModules = [SystemSignatureModule, SystemIntelModule];
+                        return removeModules(modules.filter(Module => mapSystemModules.includes(Module)), e.target)
+                            .then(() => renderModules(modules.filter(Module => !mapSystemModules.includes(Module)), e.target, data));
+                    });
                 return;
             }
             getModules()
@@ -166,6 +213,7 @@ define([
                 SystemRouteModule,
                 SystemIntelModule,
                 SystemKillboardModule,
+                SystemScanningModule,
                 TheraModule,
                 TurnurModule,
                 ConnectionInfoModule
@@ -271,7 +319,9 @@ define([
                 }
 
                 let renderPromises = [];
-                if(requestSystemData){
+                // system not on the map (region map): payload is already the full system data
+                let virtualSystem = Boolean(Util.getObjVal(data, 'payload.virtual'));
+                if(requestSystemData && !virtualSystem){
                     renderPromises.push(Util.request('GET', 'System', data.payload.id, {mapId: data.mapId}));
                 }
                 renderPromises.push(render(dataStore));
@@ -281,7 +331,9 @@ define([
                         let promiseUpdateAll = [];
 
                         let systemData;
-                        if(requestSystemData){
+                        if(requestSystemData && virtualSystem){
+                            systemData = data.payload;
+                        }else if(requestSystemData){
                             // get systemData from first Promise (ajax call)
                             let responseData = payload.shift();
                             systemData = Util.getObjVal(responseData, 'data');
@@ -314,7 +366,10 @@ define([
      * @param payload
      * @returns {Promise}
      */
+    let renderModuleSeq = 0;
     let renderModule = (Module, gridArea, defaultPosition, mapId, payload) => {
+        // order of render calls: a render that finishes after a newer one (e.g. two selections in a row) is dropped
+        let renderSeq = ++renderModuleSeq;
         let renderModuleExecutor = (resolve, reject) => {
 
             /**
@@ -348,6 +403,25 @@ define([
                 // -> Must be done BEFORE position calculation! Spacer Modules should not be counted!
                 removeSpacerModule(gridArea, Module);
 
+                // another render of this module finished in the meantime (two selections in a row: both removed the
+                // old one, then both render) -> keep only the newest render, or the module shows twice with different
+                // data. Copies that are being removed (hide animation) go away on their own
+                let tabContentEl = gridArea.closest('.' + Util.config.mapTabContentClass) || gridArea;
+                let otherEls = [...tabContentEl.querySelectorAll('.' + Module.className + '[data-module="' + Module.name + '"]')]
+                    .filter(otherEl => !otherEl.dataset.removing);
+                if(otherEls.some(otherEl => (parseInt(otherEl.dataset.renderSeq) || 0) > renderSeq)){
+                    resolve(payBack);
+                    return;
+                }
+                for(let otherEl of otherEls){
+                    let otherModule = otherEl.getData('module');
+                    if(otherModule instanceof BaseModule){
+                        otherModule.handle('beforeHide');
+                        otherModule.handle('beforeDestroy');
+                    }
+                    otherEl.remove();
+                }
+
                 let module = new Module({
                     position: defaultPosition
                 });
@@ -359,6 +433,8 @@ define([
                     resolve(payBack);
                     return;
                 }
+
+                moduleElement.dataset.renderSeq = String(renderSeq);
 
                 // find correct position for new moduleElement
                 let position = getModulePosition(gridArea, '.' + Module.className, defaultPosition);
@@ -382,7 +458,10 @@ define([
                     duration: Init.animationSpeed.mapModule,
                     easing: 'easeOutSine',
                     complete: moduleElement => {
-                        moduleElement[0].getData('module').handle('init');
+                        // removed by a newer render while showing: no init
+                        if(moduleElement[0].isConnected){
+                            moduleElement[0].getData('module').handle('init');
+                        }
                         resolve(payBack);
                     }
                 });
@@ -462,6 +541,7 @@ define([
                 // get module instance
                 let module = moduleElement.getData('module');
                 if(module instanceof BaseModule){
+                    moduleElement.dataset.removing = '1';
                     module.handle('beforeHide');
 
                     $(moduleElement).velocity('reverse', {
@@ -827,7 +907,7 @@ define([
         if(defaultPosition > 0){
             $(parentElement).children(childSelector).each((i, moduleElement) => {
                 position = i + 1;
-                let tempPosition = parseInt(moduleElement.getAttribute('data-position')) || 0;
+                let tempPosition = parseFloat(moduleElement.getAttribute('data-position')) || 0;     // e.g. 3.5: between 3 and 4
                 if(tempPosition >= defaultPosition){
                     position--;
                     return false;
@@ -966,6 +1046,9 @@ define([
                     let mapElement = mapConfig.map.getContainer();
                     let areaMap = mapElement.closest('.mCustomScrollbar');
                     $(areaMap).mCustomScrollbar('update');
+
+                    // region map -> region view over the map
+                    syncRegionMap(areaMap, mapConfig);
 
                     // show "global" map panels of map was initial loaded
                     if(payload.isFirstLoad){
@@ -1470,7 +1553,10 @@ define([
                                 // .. active map found, just update no tab switch
                                 let tabContentEl = document.getElementById(config.mapTabIdPrefix + activeMapId);
                                 let areaMap = tabContentEl.querySelector(`.${Util.getMapTabContentAreaClass('map')}`);
-                                return Map.loadMap(areaMap, activeMapData, {});
+                                return Map.loadMap(areaMap, activeMapData, {}).then(payload => {
+                                    syncRegionMap(areaMap, payload.data.mapConfig);
+                                    return payload;
+                                });
                             }else{
                                 console.error('No active map found!');
                             }

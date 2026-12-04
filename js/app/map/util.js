@@ -15,6 +15,7 @@ define([
     let config = {
         mapSnapToGridDimension: 20,                                     // px for grid snapping (grid YxY)
         defaultLocalJumpRadius: 3,                                      // default search radius (in jumps) for "nearby" pilots
+        localJumpsUnknown: 999,                                         // "nearby" jumps of a pilot without a path (region map), shown as "?"
         zoomMax: 1.5,
         zoomMin: 0.5,
 
@@ -1291,6 +1292,24 @@ define([
     };
 
     /**
+     * all wormhole lifetime stages: "at least 1 day left" (wh_young), "under 1 day left" (wh_decay) and the EOL phases
+     * @returns {string[]}
+     */
+    let allConnectionLifetimeTypes = () => {
+        return ['wh_young', 'wh_decay', ...allConnectionEolStatusTypes()];
+    };
+
+    /**
+     * set/change/remove the lifetime stage of a connection (one at a time)
+     * -> lifetimeType == undefined will remove (all) existing lifetime types
+     * @param connection
+     * @param lifetimeType
+     */
+    let setConnectionLifetimeType = (connection, lifetimeType) => {
+        setUniqueConnectionType(connection, lifetimeType, allConnectionLifetimeTypes());
+    };
+
+    /**
      * set/change/remove connection mass status of connection
      * -> statusType == undefined will remove (all) existing mass status types
      * @param connection
@@ -2221,7 +2240,56 @@ define([
         return url;
     };
 
+    /**
+     * check if there is an  focus() element found as parent of tabContentElement
+     * -> or if there is any other active UI element found (e.g. dialog, xEditable, Summernote)
+     * @param tabContentElement
+     * @returns {*}
+     */
+    let systemFormsActive = (tabContentElement) => {
+        let activeNode = null;
+        if(tabContentElement.length){
+            // tabContentElement exists ...
+            tabContentElement = tabContentElement[0];
+
+            // ... check for current active/focus() element and is not the default <body> element ...
+            if(
+                Util.isDomElement(document.activeElement) &&
+                document.activeElement !== document.body
+            ){
+                let activeElementTagName = document.activeElement.tagName.toLocaleLowerCase();
+
+                // ... check for active form elements ...
+                let isFormElement = ['input', 'select', 'textarea'].includes(activeElementTagName);
+                let isChildElement = tabContentElement.contains(document.activeElement);
+
+                if(isFormElement && isChildElement){
+                    activeNode = activeElementTagName;
+                }else{
+                    // ... check for open dialogs/xEditable elements ...
+                    if(Util.isDomElement(document.querySelector('.bootbox'))){
+                        activeNode = 'dialogOpen';
+                    }else if(Util.isDomElement(document.querySelector('.editable-open'))){
+                        activeNode = 'xEditableOpen';
+                    }else{
+                        // ... check for open Summernote editor
+                        let summernoteElement = tabContentElement.querySelector('.' + Util.config.summernoteClass);
+                        if(
+                            Util.isDomElement(summernoteElement) &&
+                            typeof $(summernoteElement).data().summernote === 'object'
+                        ){
+                            activeNode = 'SummernoteOpen';
+                        }
+                    }
+                }
+            }
+        }
+
+        return activeNode;
+    };
+
     return {
+        systemFormsActive: systemFormsActive,
         config: config,
         setMapInstance: setMapInstance,
         getMapInstance: getMapInstance,
@@ -2265,6 +2333,8 @@ define([
         getDefaultConnectionTypeByScope: getDefaultConnectionTypeByScope,
         allConnectionEolStatusTypes: allConnectionEolStatusTypes,
         setConnectionEolStatusType: setConnectionEolStatusType,
+        allConnectionLifetimeTypes: allConnectionLifetimeTypes,
+        setConnectionLifetimeType: setConnectionLifetimeType,
         allConnectionMassStatusTypes: allConnectionMassStatusTypes,
         allConnectionJumpMassTypes: allConnectionJumpMassTypes,
         setConnectionMassStatusType: setConnectionMassStatusType,
