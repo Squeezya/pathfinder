@@ -12,9 +12,9 @@ define([
     'app/map/worker',
     'app/map/util',
     'app/module_map',
-    'app/key',
     'app/ui/form_element',
-    'bootbox'
+    'bootbox',
+    'app/key'
 ], ($, Init, Util, Logging, Page, Counter, MapWorker, MapUtil, ModuleMap, FormElement, bootbox) => {
     'use strict';
 
