@@ -64,6 +64,8 @@
             {{/system.name}}
         </h3>
         <h3 class="media-heading-isk txt-color txt-color-green">{{#iskFormat}}{{zkb.totalValue}}{{/iskFormat}}</h3>
-        <h3 class="media-heading-date">{{#dateFormat}}{{killmail.killmail_time}}{{/dateFormat}}</h3>
+        <h3 class="media-heading-date">
+            <time data-kill-time="{{killmail.killmail_time}}" datetime="{{killmail.killmail_time}}" title="{{killTimeEve}}"></time>
+        </h3>
     </div>
 </li>
