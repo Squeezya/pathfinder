@@ -746,7 +746,7 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
       stroke-width: 0.6;
       // the spikes spin (the ring is round anyway)
       // -> not on the frame group, it has its scale in the transform attribute
-      animation: pf-region-map-kill-spin 1.5s steps(18) infinite;     // steps: fewer repaints
+      animation: pf-region-map-kill-spin 1.5s linear infinite;
 
       @media (prefers-reduced-motion: reduce) {
         animation: none;
