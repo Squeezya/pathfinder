@@ -3,6 +3,7 @@
 namespace Exodus4D\Pathfinder\Controller\Api;
 
 use Exodus4D\Pathfinder\Lib\Config;
+use Exodus4D\Pathfinder\Lib\EveNames;
 use Exodus4D\Pathfinder\Lib\Standings;
 use Exodus4D\Pathfinder\Controller;
 use Exodus4D\Pathfinder\Lib\KillFeed;
@@ -36,6 +37,17 @@ class Killboard extends Controller\AccessController {
         $character = $this->getCharacter();
         header('Content-Type: application/json');
         echo json_encode($character ? Standings::forCharacter($character, $this->getUserAgent()) : []);
+    }
+
+    /**
+     * names for killmail pilots
+     * Route: POST /api/Killboard/names
+     * @param \Base $f3
+     */
+    public function names(\Base $f3) : void {
+        $ids = array_map('intval', (array)$f3->get('POST.ids'));
+        header('Content-Type: application/json');
+        echo json_encode(EveNames::get($ids, $this->getUserAgent()), JSON_FORCE_OBJECT);
     }
 
     /**
