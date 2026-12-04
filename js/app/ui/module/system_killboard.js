@@ -480,11 +480,6 @@ define([
             }
 
             linkEl.classList.add('pf-standing', `pf-standing-${level}`);
-
-            // tooltips might be initialized already -> they keep the text in "data-original-title"
-            let imgEl = linkEl.querySelector('img');
-            let attribute = imgEl.hasAttribute('data-original-title') ? 'data-original-title' : 'title';
-            imgEl.setAttribute(attribute, `${imgEl.getAttribute(attribute)} (${level} standing ${standing > 0 ? '+' : ''}${standing})`);
         }
 
         /**
