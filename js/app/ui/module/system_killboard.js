@@ -386,16 +386,6 @@ define([
                     return reject(new ReferenceError('Could not render killmail. KB element not found.'));
                 }
 
-                // calculate time diff in hours
-                let serverDate = SystemKillboardModule.serverTime;
-                let serverHours = serverDate.setHours(0,0,0,0);
-
-                let killDate = Util.convertDateToUTC(new Date(killmailData.killmail_time));
-
-                // get time diff
-                let timeDiffMin = Math.round((serverDate - killDate) / 1000 / 60);
-                let timeDiffHour = Math.floor(timeDiffMin / 60);
-
                 let attackers = BaseModule.Util.getObjVal(killmailData, 'attackers') || [];
                 let attackersCount = attackers.length;
                 let attackerFinal = attackers.find(attacker => attacker.final_blow);
@@ -405,6 +395,7 @@ define([
                     zkb: zkbData,
                     killmail: killmailData,
                     system: systemData,
+                    killTimeEve: String(killmailData.killmail_time).replace('T', ' ').slice(0, 16) + ' EVE',
                     isPodKill: BaseModule.Util.getObjVal(killmailData, 'victim.ship_type_id') === 670, // POD shipId
                     attackersCount: attackersCount,
                     attackerFinal: attackerFinal,
@@ -423,20 +414,6 @@ define([
                     },
                     imgUrlAlly: () => {
                         return (val, render) => this.getImageUrl('alliances', parseInt(render(val)) || 0);
-                    },
-                    dateFormat: () => {
-                        return (val, render) => {
-                            let killDate = Util.convertDateToUTC(new Date(render(val)));
-                            let value = Util.convertDateToString(killDate);
-
-                            // check whether log is new (today) ->
-                            if(killDate.setHours(0,0,0,0) === serverHours){
-                                // replace dd/mm/YYYY
-                                value = 'today' + value.substring(10);
-                            }
-
-                            return  value;
-                        };
                     },
                     iskFormat: () => {
                         return (val, render) => {
@@ -458,9 +435,6 @@ define([
                         return resolveRender();
                     }
 
-                    // show hint for recent kills
-                    this._killboardLabelEl.classList.toggle('hidden', !(timeDiffHour === 0 && this._killboardLabelEl));
-
                     // render killmail entry
                     let insertPos = ['append', 'beforeend'];
                     let animationPos = 'lastChild';
@@ -474,6 +448,8 @@ define([
                     // standings are added afterwards, a slow ESI must not delay the killmails
                     let killEl = this._killboardEl[animationPos];
                     killEl.dataset.killId = killmailData.killmail_id;
+                    SystemKillboardModule.updateAge(killEl.querySelector('time'));
+                    SystemKillboardModule.updateRecentLabel(this._killboardEl);
                     SystemKillboardModule.getStandings().then(standings => {
                         SystemKillboardModule.markStanding(killEl, 'victim', standings, killmailData.victim);
                         SystemKillboardModule.markStanding(killEl, 'attacker', standings, attackerFinal);
@@ -525,6 +501,46 @@ define([
         }
 
         /**
+         * show how long ago a kill happened, the exact EVE time is in the tooltip
+         * @param timeEl
+         */
+        static updateAge(timeEl){
+            let minutes = Math.max(0, Math.floor((Date.now() - Date.parse(timeEl.dateTime)) / 60000));
+            let hours = Math.floor(minutes / 60);
+
+            let label = 'just now';
+            if(hours >= 24){
+                label = `${Math.floor(hours / 24)}d ${hours % 24}h ago`;
+            }else if(hours){
+                label = `${hours}h ${minutes % 60}m ago`;
+            }else if(minutes){
+                label = `${minutes}m ago`;
+            }
+
+            timeEl.textContent = label;
+            timeEl.classList.toggle('pf-kill-age-fresh', minutes < 15);
+            timeEl.classList.toggle('pf-kill-age-recent', minutes >= 15 && minutes < 60);
+        }
+
+        /**
+         * show the "recent kills" hint above a list while it has a kill of the last hour
+         * @param listEl
+         */
+        static updateRecentLabel(listEl){
+            listEl.previousElementSibling.classList.toggle('hidden',
+                !listEl.querySelector('.pf-kill-age-fresh, .pf-kill-age-recent'));
+        }
+
+        /**
+         * kill ages are relative and must keep counting
+         * -> one ticker for the whole page, modules are not always told when they get removed
+         */
+        static refreshAges(){
+            document.querySelectorAll('.pf-system-killboard-list time').forEach(SystemKillboardModule.updateAge);
+            document.querySelectorAll('.pf-system-killboard-list').forEach(SystemKillboardModule.updateRecentLabel);
+        }
+
+        /**
          * mark the portrait of a victim/attacker with the standing towards them
          * -> the most specific contact wins: character, corporation, alliance
          * @param killEl
@@ -561,6 +577,10 @@ define([
             }
 
             linkEl.classList.add('pf-standing', `pf-standing-${level}`);
+
+            if(role === 'victim' && standing > 0){
+                killEl.classList.add('pf-kill-loss');
+            }
         }
 
         /**
@@ -1251,7 +1271,6 @@ define([
     SystemKillboardModule.position = 1;                                         // default sort/order position within sortable area
     SystemKillboardModule.label = 'Killboard';                                  // static module label (e.g. description)
     SystemKillboardModule.wsStatus = undefined;
-    SystemKillboardModule.serverTime = BaseModule.Util.getServerTime();         // static Date() with current EVE server time
     SystemKillboardModule.wsSubscribtions = [];                                 // static container for all KB module instances (from multiple maps) for WS responses
     SystemKillboardModule.pollActive = false;                                   // whether R2Z2 polling loop is running
     SystemKillboardModule.pollTimer = null;                                     // setTimeout handle for polling loop
@@ -1260,6 +1279,7 @@ define([
     SystemKillboardModule.systemNameCache = new Map();                             // permanent cache for EVE system names by systemId (names never change)
     SystemKillboardModule.esiPausedUntil = 0;                                     // no ESI killmail requests until then (429)
     SystemKillboardModule.nameCache = new Map();                                   // character/corporation/alliance names by Id
+    setInterval(SystemKillboardModule.refreshAges, 30 * 1000);
     document.addEventListener('pf:toggleKillboardExclude', e => {
         let {mapId, systemId, name} = e.detail;
         SystemKillboardModule.toggleExcludedSystem(mapId, systemId, name);
