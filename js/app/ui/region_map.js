@@ -1175,7 +1175,7 @@ define([
         }
 
         /**
-         * svg of the kill frame: a red ring with four spikes on the diagonals (clear of the Jove eye and the name)
+         * svg of the kill frame: a red ring with four spikes (they spin, see _region_map.scss)
          * @returns {string}
          */
         static getKillSvg(){
