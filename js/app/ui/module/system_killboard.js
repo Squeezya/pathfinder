@@ -403,6 +403,11 @@ define([
                         SystemKillboardModule.markStanding(killEl, 'attacker', standings, attackerFinal);
                     });
 
+                    SystemKillboardModule.showPilotNames(killEl, {
+                        victim: killmailData.victim,
+                        attacker: attackerFinal
+                    });
+
                     // animate kill li-element
                     $(this._killboardEl[animationPos]).velocity('transition.expandIn', {
                         display: 'flex',
@@ -480,6 +485,35 @@ define([
             }
 
             linkEl.classList.add('pf-standing', `pf-standing-${level}`);
+        }
+
+        /**
+         * replace the portrait tooltips of a kill with the character names
+         * @param killEl
+         * @param pilots by role
+         */
+        static showPilotNames(killEl, pilots){
+            let cache = SystemKillboardModule.pilotNameCache;
+            let roles = Object.keys(pilots).filter(role => pilots[role] && pilots[role].character_id);
+            let ids = roles.map(role => pilots[role].character_id).filter(id => !cache.has(id));
+
+            let request = ids.length ?
+                Promise.resolve($.ajax({
+                    type: 'POST',
+                    url: '/api/Killboard/names',
+                    data: {ids: ids},
+                    dataType: 'json'
+                })).then(names => Object.keys(names).forEach(id => cache.set(Number(id), names[id]))) :
+                Promise.resolve();
+
+            request.then(() => roles.forEach(role => {
+                let name = cache.get(pilots[role].character_id);
+                let imgEl = killEl.querySelector(`[data-pilot="${role}"] img`);
+                if(name && imgEl){
+                    // tooltips might be initialized already -> they keep the text in "data-original-title"
+                    imgEl.setAttribute(imgEl.hasAttribute('data-original-title') ? 'data-original-title' : 'title', name);
+                }
+            })).catch(e => console.warn(e));
         }
 
         /**
@@ -1142,6 +1176,7 @@ define([
     SystemKillboardModule.pollSequenceId = null;                                // current R2Z2 sequence cursor
     SystemKillboardModule.pollConsecutive404s = 0;                              // consecutive 404 count for stale-sequence detection
     SystemKillboardModule.systemNameCache = new Map();                             // permanent cache for EVE system names by systemId (names never change)
+    SystemKillboardModule.pilotNameCache = new Map();                             // character names by characterId
     document.addEventListener('pf:toggleKillboardExclude', e => {
         let {mapId, systemId, name} = e.detail;
         SystemKillboardModule.toggleExcludedSystem(mapId, systemId, name);
