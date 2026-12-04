@@ -47,7 +47,8 @@ class Killboard extends Controller\AccessController {
      */
     public function cached(\Base $f3) : void {
         header('Content-Type: application/json');
-        echo json_encode(KillmailCache::get((array)$f3->get('POST.hashes')), JSON_FORCE_OBJECT);
+        // not JSON_FORCE_OBJECT: "attackers" has to stay a list
+        echo json_encode((object)KillmailCache::get((array)$f3->get('POST.hashes')));
     }
 
     /**
