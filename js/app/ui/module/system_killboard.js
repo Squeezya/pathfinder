@@ -403,10 +403,7 @@ define([
                         SystemKillboardModule.markStanding(killEl, 'attacker', standings, attackerFinal);
                     });
 
-                    SystemKillboardModule.showPilotNames(killEl, {
-                        victim: killmailData.victim,
-                        attacker: attackerFinal
-                    });
+                    SystemKillboardModule.showNames(killEl);
 
                     // animate kill li-element
                     $(this._killboardEl[animationPos]).velocity('transition.expandIn', {
@@ -488,14 +485,20 @@ define([
         }
 
         /**
-         * replace the portrait tooltips of a kill with the character names
+         * replace the tooltips of a kill with character/corporation/alliance names
+         * -> the Ids are taken from the zKillboard links
          * @param killEl
-         * @param pilots by role
          */
-        static showPilotNames(killEl, pilots){
-            let cache = SystemKillboardModule.pilotNameCache;
-            let roles = Object.keys(pilots).filter(role => pilots[role] && pilots[role].character_id);
-            let ids = roles.map(role => pilots[role].character_id).filter(id => !cache.has(id));
+        static showNames(killEl){
+            let cache = SystemKillboardModule.nameCache;
+            let links = Array.from(killEl.querySelectorAll('a[href]')).map(linkEl => {
+                let match = linkEl.getAttribute('href').match(/\/(?:character|corporation|alliance)\/(\d+)\//);
+                // the tooltip is either on the link or on its image
+                let tooltipEl = linkEl.hasAttribute('title') || linkEl.hasAttribute('data-original-title') ?
+                    linkEl : linkEl.querySelector('img[title], img[data-original-title]');
+                return {id: match ? Number(match[1]) : 0, tooltipEl: tooltipEl};
+            }).filter(link => link.id && link.tooltipEl);
+            let ids = Array.from(new Set(links.map(link => link.id))).filter(id => !cache.has(id));
 
             let request = ids.length ?
                 Promise.resolve($.ajax({
@@ -506,12 +509,11 @@ define([
                 })).then(names => Object.keys(names).forEach(id => cache.set(Number(id), names[id]))) :
                 Promise.resolve();
 
-            request.then(() => roles.forEach(role => {
-                let name = cache.get(pilots[role].character_id);
-                let imgEl = killEl.querySelector(`[data-pilot="${role}"] img`);
-                if(name && imgEl){
+            request.then(() => links.forEach(({id, tooltipEl}) => {
+                let name = cache.get(id);
+                if(name){
                     // tooltips might be initialized already -> they keep the text in "data-original-title"
-                    imgEl.setAttribute(imgEl.hasAttribute('data-original-title') ? 'data-original-title' : 'title', name);
+                    tooltipEl.setAttribute(tooltipEl.hasAttribute('data-original-title') ? 'data-original-title' : 'title', name);
                 }
             })).catch(e => console.warn(e));
         }
@@ -1176,7 +1178,7 @@ define([
     SystemKillboardModule.pollSequenceId = null;                                // current R2Z2 sequence cursor
     SystemKillboardModule.pollConsecutive404s = 0;                              // consecutive 404 count for stale-sequence detection
     SystemKillboardModule.systemNameCache = new Map();                             // permanent cache for EVE system names by systemId (names never change)
-    SystemKillboardModule.pilotNameCache = new Map();                             // character names by characterId
+    SystemKillboardModule.nameCache = new Map();                                   // character/corporation/alliance names by Id
     document.addEventListener('pf:toggleKillboardExclude', e => {
         let {mapId, systemId, name} = e.detail;
         SystemKillboardModule.toggleExcludedSystem(mapId, systemId, name);
