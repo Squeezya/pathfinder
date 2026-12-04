@@ -116,23 +116,24 @@ class AllianceModel extends AbstractPathfinderModel {
      */
     public function getCharacters(array $characterIds = [],  $options = []) : array {
         $characters = [];
-        $filter = ['active = ?', 1];
+        $filter = ['active = ? AND allianceId = ?', 1, $this->_id];
 
         if( !empty($characterIds) ){
             $filter[0] .= ' AND id IN (?)';
             $filter[] =  $characterIds;
         }
 
-        $this->filter('allianceCharacters', $filter);
+        // new query, not the "allianceCharacters" relation: Cortex caches relations together with their has() condition
+        // -> a "hasLog" call would limit all later calls (and the structures of online corporations only)
+        $characterModel = self::getNew('CharacterModel', 0);
 
         if($options['hasLog'] ?? false){
             // just characters with active log data
-            $this->has('allianceCharacters.characterLog', ['active = ?', 1]);
+            $characterModel->has('characterLog', ['active = ?', 1]);
         }
 
-
-        if($this->allianceCharacters){
-            foreach($this->allianceCharacters as $character){
+        if($result = $characterModel->find($filter)){
+            foreach($result as $character){
                 $characters[] = $character;
             }
         }
