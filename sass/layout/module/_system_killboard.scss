@@ -79,6 +79,11 @@
         line-height: 25px;
       }
 
+      // a loss on our side, overrides the green utility class
+      &.pf-kill-loss .media-heading-isk {
+        color: colors.$red !important;
+      }
+
       .media-heading-date {
         margin: 0;
         font-size: 11px;

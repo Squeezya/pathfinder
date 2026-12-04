@@ -179,11 +179,6 @@ define([
             SystemKillboardModule.subscribeToWS(this);
             this.updateWsStatus();
 
-            // kill ages are relative and must keep counting
-            this._ageTimer = setInterval(() => {
-                this.moduleElement.querySelectorAll('[data-kill-time]').forEach(SystemKillboardModule.updateAge);
-            }, 30 * 1000);
-
             // show "historic" killmails
             if(this._dataPromise instanceof Promise){
                 this._dataPromise
@@ -229,7 +224,6 @@ define([
 
         beforeHide(){
             super.beforeHide();
-            clearInterval(this._ageTimer);
             SystemKillboardModule.unsubscribeFromWS(this);
         }
 
@@ -392,8 +386,6 @@ define([
                     return reject(new ReferenceError('Could not render killmail. KB element not found.'));
                 }
 
-                let isLastHour = Date.now() - Date.parse(killmailData.killmail_time) < 60 * 60 * 1000;
-
                 let attackers = BaseModule.Util.getObjVal(killmailData, 'attackers') || [];
                 let attackersCount = attackers.length;
                 let attackerFinal = attackers.find(attacker => attacker.final_blow);
@@ -443,9 +435,6 @@ define([
                         return resolveRender();
                     }
 
-                    // show hint for recent kills
-                    this._killboardLabelEl.classList.toggle('hidden', !isLastHour);
-
                     // render killmail entry
                     let insertPos = ['append', 'beforeend'];
                     let animationPos = 'lastChild';
@@ -459,7 +448,8 @@ define([
                     // standings are added afterwards, a slow ESI must not delay the killmails
                     let killEl = this._killboardEl[animationPos];
                     killEl.dataset.killId = killmailData.killmail_id;
-                    SystemKillboardModule.updateAge(killEl.querySelector('[data-kill-time]'));
+                    SystemKillboardModule.updateAge(killEl.querySelector('time'));
+                    SystemKillboardModule.updateRecentLabel(this._killboardEl);
                     SystemKillboardModule.getStandings().then(standings => {
                         SystemKillboardModule.markStanding(killEl, 'victim', standings, killmailData.victim);
                         SystemKillboardModule.markStanding(killEl, 'attacker', standings, attackerFinal);
@@ -515,8 +505,7 @@ define([
          * @param timeEl
          */
         static updateAge(timeEl){
-            let killDate = new Date(timeEl.dataset.killTime);
-            let minutes = Math.max(0, Math.floor((Date.now() - killDate.getTime()) / 60000));
+            let minutes = Math.max(0, Math.floor((Date.now() - Date.parse(timeEl.dateTime)) / 60000));
             let hours = Math.floor(minutes / 60);
 
             let label = 'just now';
@@ -531,6 +520,24 @@ define([
             timeEl.textContent = label;
             timeEl.classList.toggle('pf-kill-age-fresh', minutes < 15);
             timeEl.classList.toggle('pf-kill-age-recent', minutes >= 15 && minutes < 60);
+        }
+
+        /**
+         * show the "recent kills" hint above a list while it has a kill of the last hour
+         * @param listEl
+         */
+        static updateRecentLabel(listEl){
+            listEl.previousElementSibling.classList.toggle('hidden',
+                !listEl.querySelector('.pf-kill-age-fresh, .pf-kill-age-recent'));
+        }
+
+        /**
+         * kill ages are relative and must keep counting
+         * -> one ticker for the whole page, modules are not always told when they get removed
+         */
+        static refreshAges(){
+            document.querySelectorAll('.pf-system-killboard-list time').forEach(SystemKillboardModule.updateAge);
+            document.querySelectorAll('.pf-system-killboard-list').forEach(SystemKillboardModule.updateRecentLabel);
         }
 
         /**
@@ -571,10 +578,8 @@ define([
 
             linkEl.classList.add('pf-standing', `pf-standing-${level}`);
 
-            // a loss on our side
             if(role === 'victim' && standing > 0){
-                let iskEl = killEl.querySelector('.media-heading-isk');
-                iskEl.classList.replace('txt-color-green', 'txt-color-red');
+                killEl.classList.add('pf-kill-loss');
             }
         }
 
@@ -1274,6 +1279,7 @@ define([
     SystemKillboardModule.systemNameCache = new Map();                             // permanent cache for EVE system names by systemId (names never change)
     SystemKillboardModule.esiPausedUntil = 0;                                     // no ESI killmail requests until then (429)
     SystemKillboardModule.nameCache = new Map();                                   // character/corporation/alliance names by Id
+    setInterval(SystemKillboardModule.refreshAges, 30 * 1000);
     document.addEventListener('pf:toggleKillboardExclude', e => {
         let {mapId, systemId, name} = e.detail;
         SystemKillboardModule.toggleExcludedSystem(mapId, systemId, name);
