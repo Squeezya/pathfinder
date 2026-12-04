@@ -2936,8 +2936,10 @@ define([
                 if(select){
                     let areaMap = mapContainer.closest('.' + Util.getMapTabContentAreaClass('map'));
                     Scrollbar.scrollToCenter(areaMap, system);
-                    // select system
-                    MapUtil.showSystemInfo(map, system);
+                    // select system, unless it is already: that would reload its modules
+                    if(!system.hasClass(MapUtil.config.systemActiveClass)){
+                        MapUtil.showSystemInfo(map, system);
+                    }
                 }
             }
         };
