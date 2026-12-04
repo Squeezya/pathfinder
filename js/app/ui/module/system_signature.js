@@ -3067,8 +3067,9 @@ define([
          * @param tableApi
          * @param signaturesDataOrig
          * @param deleteOutdatedSignatures
+         * @param showScannedNotice
          */
-        updateSignatureTable(tableApi, signaturesDataOrig, deleteOutdatedSignatures = false){
+        updateSignatureTable(tableApi, signaturesDataOrig, deleteOutdatedSignatures = false, showScannedNotice = true){
             let module = this;
 
             if(tableApi.hasProcesses('lock')){
@@ -3185,7 +3186,7 @@ define([
                         }
                     }
 
-                    module.updateScannedSignaturesBar(tableApi, {showNotice: true});
+                    module.updateScannedSignaturesBar(tableApi, {showNotice: showScannedNotice});
 
                     // at this point the 'primary' signature table update is done
                     // we need to check if there is an open 'signature reader' dialog,
@@ -3225,7 +3226,9 @@ define([
                     Util.getObjVal(systemData, 'sigHistory')
                 ){
                     let tableApi = this.getDataTableInstance(systemData.mapId, systemData.id, 'primary');
-                    this.updateSignatureTable(tableApi, systemData.signatures, true);
+                    // the first update only fills the table with existing signatures -> nothing to report
+                    this.updateSignatureTable(tableApi, systemData.signatures, true, !!this._signaturesLoaded);
+                    this._signaturesLoaded = true;
                     this.updateSignatureHistory(tableApi, systemData.sigHistory);
                 }
 

@@ -3555,9 +3555,6 @@ define([
                 .then(payload => MapUtil.visualizeMap(mapElement, 'show'))
                 .then(payload => MapUtil.zoomToDefaultScale(mapConfig.map))
                 .then(payload => MapUtil.scrollToDefaultPosition(mapConfig.map))
-                .then(payload => {
-                    Util.showNotify({title: 'Map initialized', text: mapConfig.config.name  + ' - loaded', type: 'success'});
-                })
                 .then(() => resolve(payload));
         }else{
             // nothing to do here...
