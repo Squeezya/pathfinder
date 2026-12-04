@@ -185,6 +185,7 @@ define([
                     this._regionData = regionData;
                     this.drawRegion();
                     this.loadKills();
+                    this.loadEveScout();
                 }else{
                     this._infoEl.textContent = 'region not found';
                 }
@@ -195,6 +196,7 @@ define([
                 this.attachTabTools();      // tab bar rebuilt, or the settings tab added later
                 if(this.isVisible()){
                     this.loadKills();
+                    this.loadEveScout();
                     this.drawOverlays();
                 }
             }, RegionMap.updateInterval);
@@ -1077,6 +1079,135 @@ define([
                 }
             }
             this.drawOverlays();
+        }
+
+        /**
+         * public Thera and Turnur connections (EVE-Scout), drawn as wormholes
+         */
+        loadEveScout(){
+            if(!this._regionData || document.hidden || !this.isFeatureShown('eveScout')){
+                return;
+            }
+            RegionMap.getEveScoutConnections().then(connections => {
+                if(this._destroyed || connections === this._eveScout){
+                    return;
+                }
+                this._eveScout = connections;
+                if(this.isVisible()){
+                    this.drawOverlays();
+                }
+            });
+        }
+
+        /**
+         * shared by all region maps, requested again after RegionMap.eveScoutRefreshInterval
+         * -> a failed request keeps the last list
+         * @returns {Promise<Object[]>}
+         */
+        static getEveScoutConnections(){
+            let cached = RegionMap._eveScoutCache;
+            if(cached && Date.now() - cached.time < RegionMap.eveScoutRefreshInterval){
+                return cached.promise;
+            }
+            let entry = {time: Date.now(), last: cached ? cached.last : []};
+            let get = path => Util.request('GET', path)
+                .then(payload => (Array.isArray(payload.data) ? payload.data : []).map(data =>
+                    Object.assign({fetched: entry.time / 1000}, data)));
+            entry.promise = Promise.all([get('SystemThera'), get('SystemTurnur')])
+                .then(lists => entry.last = [].concat(...lists))
+                .catch(() => entry.last);
+            RegionMap._eveScoutCache = entry;
+            return entry.promise;
+        }
+
+        /**
+         * EVE-Scout connections that touch the drawn systems and are not mapped (same two systems)
+         * @param mapData   see getMapData()
+         * @returns {{connections: Object[], rows: Map<number, Object[]>}}  connections like getMapData(),
+         *     rows: CCP systemId => wormhole rows like getWormholes()
+         */
+        getEveScoutWormholes(mapData){
+            let connections = [];
+            let rows = new Map();
+            if(!this.isFeatureShown('eveScout')){
+                return {connections, rows};
+            }
+            let nodes = this._layout.nodes;
+            let mapped = new Set(mapData.connections.map(connection =>
+                [connection.source.systemId, connection.target.systemId].sort().join('-')));
+            let toSystem = data => mapData.systems.get(data.id) || {
+                systemId: data.id,
+                name: data.name,
+                security: RegionMap.getEveScoutSecurity(data)
+            };
+
+            for(let data of (this._eveScout || [])){
+                let ids = [data.source.id, data.target.id];
+                if(!ids.some(id => nodes.has(id)) || mapped.has([...ids].sort().join('-'))){
+                    continue;
+                }
+                let connection = {
+                    id: -data.id,       // never the id of a map connection
+                    created: data.created.created,
+                    scope: 'wh',
+                    types: data.type,
+                    source: toSystem(data.source),
+                    target: toSystem(data.target),
+                    eveScout: true
+                };
+                connections.push(connection);
+
+                for(let [systemId, signature] of [[data.source.id, data.sourceSignature], [data.target.id, data.targetSignature]]){
+                    if(!rows.has(systemId)){
+                        rows.set(systemId, []);
+                    }
+                    rows.get(systemId).push(RegionMap.getEveScoutRow(connection, systemId, signature, data, mapData));
+                }
+            }
+            return {connections, rows};
+        }
+
+        /**
+         * @param data  EVE-Scout system
+         * @returns {string}    security label, '' if unknown (wormhole class)
+         */
+        static getEveScoutSecurity(data){
+            if(data.id === RegionMap.theraSystemId){
+                return 'C12';
+            }
+            if(data.id >= 31000000){
+                return '';
+            }
+            return data.system_class >= 0.45 ? 'H' : (data.system_class > 0 ? 'L' : '0.0');
+        }
+
+        /**
+         * @returns {Object}    same as getWormholes() rows, not editable
+         */
+        static getEveScoutRow(connection, systemId, signature, data, mapData){
+            let row = RegionMap.getConnectionWormhole(connection, systemId, mapData);
+            let now = Date.now() / 1000;
+            let type = (signature.type && signature.type.name) || '';
+            Object.assign(row, {
+                name: (signature.name || '').toLowerCase(),
+                connectionId: connection.id,
+                eveScout: true,
+                unlinked: false,
+                type
+            });
+            // EVE-Scout knows the hours left
+            if(typeof data.estimatedEol === 'number'){
+                let left = data.estimatedEol * 3600 - (now - data.fetched);
+                let typeHours = parseFloat(Util.getObjVal(Init.wormholes, `${type}.maxStableTime`)) || RegionMap.whDefaultLifetime;
+                Object.assign(row, {
+                    used: RegionMap.getTimeUsed(left, Math.max(left, typeHours * 3600)),
+                    timeEol: left < RegionMap.whEolTime,
+                    closes: left > 0 ? Math.floor(now + left) : 0,
+                    estimated: true,
+                    state: left < RegionMap.whClosingTime ? 'closing' : row.state
+                });
+            }
+            return row;
         }
 
         /**
@@ -2565,6 +2696,9 @@ define([
             let whSizeByConnection = new Map(); // connectionId => size of the linked signature's wormhole type
             let whGoneByConnection = new Map(); // connectionId => all linked signatures probably closed
 
+            let eveScout = this.getEveScoutWormholes(mapData);
+            let drawnConnections = [...mapData.connections, ...eveScout.connections];
+
             // nodes --------------------------------------------------------------------------------------------------
             for(let [systemId, node] of nodes){
                 let el = node.el;
@@ -2593,6 +2727,16 @@ define([
 
                 // wormholes (from signatures) ---------------------------------------------------------------------
                 let wormholes = RegionMap.getWormholes(mapData.systems.get(systemId), mapData);
+                // EVE-Scout: replaces the not yet linked signature with the same ID
+                for(let row of (eveScout.rows.get(systemId) || [])){
+                    let index = wormholes.findIndex(wh => !wh.connectionId && row.name &&
+                        (wh.name || '').toLowerCase().startsWith(row.name.slice(0, 3)));
+                    if(index < 0){
+                        wormholes.push(row);
+                    }else{
+                        wormholes[index] = row;
+                    }
+                }
                 let marked = wormholes.filter(wh => !wh.expired);       // system icon and view count
                 viewCounts[''] = (viewCounts[''] || 0) + marked.length;
                 if(wormholes.length){
@@ -2660,7 +2804,7 @@ define([
             // Curves between region systems first (their ends are fixed), then the stubs around them (placeStubs())
             let placed = {rects: [], segments: []};
             let curveBends = new Map();     // connectionId => bend
-            for(let connection of mapData.connections){
+            for(let connection of drawnConnections){
                 let a = nodes.get(connection.source.systemId);
                 let b = nodes.get(connection.target.systemId);
                 if(a && b && !whGoneByConnection.get(connection.id) &&
@@ -2670,7 +2814,7 @@ define([
             }
             let whCount = 0;
 
-            for(let connection of mapData.connections){
+            for(let connection of drawnConnections){
                 let a = nodes.get(connection.source.systemId);
                 let b = nodes.get(connection.target.systemId);
                 if(!a && !b){
@@ -2681,7 +2825,8 @@ define([
                 // rows (Scanning module, region report): connections without a linked signature on that side
                 // -> wormholes only: jump bridges are added to the Scanning module rows below, not to the report
                 for(let [node, systemId] of [[a, connection.source.systemId], [b, connection.target.systemId]]){
-                    if(node && connection.scope === 'wh'){
+                    // EVE-Scout rows are already added with the signatures
+                    if(node && connection.scope === 'wh' && !connection.eveScout){
                         let rows = whRowsByNode.get(node) || [];
                         if(!rows.some(row => row.connectionId === connection.id)){
                             rows.push(RegionMap.getConnectionWormhole(connection, systemId, mapData));
@@ -2795,7 +2940,8 @@ define([
                         addSpans(spans);
                         groupEl.pfSecondLineEl = textEl.querySelector('tspan[dy]');
                     }
-                    if(other.systemId){
+                    // EVE-Scout destination outside the region and not on the map: nothing to select
+                    if(other.systemId && (!connection.eveScout || mapData.systems.has(other.systemId))){
                         groupEl.dataset.destSystemId = other.systemId;
                     }
                     groupEl.classList.toggle('pf-region-map-wh-wanted', !!icons);
@@ -3926,6 +4072,8 @@ define([
                 '<rect x="-15" y="-6" width="30" height="12" rx="4" fill="none" stroke="#adadad"/>')},
         {key: 'jumpBridges', label: 'Jump bridges',
             icon: ({svgIcon, line}) => svgIcon(line('pf-region-map-wh pf-region-map-wh-jumpbridge', 'path'))},
+        {key: 'eveScout', label: 'Thera and Turnur (EVE-Scout)',
+            icon: ({svgIcon, line}) => svgIcon(line('pf-region-map-wh pf-region-map-wh-wh pf-region-map-whstate-normal', 'path'))},
         ...[
             ['whGreen', 'Green wormholes (stable)', 'normal'],
             ['whYellow', 'Yellow wormholes (reduced)', 'reduced'],
@@ -4035,6 +4183,9 @@ define([
     RegionMap.standardViewClass = 'pf-map-area-region-standard';    // map area class: standard map shown
     RegionMap._regionCache = new Map();
     RegionMap._regionsPromise = null;
+    RegionMap._eveScoutCache = null;                                // {time, last, promise}, see getEveScoutConnections()
+    RegionMap.eveScoutRefreshInterval = 3 * 60 * 1000;              // ms, like the server cache
+    RegionMap.theraSystemId = 31000005;
 
     return RegionMap;
 });
