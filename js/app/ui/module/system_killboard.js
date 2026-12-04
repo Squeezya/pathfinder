@@ -73,6 +73,7 @@ define([
                             if(!response.ok){
                                 return Promise.reject(Object.assign({}, json, {
                                     status: response.status,
+                                    retryAfter: parseInt(response.headers.get('Retry-After')) || 60,
                                     statusText: response.statusText,
                                 }));
                             }
@@ -89,7 +90,12 @@ define([
 
                         let title = e.status ? e.status : e;
                         let text = e.error ? e.error : url;
-                        this.showNotify({title: title, text: text, type: 'error'});
+                        if(e.status === 429){
+                            SystemKillboardModule.esiPausedUntil = Date.now() + e.retryAfter * 1000;
+                            title = 'ESI rate limit';
+                            text = `Only cached kills are loaded for the next ${e.retryAfter} seconds`;
+                        }
+                        this.showNotify({title: title, text: text, type: e.status === 429 ? 'warning' : 'error'});
 
                         reject(e);
                     }).finally(() => {
@@ -197,6 +203,11 @@ define([
                             // -> manipulation does NOT affect cached data
                             this._tempZkbKillmailIndexes = Object.keys(result);
 
+                            // ask once for all kills this list can show
+                            this._serverKillmails = SystemKillboardModule.getServerKillmails(
+                                result.slice(0, this._config.maxCountKillHistoric)
+                            );
+
                             this.showKills(this._config.chunkCountKills);
                         }else{
                             // no kills found
@@ -269,10 +280,22 @@ define([
                     .then(payload => this.showKills(payload.data.chunkSize))
                     .catch(e => console.error(e));
             }else{
-                // ...not cached -> request data
-                let url = 'https://esi.evetech.net/latest/killmails/' + requestData.killId + '/' + requestData.hash + '/';
+                // ...not cached -> ask the server, then ESI
+                (this._serverKillmails || Promise.resolve({})).then(serverKillmails => {
+                    let killmailData = serverKillmails[requestData.killId];
+                    if(killmailData){
+                        return killmailData;
+                    }
+                    if(Date.now() < SystemKillboardModule.esiPausedUntil){
+                        return Promise.reject(new Error('ESI paused'));
+                    }
 
-                this.request(url).then(killmailData => {
+                    let url = 'https://esi.evetech.net/latest/killmails/' + requestData.killId + '/' + requestData.hash + '/';
+                    return this.request(url).then(killmailData => {
+                        SystemKillboardModule.storeServerKillmail(requestData.hash, killmailData);
+                        return killmailData;
+                    });
+                }).then(killmailData => {
                     let systemData = SystemKillboardModule.getSystemDataForCache(this._systemData);
                     SystemKillboardModule.getCache('killmail').set(cacheKey, {zkb: context.zkb, killmailData: killmailData, systemData: systemData});
 
@@ -285,6 +308,46 @@ define([
                     this.showKills(context.chunkSize);
                 });
             }
+        }
+
+        /**
+         * killmails the server has cached
+         * -> every killmail is cached on its own, a different list only misses the new ones
+         * @param zkbList zKillboard entries
+         * @returns {Promise<Object>} killmails by Id, empty if the server can not be asked
+         */
+        static getServerKillmails(zkbList){
+            let hashes = {};
+            zkbList.forEach(entry => {
+                let killId = parseInt(entry.killmail_id) || 0;
+                if(killId && !SystemKillboardModule.getCache('killmail').get(SystemKillboardModule.getCacheKey('killmail', killId))){
+                    hashes[killId] = entry.zkb.hash;
+                }
+            });
+
+            if(!Object.keys(hashes).length){
+                return Promise.resolve({});
+            }
+
+            return Promise.resolve($.ajax({
+                type: 'POST',
+                url: '/api/Killboard/cached',
+                data: {hashes: hashes},
+                dataType: 'json',
+                timeout: 5000
+            })).catch(() => ({}));
+        }
+
+        /**
+         * @param hash
+         * @param killmailData as received from ESI
+         */
+        static storeServerKillmail(hash, killmailData){
+            $.ajax({
+                type: 'POST',
+                url: '/api/Killboard/store',
+                data: {hash: hash, killmail: JSON.stringify(killmailData)}
+            });
         }
 
         /**
@@ -396,6 +459,15 @@ define([
 
                     this._killboardEl.insertAdjacentHTML(insertPos[1], Mustache.render(template, data));
 
+                    // standings are added afterwards, a slow ESI must not delay the killmails
+                    let killEl = this._killboardEl[animationPos];
+                    SystemKillboardModule.getStandings().then(standings => {
+                        SystemKillboardModule.markStanding(killEl, 'victim', standings, killmailData.victim);
+                        SystemKillboardModule.markStanding(killEl, 'attacker', standings, attackerFinal);
+                    });
+
+                    SystemKillboardModule.showNames(killEl);
+
                     // animate kill li-element
                     $(this._killboardEl[animationPos]).velocity('transition.expandIn', {
                         display: 'flex',
@@ -414,6 +486,99 @@ define([
                     });
                 });
             });
+        }
+
+        /**
+         * contact standings of the current character, by character/corporation/alliance Id
+         * -> resolves with an empty object if they can not be loaded
+         * @returns {Promise<Object>}
+         */
+        static getStandings(){
+            let now = Date.now();
+            if(!SystemKillboardModule.standingsPromise || now > SystemKillboardModule.standingsExpire){
+                // short, the server caches the contacts itself
+                SystemKillboardModule.standingsExpire = now + 60 * 1000;
+                SystemKillboardModule.standingsPromise = Promise.resolve($.ajax({
+                    url: '/api/Killboard/standings',
+                    dataType: 'json',
+                    timeout: 30000
+                })).then(standings => standings || {})
+                    .catch(() => ({}));
+            }
+            return SystemKillboardModule.standingsPromise;
+        }
+
+        /**
+         * mark the portrait of a victim/attacker with the standing towards them
+         * -> the most specific contact wins: character, corporation, alliance
+         * @param killEl
+         * @param role
+         * @param standings
+         * @param pilot
+         */
+        static markStanding(killEl, role, data, pilot){
+            let standings = data.standings || {};
+            let linkEl = killEl.querySelector(`[data-pilot="${role}"]`);
+            if(!linkEl || !pilot){
+                return;
+            }
+
+            // no frames for NPCs: no character, and no player corporation (those start above NPC corporation Ids)
+            if(!pilot.character_id && !(pilot.corporation_id >= 2000000)){
+                return;
+            }
+
+            let id = [pilot.character_id, pilot.corporation_id, pilot.alliance_id]
+                .find(entityId => entityId && standings[entityId] !== undefined);
+            let standing = id ? standings[id] : 0;
+
+            // grey only if all contacts were read, otherwise an unmarked pilot might be anything
+            if(!standing && !data.complete){
+                return;
+            }
+
+            let level = 'neutral';
+            if(standing > 0){
+                level = standing > 5 ? 'excellent' : 'good';
+            }else if(standing < 0){
+                level = standing < -5 ? 'terrible' : 'bad';
+            }
+
+            linkEl.classList.add('pf-standing', `pf-standing-${level}`);
+        }
+
+        /**
+         * replace the tooltips of a kill with character/corporation/alliance names
+         * -> the Ids are taken from the zKillboard links
+         * @param killEl
+         */
+        static showNames(killEl){
+            let cache = SystemKillboardModule.nameCache;
+            let links = Array.from(killEl.querySelectorAll('a[href]')).map(linkEl => {
+                let match = linkEl.getAttribute('href').match(/\/(?:character|corporation|alliance)\/(\d+)\//);
+                // the tooltip is either on the link or on its image
+                let tooltipEl = linkEl.hasAttribute('title') || linkEl.hasAttribute('data-original-title') ?
+                    linkEl : linkEl.querySelector('img[title], img[data-original-title]');
+                return {id: match ? Number(match[1]) : 0, tooltipEl: tooltipEl};
+            }).filter(link => link.id && link.tooltipEl);
+            let ids = Array.from(new Set(links.map(link => link.id))).filter(id => !cache.has(id));
+
+            let request = ids.length ?
+                Promise.resolve($.ajax({
+                    type: 'POST',
+                    url: '/api/Killboard/names',
+                    data: {ids: ids},
+                    dataType: 'json'
+                })).then(names => Object.keys(names).forEach(id => cache.set(Number(id), names[id]))) :
+                Promise.resolve();
+
+            request.then(() => links.forEach(({id, tooltipEl}) => {
+                let name = cache.get(id);
+                if(name){
+                    // tooltips might be initialized already -> they keep the text in "data-original-title"
+                    tooltipEl.setAttribute(tooltipEl.hasAttribute('data-original-title') ? 'data-original-title' : 'title', name);
+                }
+            })).catch(e => console.warn(e));
         }
 
         /**
@@ -1076,6 +1241,8 @@ define([
     SystemKillboardModule.pollSequenceId = null;                                // current R2Z2 sequence cursor
     SystemKillboardModule.pollConsecutive404s = 0;                              // consecutive 404 count for stale-sequence detection
     SystemKillboardModule.systemNameCache = new Map();                             // permanent cache for EVE system names by systemId (names never change)
+    SystemKillboardModule.esiPausedUntil = 0;                                     // no ESI killmail requests until then (429)
+    SystemKillboardModule.nameCache = new Map();                                   // character/corporation/alliance names by Id
     document.addEventListener('pf:toggleKillboardExclude', e => {
         let {mapId, systemId, name} = e.detail;
         SystemKillboardModule.toggleExcludedSystem(mapId, systemId, name);
