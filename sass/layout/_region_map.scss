@@ -207,6 +207,10 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
   50% { transform: scale(1.14); stroke-opacity: 0.45; }
 }
 
+@keyframes pf-region-map-kill-spin {
+  to { transform: rotate(0.25turn); }     // the four spikes look the same every quarter
+}
+
 @keyframes pf-region-map-wh-eol {
   0%, 100% { fill: rgba(colors.$gray-darkest, 0.9); }
   50%      { fill: rgba(#ff4040, 0.45); }
@@ -740,6 +744,13 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
       fill: $kill;
       stroke: $map-bg;
       stroke-width: 0.6;
+      // the spikes spin (the ring is round anyway)
+      // -> not on the frame group, it has its scale in the transform attribute
+      animation: pf-region-map-kill-spin 1.5s steps(18) infinite;     // steps: fewer repaints
+
+      @media (prefers-reduced-motion: reduce) {
+        animation: none;
+      }
     }
 
     // Jove Observatory frame: round blue portrait frame around the dot, nothing else on the map looks like it
