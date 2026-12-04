@@ -171,7 +171,8 @@
 $map-bg: #0b0f14;
 
 // Jove Observatory frame
-$jove: #7fd4ff;
+$jove: #5f8fa8;
+$jove-text: #7fd4ff;     // brighter than the muted map frame: small text
 
 // kill frame
 $kill: #ff3b4e;
@@ -732,7 +733,7 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
 
     .pf-region-map-kill-ring {
       stroke: $kill;
-      stroke-width: 1.4;
+      stroke-width: 2;
     }
 
     .pf-region-map-kill-spikes {
@@ -762,8 +763,8 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
     }
 
     .pf-region-map-jove-ring {
-      stroke-width: 1.3;
-      stroke-opacity: 0.85;
+      stroke-width: 1;
+      stroke-opacity: 0.75;
     }
 
     // vortex texture between the dot and the ring (wormholes)
@@ -772,14 +773,14 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
       vector-effect: none;
       stroke-width: 0.6;
       stroke-linecap: round;
-      stroke-opacity: 0.55;
+      stroke-opacity: 0.35;
     }
 
     // eye (crest on top): dark inside, cuts the ring
     .pf-region-map-jove-eye {
       fill: $map-bg;
       stroke: $jove;
-      stroke-width: 0.8;
+      stroke-width: 0.7;
     }
 
     .pf-region-map-jove-pupil {
@@ -1113,7 +1114,7 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
   }
 
   .pf-system-scanning-stat-jove {
-    color: $jove;
+    color: $jove-text;
   }
 
   .pf-system-scanning-subhead {
