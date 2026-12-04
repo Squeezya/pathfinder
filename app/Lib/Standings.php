@@ -4,6 +4,7 @@ namespace Exodus4D\Pathfinder\Lib;
 
 use Exodus4D\Pathfinder\Model\Pathfinder\CharacterModel;
 use GuzzleHttp\Client;
+use GuzzleHttp\Exception\ClientException;
 
 /**
  * EVE contact standings as seen by one character
@@ -32,19 +33,21 @@ class Standings {
 
     /**
      * @param CharacterModel $character
+     * @param string $userAgent
      * @return array<int, float> standing per character/corporation/alliance Id
      */
-    public static function forCharacter(CharacterModel $character) : array {
+    public static function forCharacter(CharacterModel $character, string $userAgent) : array {
         $f3 = \Base::instance();
-        $cacheKey = self::CACHE_KEY . $character->_id;
+        $corporationId = $character->hasCorporation() ? (int)$character->getCorporation()->_id : 0;
+        $allianceId = $character->hasAlliance() ? (int)$character->getAlliance()->_id : 0;
+        $scopes = (array)$character->esiScopes;
+
+        // a new corporation, alliance or scope must not be answered from the old result
+        $cacheKey = self::CACHE_KEY . $character->_id . '_' . md5(implode(',', [$corporationId, $allianceId, ...$scopes]));
 
         if($f3->exists($cacheKey, $standings)){
             return $standings;
         }
-
-        $corporationId = $character->hasCorporation() ? (int)$character->getCorporation()->_id : 0;
-        $allianceId = $character->hasAlliance() ? (int)$character->getAlliance()->_id : 0;
-        $scopes = (array)$character->esiScopes;
 
         // ordered by priority: later lists overwrite earlier ones
         $lists = [
@@ -63,16 +66,20 @@ class Standings {
                     'base_uri' => Config::getEnvironmentData('CCP_ESI_URL'),
                     'timeout' => 8,
                     'connect_timeout' => 3,
-                    'headers' => ['Authorization' => 'Bearer ' . $accessToken]
+                    'headers' => ['Authorization' => 'Bearer ' . $accessToken, 'User-Agent' => $userAgent]
                 ]);
 
-                foreach($lists as $path){
-                    try {
+                $path = '';
+                try {
+                    foreach($lists as $path){
                         $standings = array_replace($standings, self::requestContacts($client, $path));
-                    } catch(\Throwable $e){
-                        error_log(sprintf('Standings %s %s: %s', $path, $e::class, $e->getMessage()));
-                        $ttl = self::CACHE_TTL_ERROR;
                     }
+                } catch(\Throwable $e){
+                    // an incomplete merge could show a standing that a missing list overrides
+                    $standings = [];
+                    error_log(sprintf('Standings %s %s: %s', $path, $e::class, $e->getMessage()));
+                    // a refused request (4xx) will not succeed soon
+                    $ttl = $e instanceof ClientException ? self::CACHE_TTL : self::CACHE_TTL_ERROR;
                 }
             }else{
                 $ttl = self::CACHE_TTL_ERROR;

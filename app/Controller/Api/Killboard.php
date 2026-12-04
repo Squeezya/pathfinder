@@ -24,7 +24,7 @@ class Killboard extends Controller\AccessController {
     public function standings(\Base $f3) : void {
         $character = $this->getCharacter();
         header('Content-Type: application/json');
-        echo json_encode($character ? Standings::forCharacter($character) : [], JSON_FORCE_OBJECT);
+        echo json_encode($character ? Standings::forCharacter($character, $this->getUserAgent()) : [], JSON_FORCE_OBJECT);
     }
 
     /**

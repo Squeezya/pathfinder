@@ -382,10 +382,7 @@ define([
                     },
                 };
 
-                SystemKillboardModule.getStandings().then(standings => requirejs(['text!templates/modules/killmail.html', 'mustache'], (template, Mustache) => {
-                    data.victimStanding = SystemKillboardModule.getStandingData(standings, killmailData.victim);
-                    data.attackerStanding = SystemKillboardModule.getStandingData(standings, attackerFinal);
-
+                requirejs(['text!templates/modules/killmail.html', 'mustache'], (template, Mustache) => {
                     // show hint for recent kills
                     this._killboardLabelEl.classList.toggle('hidden', !(timeDiffHour === 0 && this._killboardLabelEl));
 
@@ -398,6 +395,13 @@ define([
                     }
 
                     this._killboardEl.insertAdjacentHTML(insertPos[1], Mustache.render(template, data));
+
+                    // standings are added afterwards, a slow ESI must not delay the killmails
+                    let killEl = this._killboardEl[animationPos];
+                    SystemKillboardModule.getStandings().then(standings => {
+                        SystemKillboardModule.markStanding(killEl, 'victim', standings, killmailData.victim);
+                        SystemKillboardModule.markStanding(killEl, 'attacker', standings, attackerFinal);
+                    });
 
                     // animate kill li-element
                     $(this._killboardEl[animationPos]).velocity('transition.expandIn', {
@@ -415,7 +419,7 @@ define([
                             chunkSize: chunkSize
                         }
                     });
-                }));
+                });
             });
         }
 
@@ -427,50 +431,50 @@ define([
         static getStandings(){
             let now = Date.now();
             if(!SystemKillboardModule.standingsPromise || now > SystemKillboardModule.standingsExpire){
-                SystemKillboardModule.standingsExpire = now + 5 * 60 * 1000;
-                SystemKillboardModule.standingsPromise = new Promise(resolve => {
-                    $.ajax({
-                        url: '/api/Killboard/standings',
-                        dataType: 'json',
-                        timeout: 10000
-                    }).done(standings => resolve(standings || {}))
-                        .fail(() => {
-                            SystemKillboardModule.standingsExpire = Date.now() + 60 * 1000;
-                            resolve({});
-                        });
-                });
+                // short, the server caches the contacts itself
+                SystemKillboardModule.standingsExpire = now + 60 * 1000;
+                SystemKillboardModule.standingsPromise = Promise.resolve($.ajax({
+                    url: '/api/Killboard/standings',
+                    dataType: 'json',
+                    timeout: 30000
+                })).then(standings => standings || {})
+                    .catch(() => ({}));
             }
             return SystemKillboardModule.standingsPromise;
         }
 
         /**
-         * standing towards a killmail victim/attacker
+         * mark the portrait of a victim/attacker with the standing towards them
          * -> the most specific contact wins: character, corporation, alliance
+         * @param killEl
+         * @param role
          * @param standings
          * @param pilot
-         * @returns {{className: string, label: string}|null} null if neutral or unknown
          */
-        static getStandingData(standings, pilot){
-            if(!pilot){
-                return null;
+        static markStanding(killEl, role, standings, pilot){
+            let linkEl = killEl.querySelector(`[data-pilot="${role}"]`);
+            if(!linkEl || !pilot){
+                return;
             }
 
             let id = [pilot.character_id, pilot.corporation_id, pilot.alliance_id]
-                .find(id => id && standings[id] !== undefined);
+                .find(entityId => entityId && standings[entityId] !== undefined);
             let standing = id ? standings[id] : 0;
 
             if(!standing){
-                return null;
+                return;
             }
 
             let level = standing > 0 ?
                 (standing > 5 ? 'excellent' : 'good') :
                 (standing < -5 ? 'terrible' : 'bad');
 
-            return {
-                className: `pf-standing pf-standing-${level}`,
-                label: `(${level} standing ${standing > 0 ? '+' : ''}${standing})`
-            };
+            linkEl.classList.add('pf-standing', `pf-standing-${level}`);
+
+            // tooltips might be initialized already -> they keep the text in "data-original-title"
+            let imgEl = linkEl.querySelector('img');
+            let attribute = imgEl.hasAttribute('data-original-title') ? 'data-original-title' : 'title';
+            imgEl.setAttribute(attribute, `${imgEl.getAttribute(attribute)} (${level} standing ${standing > 0 ? '+' : ''}${standing})`);
         }
 
         /**
