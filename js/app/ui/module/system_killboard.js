@@ -451,7 +451,8 @@ define([
          * @param standings
          * @param pilot
          */
-        static markStanding(killEl, role, standings, pilot){
+        static markStanding(killEl, role, data, pilot){
+            let standings = data.standings || {};
             let linkEl = killEl.querySelector(`[data-pilot="${role}"]`);
             if(!linkEl || !pilot){
                 return;
@@ -461,13 +462,17 @@ define([
                 .find(entityId => entityId && standings[entityId] !== undefined);
             let standing = id ? standings[id] : 0;
 
-            if(!standing){
+            // grey only if all contacts were read, otherwise an unmarked pilot might be anything
+            if(!standing && !data.complete){
                 return;
             }
 
-            let level = standing > 0 ?
-                (standing > 5 ? 'excellent' : 'good') :
-                (standing < -5 ? 'terrible' : 'bad');
+            let level = 'neutral';
+            if(standing > 0){
+                level = standing > 5 ? 'excellent' : 'good';
+            }else if(standing < 0){
+                level = standing < -5 ? 'terrible' : 'bad';
+            }
 
             linkEl.classList.add('pf-standing', `pf-standing-${level}`);
 

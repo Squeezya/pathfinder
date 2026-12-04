@@ -34,7 +34,8 @@ class Standings {
     /**
      * @param CharacterModel $character
      * @param string $userAgent
-     * @return array<int, float> standing per character/corporation/alliance Id
+     * @return array{standings: array<int, float>, complete: bool} standing per character/corporation/alliance Id,
+     *                                                             "complete" if every granted contact list was read
      */
     public static function forCharacter(CharacterModel $character, string $userAgent) : array {
         $f3 = \Base::instance();
@@ -45,8 +46,8 @@ class Standings {
         // a new corporation, alliance or scope must not be answered from the old result
         $cacheKey = self::CACHE_KEY . $character->_id . '_' . md5(implode(',', [$corporationId, $allianceId, ...$scopes]));
 
-        if($f3->exists($cacheKey, $standings)){
-            return $standings;
+        if($f3->exists($cacheKey, $result)){
+            return $result;
         }
 
         // ordered by priority: later lists overwrite earlier ones
@@ -58,6 +59,7 @@ class Standings {
         $lists = array_filter(array_intersect_key($lists, array_flip($scopes)));
 
         $standings = [];
+        $complete = false;
         $ttl = self::CACHE_TTL;
 
         if($lists){
@@ -74,6 +76,7 @@ class Standings {
                     foreach($lists as $path){
                         $standings = array_replace($standings, self::requestContacts($client, $path));
                     }
+                    $complete = true;
                 } catch(\Throwable $e){
                     // an incomplete merge could show a standing that a missing list overrides
                     $standings = [];
@@ -90,9 +93,10 @@ class Standings {
             $standings[$ownId] = self::STANDING_OWN;
         }
 
-        $f3->set($cacheKey, $standings, $ttl);
+        $result = ['standings' => $standings, 'complete' => $complete];
+        $f3->set($cacheKey, $result, $ttl);
 
-        return $standings;
+        return $result;
     }
 
     /**
