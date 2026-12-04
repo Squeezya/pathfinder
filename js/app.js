@@ -75,8 +75,7 @@ requirejs.config({
         'PNotify': 'lib/pnotify/PNotify',
         'PNotifyButtons': 'lib/pnotify/PNotifyButtons',
         'PNotifyCallbacks': 'lib/pnotify/PNotifyCallbacks',
-        'PNotifyDesktop': 'lib/pnotify/PNotifyDesktop',
-        'NonBlock': 'lib/pnotify/NonBlock'                              // v1.0.8 NonBlock.js - for PNotify "nonblock" feature
+        'PNotifyDesktop': 'lib/pnotify/PNotifyDesktop'
     },
     shim: {
         bootstrap: {

@@ -2,8 +2,7 @@ define([
     'PNotify',
     'PNotifyButtons',
     'PNotifyCallbacks',
-    'PNotifyDesktop',
-    'NonBlock'
+    'PNotifyDesktop'
 ], (PNotify) => {
     'use strict';
 
@@ -37,7 +36,6 @@ define([
     let initDefaultPNotifyConfig = () => {
         PNotify.defaults.styling = 'bootstrap3';
         PNotify.defaults.icons = 'fontawesome5';
-        PNotify.defaults.addClass = 'nonblock';
         PNotify.defaults.delay = 5000;
         PNotify.defaults.width = '250px';
         PNotify.defaults.animateSpeed = 'fast';
@@ -45,6 +43,9 @@ define([
         PNotify.defaults.stack = stackConfig.bottomRight.stack;
 
         PNotify.modules.Desktop.defaults.icon = '/public/img/notifications/logo.png';
+        // keep the close button visible, not only on hover (touch screens)
+        PNotify.modules.Buttons.defaults.closerHover = false;
+        PNotify.modules.Buttons.defaults.sticker = false;
     };
 
     /**
@@ -96,7 +97,11 @@ define([
 
         if(typeof options.click === 'function'){
             notice.refs.elem.style.cursor = 'pointer';
-            notice.on('click', options.click);
+            notice.on('click', e => {
+                if(!e.target.closest('.ui-pnotify-closer')){
+                    options.click(e);
+                }
+            });
         }
     };
 
