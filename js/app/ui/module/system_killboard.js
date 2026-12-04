@@ -446,6 +446,18 @@ define([
                 };
 
                 requirejs(['text!templates/modules/killmail.html', 'mustache'], (template, Mustache) => {
+                    let resolveRender = () => resolve({
+                        action: 'renderKillmail',
+                        data: {
+                            chunkSize: chunkSize
+                        }
+                    });
+
+                    // the live stream and the zKillboard history can both deliver the same kill
+                    if(this.isKillListed(killmailData.killmail_id)){
+                        return resolveRender();
+                    }
+
                     // show hint for recent kills
                     this._killboardLabelEl.classList.toggle('hidden', !(timeDiffHour === 0 && this._killboardLabelEl));
 
@@ -461,6 +473,7 @@ define([
 
                     // standings are added afterwards, a slow ESI must not delay the killmails
                     let killEl = this._killboardEl[animationPos];
+                    killEl.dataset.killId = killmailData.killmail_id;
                     SystemKillboardModule.getStandings().then(standings => {
                         SystemKillboardModule.markStanding(killEl, 'victim', standings, killmailData.victim);
                         SystemKillboardModule.markStanding(killEl, 'attacker', standings, attackerFinal);
@@ -478,14 +491,17 @@ define([
                         display: 'flex'
                     });
 
-                    resolve({
-                        action: 'renderKillmail',
-                        data: {
-                            chunkSize: chunkSize
-                        }
-                    });
+                    resolveRender();
                 });
             });
+        }
+
+        /**
+         * @param killId
+         * @returns {boolean}
+         */
+        isKillListed(killId){
+            return !!(this._killboardEl && this._killboardEl.querySelector(`[data-kill-id="${killId}"]`));
         }
 
         /**
@@ -801,7 +817,8 @@ define([
          */
         async onWsMessage(zkbData, killmailData){
             // check if killmail belongs to current filtered "streams"
-            if(this.filterKillmailByStreams(killmailData, zkbData)){
+            // a listed kill must not count towards the stream limit or add the headline
+            if(this.filterKillmailByStreams(killmailData, zkbData) && !this.isKillListed(killmailData.killmail_id)){
                 
                 if(!this._killboardEl){
                     // Remove label which indicates that there are no kills
