@@ -915,6 +915,30 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
     fill: currentColor;
   }
 
+  // wormholes known inside a tag's destination (tag, legend, features menu): swirl and count
+  .pf-region-map-whpip {
+    stroke-dasharray: none;
+
+    // legend and features menu: not inside a stub, no tag colors
+    rect:not([class*='tag-time']) {
+      fill: $map-bg;
+      stroke: colors.$gray-light;
+    }
+
+    path {
+      fill: none;
+      stroke: colors.$gray-lightest;
+      stroke-width: 1.2;
+    }
+
+    text {
+      font-size: 9px;
+      font-weight: bold;
+      stroke: none;
+      fill: colors.$gray-lightest;
+    }
+  }
+
   .pf-region-map-sysmark-blackhole {
     color: colors.$gray-lighter;
   }
