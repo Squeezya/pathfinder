@@ -118,12 +118,13 @@ define([
 
                     let url = `${Init.url.zKillboard}/solarSystemID/${this._systemData.systemId}/pastSeconds/${timeFrameInSeconds}/`;
 
-                    this.request(url).then(result => {
+                    Promise.all([this.request(url), this.getFeedKills()]).then(([result, feedKills]) => {
                         if(result.error){
                             // successful request with error response
                             this.showNotify({title: 'Data fetch() from zKillboard failed', text: result.error, type: 'error'});
                             return Promise.reject(result);
                         }else{
+                            result = this.addFeedKills(result, feedKills);
                             // zkb result needs to be cached and becomes reduced on "load more"
                             SystemKillboardModule.getCache('zkb').set(cacheKey, result);
                             return result;
@@ -134,6 +135,47 @@ define([
                     });
                 });
             }
+        }
+
+        /**
+         * recent kills of this system the server has from the feed
+         * @returns {Promise<Object[]>}
+         */
+        getFeedKills(){
+            return SystemKillboardModule.fetchFeed(`system=${this._systemData.systemId}`)
+                .then(data => data.entries)
+                .catch(e => {
+                    console.warn(e);
+                    return [];
+                });
+        }
+
+        /**
+         * add kills which are missing in the zKillboard history, it can be an hour old
+         * @param history
+         * @param feedKills
+         * @returns {Object[]} newest first
+         */
+        addFeedKills(history, feedKills){
+            if(!Array.isArray(history)){
+                return history;
+            }
+            let listed = new Set(history.map(entry => parseInt(entry.killmail_id)));
+            let added = [];
+            feedKills.forEach(entry => {
+                let killId = parseInt(entry.esi.killmail_id);
+                if(!listed.has(killId)){
+                    listed.add(killId);
+                    added.push({killmail_id: killId, zkb: entry.zkb});
+                    // the feed has the killmail, no ESI request needed
+                    SystemKillboardModule.getCache('killmail').set(SystemKillboardModule.getCacheKey('killmail', killId), {
+                        zkb: entry.zkb,
+                        killmailData: entry.esi,
+                        systemData: SystemKillboardModule.getSystemDataForCache(this._systemData)
+                    });
+                }
+            });
+            return added.length ? history.concat(added).sort((a, b) => b.killmail_id - a.killmail_id) : history;
         }
 
         /**
@@ -865,20 +907,40 @@ define([
         }
 
         /**
-         * stop the R2Z2 polling loop
+         * stop the kill feed polling loop
          */
         static stopPoller(){
             SystemKillboardModule.pollActive = false;
-            if(SystemKillboardModule.pollTimer){
-                clearTimeout(SystemKillboardModule.pollTimer);
-                SystemKillboardModule.pollTimer = null;
-            }
+            clearTimeout(SystemKillboardModule.pollTimer);
+            SystemKillboardModule.pollTimer = null;
             SystemKillboardModule.wsStatus = 4;
             SystemKillboardModule.wsSubscribtions.forEach(s => s.updateWsStatus());
         }
 
         /**
-         * single iteration of the R2Z2 poll loop
+         * kills the server collected from the zKillboard feed
+         * @param query
+         * @returns {Promise<{head: number, blocked: boolean, entries: Object[]}>}
+         */
+        static async fetchFeed(query){
+            const controller = new AbortController();
+            const timeoutId = setTimeout(() => controller.abort(), 10000);
+            try {
+                let resp = await fetch(`/api/Killboard/feed?${query}`, {
+                    headers: {'X-Requested-With': 'XMLHttpRequest'},
+                    signal: controller.signal
+                });
+                if(!resp.ok){
+                    throw new Error(`kill feed ${resp.status}`);
+                }
+                return await resp.json();
+            } finally {
+                clearTimeout(timeoutId);
+            }
+        }
+
+        /**
+         * single iteration of the poll loop
          */
         static async pollNext(){
             if(!SystemKillboardModule.pollActive || !SystemKillboardModule.wsSubscribtions.length){
@@ -886,164 +948,48 @@ define([
                 return;
             }
 
-            // prevent concurrent executions (e.g. from accumulated visibilitychange listeners)
-            if(SystemKillboardModule.pollInFlight){
-                return;
-            }
-
-            // pause when tab is hidden; resume via visibilitychange (register at most one listener)
-            if(document.hidden){
-                if(!SystemKillboardModule.pollVisibilityListening){
-                    SystemKillboardModule.pollVisibilityListening = true;
-                    let resume = async () => {
-                        document.removeEventListener('visibilitychange', resume);
-                        SystemKillboardModule.pollVisibilityListening = false;
-                        if(SystemKillboardModule.pollActive){
-                            try {
-                                const sc = new AbortController();
-                                const stid = setTimeout(() => sc.abort(), 10000);
-                                let seqResp = await fetch('/api/Killboard/sequence', {headers: {'X-Requested-With': 'XMLHttpRequest'}, signal: sc.signal});
-                                clearTimeout(stid);
-                                if(seqResp.ok){
-                                    let seqData = await seqResp.json();
-                                    SystemKillboardModule.pollSequenceId = seqData.sequence;
-                                }
-                            } catch(e) { /* fall through with old sequence */ }
-                            SystemKillboardModule.pollNext();
-                        }
-                    };
-                    document.addEventListener('visibilitychange', resume);
-                }
-                return;
-            }
-
-            SystemKillboardModule.pollInFlight = true;
-            let seqId = SystemKillboardModule.pollSequenceId;
-            const controller = new AbortController();
-            const timeoutId = setTimeout(() => controller.abort(), 20000);
-
-            try {
-                let resp = await fetch(`/api/Killboard/r2z2/${seqId}`, {
-                    headers: {'X-Requested-With': 'XMLHttpRequest'},
-                    signal: controller.signal
-                });
-                clearTimeout(timeoutId);
-
-                if(resp.status === 204){
-                    // caught up — check if sequence is stale (gap in stream)
-                    SystemKillboardModule.pollConsecutive404s = (SystemKillboardModule.pollConsecutive404s || 0) + 1;
-                    if(SystemKillboardModule.pollConsecutive404s >= 5){
-                        // resync to current head in case of a sequence gap
-                        SystemKillboardModule.pollConsecutive404s = 0;
-                        const sc = new AbortController();
-                        const stid = setTimeout(() => sc.abort(), 10000);
-                        try {
-                            let seqResp = await fetch('/api/Killboard/sequence', {headers: {'X-Requested-With': 'XMLHttpRequest'}, signal: sc.signal});
-                            if(seqResp.ok){
-                                let seqData = await seqResp.json();
-                                if(seqData.sequence > SystemKillboardModule.pollSequenceId){
-                                    SystemKillboardModule.pollSequenceId = seqData.sequence;
-                                }
-                            }
-                        } finally { clearTimeout(stid); }
+            // a hidden tab asks nothing, it gets the missed kills afterwards
+            if(!document.hidden){
+                let status = 3;
+                try {
+                    let data = await SystemKillboardModule.fetchFeed(`after=${SystemKillboardModule.pollCursor}`);
+                    if(!SystemKillboardModule.pollActive){
+                        return;
                     }
-                    SystemKillboardModule.pollInFlight = false;
-                    SystemKillboardModule.pollTimer = setTimeout(() => SystemKillboardModule.pollNext(), 10000);
+                    data.entries.forEach(entry => {
+                        let adapted = SystemKillboardModule.adaptR2z2Response(entry);
+                        let [zkbData, killmailData] = SystemKillboardModule.cacheWsResponse(adapted);
+                        SystemKillboardModule.wsSubscribtions.forEach(subscriber => subscriber.onWsMessage(zkbData, killmailData));
+                    });
+                    SystemKillboardModule.pollCursor = data.head || SystemKillboardModule.pollCursor;
+                    status = data.blocked ? 3 : 2;
+                } catch(e) {
+                    console.warn(e);
+                }
+                if(!SystemKillboardModule.pollActive){
                     return;
                 }
-
-                if(!resp.ok){
-                    throw new Error(`R2Z2 ${resp.status}`);
-                }
-
-                SystemKillboardModule.pollConsecutive404s = 0;
-                SystemKillboardModule.pollConsecutiveErrors = 0;
-                let r2z2Data = await resp.json();
-                let adapted = SystemKillboardModule.adaptR2z2Response(r2z2Data);
-                let [zkbData, killmailData] = SystemKillboardModule.cacheWsResponse(adapted);
-                SystemKillboardModule.wsSubscribtions.forEach(subscriber => subscriber.onWsMessage(zkbData, killmailData));
-
-                SystemKillboardModule.pollSequenceId = seqId + 1;
-
-                // small delay to stay well within 20 req/s rate limit
-                SystemKillboardModule.pollInFlight = false;
-                SystemKillboardModule.pollTimer = setTimeout(() => SystemKillboardModule.pollNext(), 100);
-
-            } catch(e) {
-                clearTimeout(timeoutId);
-                // suppress expected aborts from page unload or stopPoller()
-                if(e.name === 'AbortError' && !SystemKillboardModule.pollActive){
-                    SystemKillboardModule.pollInFlight = false;
-                    return;
-                }
-                console.error(`R2Z2 poll error seq=${seqId} type=${e.name}`, e);
-                SystemKillboardModule.pollInFlight = false;
-                SystemKillboardModule.wsStatus = 3;
+                SystemKillboardModule.wsStatus = status;
                 SystemKillboardModule.wsSubscribtions.forEach(s => s.updateWsStatus());
-
-                SystemKillboardModule.pollConsecutiveErrors = (SystemKillboardModule.pollConsecutiveErrors || 0) + 1;
-
-                // after 3 consecutive failures, resync sequence before retrying
-                if(SystemKillboardModule.pollConsecutiveErrors >= 3){
-                    SystemKillboardModule.pollConsecutiveErrors = 0;
-                    try {
-                        const sc = new AbortController();
-                        const stid = setTimeout(() => sc.abort(), 10000);
-                        let seqResp = await fetch('/api/Killboard/sequence', {headers: {'X-Requested-With': 'XMLHttpRequest'}, signal: sc.signal});
-                        clearTimeout(stid);
-                        if(seqResp.ok){
-                            let seqData = await seqResp.json();
-                            if(seqData.sequence > SystemKillboardModule.pollSequenceId){
-                                SystemKillboardModule.pollSequenceId = seqData.sequence;
-                            }
-                        }
-                    } catch(_) { /* will retry on next poll */ }
-                }
-
-                // exponential backoff: 10s → 20s → 40s → 60s max
-                let errCount = Math.min(SystemKillboardModule.pollConsecutiveErrors, 3);
-                let delay = Math.min(60000, 10000 * Math.pow(2, errCount));
-                SystemKillboardModule.pollTimer = setTimeout(() => {
-                    SystemKillboardModule.wsStatus = 2;
-                    SystemKillboardModule.wsSubscribtions.forEach(s => s.updateWsStatus());
-                    SystemKillboardModule.pollNext();
-                }, delay);
             }
+
+            clearTimeout(SystemKillboardModule.pollTimer);
+            SystemKillboardModule.pollTimer = setTimeout(() => SystemKillboardModule.pollNext(), 15000);
         }
 
         /**
-         * initialise R2Z2 polling — fetches current head sequence then starts poll loop
+         * start polling the kill feed
          */
-        static async initPoller(){
+        static initPoller(){
             if(SystemKillboardModule.pollActive){
                 return;
             }
 
             SystemKillboardModule.pollActive = true;
+            SystemKillboardModule.pollCursor = 0;
             SystemKillboardModule.wsStatus = 1;
             SystemKillboardModule.wsSubscribtions.forEach(s => s.updateWsStatus());
-
-            try {
-                const sc = new AbortController();
-                const stid = setTimeout(() => sc.abort(), 10000);
-                let seqResp = await fetch('/api/Killboard/sequence', {headers: {'X-Requested-With': 'XMLHttpRequest'}, signal: sc.signal});
-                clearTimeout(stid);
-                if(!seqResp.ok){
-                    throw new Error(`sequence.json: ${seqResp.status}`);
-                }
-                let seqData = await seqResp.json();
-                SystemKillboardModule.pollSequenceId = seqData.sequence;
-                SystemKillboardModule.wsStatus = 2;
-                SystemKillboardModule.wsSubscribtions.forEach(s => s.updateWsStatus());
-                SystemKillboardModule.pollNext();
-            } catch(e) {
-                console.error('R2Z2 init failed', e);
-                SystemKillboardModule.pollActive = false;
-                SystemKillboardModule.wsStatus = 3;
-                SystemKillboardModule.wsSubscribtions.forEach(s => s.updateWsStatus());
-                // retry after 30s
-                SystemKillboardModule.pollTimer = setTimeout(() => SystemKillboardModule.initPoller(), 30000);
-            }
+            SystemKillboardModule.pollNext();
         }
 
         /**
@@ -1071,10 +1017,9 @@ define([
     SystemKillboardModule.wsStatus = undefined;
     SystemKillboardModule.serverTime = BaseModule.Util.getServerTime();         // static Date() with current EVE server time
     SystemKillboardModule.wsSubscribtions = [];                                 // static container for all KB module instances (from multiple maps) for WS responses
-    SystemKillboardModule.pollActive = false;                                   // whether R2Z2 polling loop is running
+    SystemKillboardModule.pollActive = false;                                   // whether the kill feed polling loop is running
     SystemKillboardModule.pollTimer = null;                                     // setTimeout handle for polling loop
-    SystemKillboardModule.pollSequenceId = null;                                // current R2Z2 sequence cursor
-    SystemKillboardModule.pollConsecutive404s = 0;                              // consecutive 404 count for stale-sequence detection
+    SystemKillboardModule.pollCursor = 0;                                       // feed number of the last received kill
     SystemKillboardModule.systemNameCache = new Map();                             // permanent cache for EVE system names by systemId (names never change)
     document.addEventListener('pf:toggleKillboardExclude', e => {
         let {mapId, systemId, name} = e.detail;

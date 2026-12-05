@@ -5,8 +5,9 @@ namespace Exodus4D\Pathfinder\Lib;
 use GuzzleHttp\Client;
 
 /**
- * Player kills of the last 10 minutes from the zKillboard R2Z2 feed (one file per kill, numbered in upload order),
- * collected by a cronjob for the region map kill frames.
+ * Recent kills from the zKillboard R2Z2 feed (one file per kill, numbered in upload order), collected by a cronjob
+ * for the region map kill frames and the killboard module. Browsers never ask zKillboard for the feed themselves:
+ * it blocks an IP for too many requests.
  * -> only while somebody asks for kills, else no requests at all
  * -> state in TEMP files: the cronjob (CLI) and web requests do not share the F3 cache keys
  */
@@ -14,6 +15,10 @@ class KillFeed {
 
     /** s: kills (and feed entries) older than this are dropped */
     const MAX_AGE = 600;
+    /** s: full kills are kept this long for the killboard, its history list is cached up to 1h by zKillboard */
+    const ENTRY_AGE = 7200;
+    /** most kills returned by one entries() call */
+    const MAX_ENTRIES = 100;
     /** s: stop collecting this long after the last read() */
     const WANTED_TTL = 300;
     /** s: pause after zKillboard refused a request (a rate limit ban lasts 1h) */
@@ -49,6 +54,32 @@ class KillFeed {
     }
 
     /**
+     * full kills for the killboard module, also marks the feed as wanted
+     * @param int $after       feed number of the last kill the client has, 0: only get the current one
+     * @param int $systemId    all kept kills of this system instead
+     * @return array{head: int, blocked: bool, entries: list<string>}    entries: JSON per kill, oldest first
+     */
+    public static function entries(int $after, int $systemId = 0) : array {
+        touch(self::path('wanted'));
+        $state = self::load();
+
+        $entries = [];
+        if($systemId || $after){
+            foreach(self::loadEntries() as $number => [$entrySystemId, , $json]){
+                if($systemId ? $entrySystemId === $systemId : $number > $after && $number <= $state['head']){
+                    $entries[] = $json;
+                }
+            }
+        }
+
+        return [
+            'head'    => $state['head'],
+            'blocked' => $state['blockedUntil'] > time(),
+            'entries' => array_slice($entries, -self::MAX_ENTRIES)
+        ];
+    }
+
+    /**
      * read new feed entries (and older ones, until MAX_AGE is covered)
      * @param float $deadline    unix time to stop at, the next run continues
      * @return int               requests made
@@ -72,7 +103,10 @@ class KillFeed {
             if(time() - $state['updated'] > self::MAX_AGE){
                 $state = self::emptyState();
             }
-            $requests = self::readFeed($state, $deadline);
+            $entries = [];
+            $requests = self::readFeed($state, $deadline, $entries);
+            // before the state: "head" must not point past the saved entries
+            self::saveEntries($entries);
             self::save($state);
         }
 
@@ -85,9 +119,10 @@ class KillFeed {
     /**
      * @param array{head: int, tail: int, complete: bool, updated: int, blockedUntil: int, kills: list<array{int, int}>} $state
      * @param float $deadline
+     * @param array<int, array{int, int, string}> $entries    collects the full kills, see loadEntries()
      * @return int    requests made
      */
-    private static function readFeed(array &$state, float $deadline) : int {
+    private static function readFeed(array &$state, float $deadline, array &$entries) : int {
         $base = Config::getPathfinderData('api.zkillboard_r2z2');
         $client = new Client(['timeout' => 8, 'connect_timeout' => 3, 'http_errors' => false,
             'headers' => ['User-Agent' => 'Pathfinder kill feed']]);
@@ -121,11 +156,17 @@ class KillFeed {
             return $body;
         };
 
-        $add = function(array $entry) use (&$state, $cutoff) : void {
+        $add = function(int $number, array $entry) use (&$state, &$entries, $cutoff) : void {
             $systemId = (int)($entry['esi']['solar_system_id'] ?? 0);
             $killTime = (int)strtotime((string)($entry['esi']['killmail_time'] ?? ''));
             if($systemId && $killTime >= $cutoff && empty($entry['zkb']['npc'])){
                 $state['kills'][] = [$systemId, $killTime];
+            }
+            if($systemId && $killTime >= time() - self::ENTRY_AGE){
+                $json = json_encode(array_intersect_key($entry, ['killmail_id' => 0, 'zkb' => 0, 'esi' => 0]));
+                if($json){
+                    $entries[$number] = [$systemId, $killTime, $json];
+                }
             }
         };
 
@@ -157,7 +198,7 @@ class KillFeed {
                     break;
                 }
                 $misses = 0;
-                $add($entry);
+                $add($state['head'] + 1, $entry);
                 $state['head']++;
             }
 
@@ -172,7 +213,7 @@ class KillFeed {
                 $state['tail']--;
                 if(is_array($entry)){
                     $misses = 0;
-                    $add($entry);
+                    $add($state['tail'], $entry);
                     $uploaded = (int)($entry['uploaded_at'] ?? 0);
                     $state['complete'] = $uploaded > 0 && $uploaded < $cutoff;
                 }else{
@@ -222,6 +263,37 @@ class KillFeed {
         $temp = self::path('json.new');
         file_put_contents($temp, json_encode($state));
         rename($temp, self::path('json'));
+    }
+
+    /**
+     * one line per kill: feed number, systemId, kill time, JSON
+     * @return array<int, array{int, int, string}>    feed number => [systemId, kill time, JSON], ascending
+     */
+    private static function loadEntries() : array {
+        $path = self::path('entries');
+        $entries = [];
+        foreach(is_file($path) ? (file($path, FILE_IGNORE_NEW_LINES) ?: []) : [] as $line){
+            [$number, $systemId, $killTime, $json] = explode("\t", $line, 4);
+            $entries[(int)$number] = [(int)$systemId, (int)$killTime, $json];
+        }
+        return $entries;
+    }
+
+    /**
+     * @param array<int, array{int, int, string}> $new
+     */
+    private static function saveEntries(array $new) : void {
+        $entries = $new + self::loadEntries();
+        ksort($entries);
+        $lines = '';
+        foreach($entries as $number => [$systemId, $killTime, $json]){
+            if($killTime >= time() - self::ENTRY_AGE){
+                $lines .= $number . "\t" . $systemId . "\t" . $killTime . "\t" . $json . "\n";
+            }
+        }
+        $temp = self::path('entries.new');
+        file_put_contents($temp, $lines);
+        rename($temp, self::path('entries'));
     }
 
     private static function path(string $suffix) : string {
