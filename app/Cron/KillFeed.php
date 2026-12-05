@@ -7,7 +7,7 @@ use Exodus4D\Pathfinder\Lib;
 class KillFeed extends AbstractCron {
 
     /**
-     * collect recent kills for the region map (only while somebody looks at one)
+     * collect recent kills for region maps and killboards (only while somebody looks at one)
      * >> php index.php "/cron/collectKills"
      * @param \Base $f3
      */
