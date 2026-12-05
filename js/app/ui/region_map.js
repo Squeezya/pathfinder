@@ -1260,6 +1260,60 @@ define([
         }
 
         /**
+         * kills the killboard module just got from the feed, shown before the next RegionMap.getRecentKills()
+         * -> same rules as the server (KillFeed): no NPC kills, nothing older than RegionMap.killMaxAge
+         * @param entries   feed entries {killmail_id, zkb, esi}
+         */
+        static addFeedKills(entries){
+            let offset = RegionMap._killCache && RegionMap._killCache.last ? RegionMap._killCache.last.offset : 0;
+            let cutoff = Date.now() / 1000 + offset - RegionMap.killMaxAge;
+            for(let [killId, kill] of RegionMap._feedKills){
+                if(kill.time <= cutoff){
+                    RegionMap._feedKills.delete(killId);
+                }
+            }
+
+            let added = false;
+            entries.forEach(({killmail_id, zkb, esi}) => {
+                let time = Date.parse(esi.killmail_time) / 1000;
+                if(!(zkb && zkb.npc) && time > cutoff && !RegionMap._feedKills.has(killmail_id)){
+                    RegionMap._feedKills.set(killmail_id, {systemId: esi.solar_system_id, time: time});
+                    added = true;
+                }
+            });
+
+            if(added){
+                for(let regionMap of RegionMap.instances.values()){
+                    if(regionMap.isVisible()){
+                        regionMap.drawOverlays();
+                    }
+                }
+            }
+        }
+
+        /**
+         * kill times of the server and of the killboard feed, without counting a kill twice
+         * -> the server sends no kill Ids: kills of a system are matched by their time
+         * @param serverTimes   unix times from RegionMap.getRecentKills()
+         * @param feedTimes     unix times from RegionMap.addFeedKills()
+         * @returns {number[]}
+         */
+        static mergeKillTimes(serverTimes = [], feedTimes = []){
+            // JSON_FORCE_OBJECT: lists arrive as objects
+            let times = Object.values(serverTimes);
+            let unmatched = times.slice();
+            feedTimes.forEach(time => {
+                let index = unmatched.indexOf(time);
+                if(index < 0){
+                    times.push(time);
+                }else{
+                    unmatched.splice(index, 1);
+                }
+            });
+            return times;
+        }
+
+        /**
          * kill frame around a system dot: shown for kills within RegionMap.killMaxAge
          * @param node
          * @param times     unix times of the kills of this system (server clock)
@@ -1269,8 +1323,7 @@ define([
             let el = node.el;
             let frameEl = el.querySelector('.pf-region-map-kill');
             let now = Date.now() / 1000 + offset;
-            // JSON_FORCE_OBJECT: lists arrive as objects
-            let recent = Object.values(times).filter(time => now - time < RegionMap.killMaxAge);
+            let recent = times.filter(time => now - time < RegionMap.killMaxAge);
             el.classList.toggle('pf-region-map-node-kill', recent.length > 0);
             if(!recent.length){
                 if(frameEl){
@@ -2715,6 +2768,12 @@ define([
             let eveScout = this.getEveScoutWormholes(mapData);
             let drawnConnections = [...mapData.connections, ...eveScout.connections];
 
+            let killData = this._killData || {kills: {}, offset: 0};
+            let feedKills = new Map();          // systemId => kill times
+            for(let {systemId, time} of RegionMap._feedKills.values()){
+                feedKills.set(systemId, [...(feedKills.get(systemId) || []), time]);
+            }
+
             // nodes --------------------------------------------------------------------------------------------------
             for(let [systemId, node] of nodes){
                 let el = node.el;
@@ -2790,8 +2849,8 @@ define([
                     el.insertBefore(joveEl, el.querySelector('.pf-region-map-ring'));
                 }
 
-                let killData = this._killData || {kills: {}, offset: 0};
-                this.setKillFrame(node, this.isFeatureShown('kills') ? killData.kills[systemId] : [], killData.offset);
+                this.setKillFrame(node, this.isFeatureShown('kills') ?
+                    RegionMap.mergeKillTimes(killData.kills[systemId], feedKills.get(systemId)) : [], killData.offset);
 
                 let badgeEl = el.querySelector('.pf-region-map-badge');
                 // hidden: only your own location keeps its badge
@@ -4065,6 +4124,7 @@ define([
     RegionMap.killRefreshInterval = 60 * 1000;                      // ms between kill requests
     RegionMap.killRetryInterval = 15 * 1000;                        // ... while the server data is incomplete
     RegionMap._killCache = null;                                    // {time, maxAge, last, promise}, see getRecentKills()
+    RegionMap._feedKills = new Map();                               // killmail Id => {systemId, time}, see addFeedKills()
     RegionMap.labelMinSpacing = 60;                                 // screen px between systems to show labels
     RegionMap.scanFreshAge = 4 * 3600;                              // s since the last scan: older -> slightly dimmed dot
     RegionMap.scanRecentAge = 12 * 3600;                            // s since the last scan: older -> dark dot
@@ -4202,6 +4262,8 @@ define([
     RegionMap._eveScoutCache = null;                                // {time, last, promise}, see getEveScoutConnections()
     RegionMap.eveScoutRefreshInterval = 3 * 60 * 1000;              // ms, like the server cache
     RegionMap.theraSystemId = 31000005;
+
+    document.addEventListener('pf:feedKills', e => RegionMap.addFeedKills(e.detail));
 
     return RegionMap;
 });

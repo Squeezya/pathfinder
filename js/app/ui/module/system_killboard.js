@@ -956,6 +956,8 @@ define([
                     if(!SystemKillboardModule.pollActive){
                         return;
                     }
+                    // region map kill frames: don't wait for their own request
+                    document.dispatchEvent(new CustomEvent('pf:feedKills', {detail: data.entries}));
                     data.entries.forEach(entry => {
                         let adapted = SystemKillboardModule.adaptR2z2Response(entry);
                         let [zkbData, killmailData] = SystemKillboardModule.cacheWsResponse(adapted);
