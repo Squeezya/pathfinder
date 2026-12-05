@@ -2442,17 +2442,23 @@ define([
         }
 
         /**
-         * probably open wormholes known in a system (signatures, connections, EVE-Scout)
+         * probably open wormholes known in a system (signatures, connections, EVE-Scout), without the one you come
+         * through
          * @param systemId      CCP systemId
+         * @param entrance      the connection that leads there
          * @param mapData       getMapData()
          * @param eveScout      getEveScoutWormholes()
          * @returns {number}    0: also if the system is not on the map
          */
-        static getOpenWormholeCount(systemId, mapData, eveScout){
+        static getOpenWormholeCount(systemId, entrance, mapData, eveScout){
             let rows = RegionMap.getWormholes(mapData.systems.get(systemId), mapData);
             RegionMap.mergeEveScoutRows(rows, eveScout.rows.get(systemId));
             RegionMap.addUnlinkedWormholes(rows, systemId, mapData);
-            return rows.filter(row => row.scope === 'wh' && row.state !== 'gone').length;
+            let open = rows.filter(row => row.scope === 'wh' && row.state !== 'gone' && row.connectionId !== entrance.id);
+            // no signature linked to the entrance on this side: one of the unlinked signatures is the entrance
+            let unlinkedEntrance = entrance.scope === 'wh' && !rows.some(row => row.connectionId === entrance.id && row.name) &&
+                open.some(row => row.name && !row.connectionId);
+            return open.length - (unlinkedEntrance ? 1 : 0);
         }
 
         /**
@@ -3088,7 +3094,7 @@ define([
                     }
                     groupEl.classList.toggle('pf-region-map-wh-wanted', !!icons);
                     groupEl.pfWhCount = this.isFeatureShown('whCount') ?
-                        RegionMap.getOpenWormholeCount(other.systemId, mapData, eveScout) : 0;
+                        RegionMap.getOpenWormholeCount(other.systemId, connection, mapData, eveScout) : 0;
                     groupEl.append(
                         svgEl('line', {x1: 0, y1: 0, x2: x2, y2: y2, class: 'pf-region-map-wh-hit'}),
                         svgEl('line', {x1: 0, y1: 0, x2: x2, y2: y2}),
@@ -4019,7 +4025,7 @@ define([
                     'leaving the region: the tag (where it leads · size) is a wormhole, plain names are systems. Tap it (or a line) to select a system: the Scanning module edits its wormholes. ' +
                     'Second line: the statics of that system, then shattered and its effect (colors as on the standard map)'],
                 ['', svgIcon(RegionMap.newWormholeCountPip(3, 'pf-region-map-wh-tag').outerHTML),
-                    'pip on a tag: wormholes known inside that system and probably still open (the one you come through counts too)'],
+                    'pip on a tag: other wormholes known inside that system and probably still open (not the one you come through)'],
                 ['', `<span class="pf-region-map-legend-size">${Object.values(RegionMap.interestIcons).join(' ')}</span>`,
                     'wanted wormholes (tags and lines): 🛸 drifter space, 🔹 frigates only (S holes and C13), ✨ Wolf-Rayet. The share button lists them'],
                 ['', '<span class="pf-region-map-legend-size">&gt;1d &lt;1d &lt;4h &lt;1h</span>', 'lifetime seen in game (show info): at least 1 day, under 1 day, 4 hours, 1 hour left. ' +
