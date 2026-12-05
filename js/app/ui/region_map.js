@@ -2410,6 +2410,80 @@ define([
                     setRect(stubEl.pfFillEl, Object.assign({}, rect, {width: Math.max(0, rect.width * stubEl.pfTimeLeft)}));
                 }
                 stubEl.pfTagFitted = true;
+                // pip on the top right corner of the tag: wormholes known inside the destination
+                if(stubEl.pfWhCount){
+                    if(stubEl.pfPipEl){
+                        stubEl.pfPipEl.remove();        // moved stub: fitted again
+                    }
+                    let pipEl = stubEl.pfPipEl = RegionMap.newWormholeCountPip(stubEl.pfWhCount, stubEl.pfTagEl.getAttribute('class'));
+                    pipEl.setAttribute('transform', `translate(${rect.x + rect.width},${rect.y})`);
+                    stubEl.append(pipEl);
+                }
+            }
+        }
+
+        /**
+         * pill with the wormhole swirl and a count, centered on 0,0
+         * @param count
+         * @param cls       classes of the tag: same fill and border
+         * @returns {SVGGElement}
+         */
+        static newWormholeCountPip(count, cls){
+            let width = 18 + 5 * String(count).length;
+            let pipEl = svgEl('g', {class: 'pf-region-map-whpip'});
+            let textEl = svgEl('text', {x: width / 2 - 4, y: 0, 'text-anchor': 'end', 'dominant-baseline': 'central'});
+            textEl.textContent = count;
+            pipEl.append(
+                svgEl('rect', {class: cls, x: -width / 2, y: -6, width, height: 12, rx: 6}),
+                svgEl('path', {d: RegionMap.whGlyphPath, transform: `translate(${7 - width / 2},0) scale(0.85)`}),
+                textEl
+            );
+            return pipEl;
+        }
+
+        /**
+         * probably open wormholes known in a system (signatures, connections, EVE-Scout)
+         * @param systemId      CCP systemId
+         * @param mapData       getMapData()
+         * @param eveScout      getEveScoutWormholes()
+         * @returns {number}    0: also if the system is not on the map
+         */
+        static getOpenWormholeCount(systemId, mapData, eveScout){
+            let rows = RegionMap.getWormholes(mapData.systems.get(systemId), mapData);
+            RegionMap.mergeEveScoutRows(rows, eveScout.rows.get(systemId));
+            RegionMap.addUnlinkedWormholes(rows, systemId, mapData);
+            return rows.filter(row => row.scope === 'wh' && row.state !== 'gone').length;
+        }
+
+        /**
+         * add rows for the wormhole connections of a system without a linked signature on its side
+         * @param rows          getWormholes() rows, changed in place
+         * @param systemId      CCP systemId
+         * @param mapData       getMapData()
+         */
+        static addUnlinkedWormholes(rows, systemId, mapData){
+            for(let connection of mapData.connections){
+                if(connection.scope === 'wh' && [connection.source, connection.target].some(end => end.systemId === systemId) &&
+                    !rows.some(row => row.connectionId === connection.id)){
+                    rows.push(RegionMap.getConnectionWormhole(connection, systemId, mapData));
+                }
+            }
+        }
+
+        /**
+         * add EVE-Scout rows: one replaces the not yet linked signature with the same ID
+         * @param rows          getWormholes() rows, changed in place
+         * @param eveScoutRows
+         */
+        static mergeEveScoutRows(rows, eveScoutRows = []){
+            for(let row of eveScoutRows){
+                let index = rows.findIndex(wh => !wh.connectionId && row.name &&
+                    (wh.name || '').toLowerCase().startsWith(row.name.slice(0, 3)));
+                if(index < 0){
+                    rows.push(row);
+                }else{
+                    rows[index] = row;
+                }
             }
         }
 
@@ -2802,16 +2876,7 @@ define([
 
                 // wormholes (from signatures) ---------------------------------------------------------------------
                 let wormholes = RegionMap.getWormholes(mapData.systems.get(systemId), mapData);
-                // EVE-Scout: replaces the not yet linked signature with the same ID
-                for(let row of (eveScout.rows.get(systemId) || [])){
-                    let index = wormholes.findIndex(wh => !wh.connectionId && row.name &&
-                        (wh.name || '').toLowerCase().startsWith(row.name.slice(0, 3)));
-                    if(index < 0){
-                        wormholes.push(row);
-                    }else{
-                        wormholes[index] = row;
-                    }
-                }
+                RegionMap.mergeEveScoutRows(wormholes, eveScout.rows.get(systemId));
                 let marked = wormholes.filter(wh => !wh.expired);       // system icon and view count
                 viewCounts[''] = (viewCounts[''] || 0) + marked.length;
                 if(wormholes.length){
@@ -3022,6 +3087,8 @@ define([
                         groupEl.dataset.destSystemId = other.systemId;
                     }
                     groupEl.classList.toggle('pf-region-map-wh-wanted', !!icons);
+                    groupEl.pfWhCount = this.isFeatureShown('whCount') ?
+                        RegionMap.getOpenWormholeCount(other.systemId, mapData, eveScout) : 0;
                     groupEl.append(
                         svgEl('line', {x1: 0, y1: 0, x2: x2, y2: y2, class: 'pf-region-map-wh-hit'}),
                         svgEl('line', {x1: 0, y1: 0, x2: x2, y2: y2}),
@@ -3060,12 +3127,7 @@ define([
                 let system = activeNode ? activeNode.system : {id: mapData.activeSystemId, name: activeData.name};
                 let rows = activeNode ? whRowsByNode.get(activeNode) || [] : RegionMap.getWormholes(activeData, mapData);
                 if(!activeNode){
-                    for(let connection of mapData.connections){
-                        if(connection.scope === 'wh' && [connection.source, connection.target].some(end => end.systemId === system.id) &&
-                            !rows.some(row => row.connectionId === connection.id)){
-                            rows.push(RegionMap.getConnectionWormhole(connection, system.id, mapData));
-                        }
-                    }
+                    RegionMap.addUnlinkedWormholes(rows, system.id, mapData);
                 }
                 rows.sort((x, y) => RegionMap.whStateOrder.indexOf(x.state) - RegionMap.whStateOrder.indexOf(y.state) ||
                     x.label.localeCompare(y.label));
@@ -3956,6 +4018,8 @@ define([
                 ['', svgIcon('<g class="pf-region-map-wh pf-region-map-wh-wh pf-region-map-whstate-normal pf-region-map-wh-stub"><line x1="-12" y1="6" x2="4" y2="-4"/><circle cx="4" cy="-4" r="3"/></g>'),
                     'leaving the region: the tag (where it leads · size) is a wormhole, plain names are systems. Tap it (or a line) to select a system: the Scanning module edits its wormholes. ' +
                     'Second line: the statics of that system, then shattered and its effect (colors as on the standard map)'],
+                ['', svgIcon(RegionMap.newWormholeCountPip(3, 'pf-region-map-wh-tag').outerHTML),
+                    'pip on a tag: wormholes known inside that system and probably still open (the one you come through counts too)'],
                 ['', `<span class="pf-region-map-legend-size">${Object.values(RegionMap.interestIcons).join(' ')}</span>`,
                     'wanted wormholes (tags and lines): 🛸 drifter space, 🔹 frigates only (S holes and C13), ✨ Wolf-Rayet. The share button lists them'],
                 ['', '<span class="pf-region-map-legend-size">&gt;1d &lt;1d &lt;4h &lt;1h</span>', 'lifetime seen in game (show info): at least 1 day, under 1 day, 4 hours, 1 hour left. ' +
@@ -3969,12 +4033,11 @@ define([
                 ].map(([state, text]) => ['',
                     svgIcon(line(`pf-region-map-wh pf-region-map-wh-wh pf-region-map-whstate-${state}`, 'path')), `${text} (line color)`]),
                 ['', '', 'tag border and fill: time left. Green, yellow (a third of the lifetime used), orange (two thirds), red (under 4h), grey (unknown)'],
-                ['', svgIcon(line('pf-region-map-wh pf-region-map-wh-wh pf-region-map-whstate-normal pf-region-map-wh-eol', 'path')), 'dashed: marked EOL (4h or 1h) on the connection'],
                 ['Site view', RegionMap.getLegendSiteCard(), `the view button (left): cards with the valuable sites of the chosen group instead of wormholes, a line to their system. Gold: the best ones (Phased Field, A0, Fleet Staging, relic sites, Mykoserocin, C320/C540, ...), white: also worth it. The time since the last change or scan and its bar go from green to orange, hidden after ${RegionMap.siteMaxAge / 86400} days`, true],
                 // stargates
                 ['Stargates', svgIcon(line('pf-region-map-link pf-region-map-sec-0')), 'stargate in the constellation'],
                 ['', svgIcon(line('pf-region-map-link pf-region-map-link-constellation pf-region-map-sec-0')), 'to another constellation or region'],
-                ['', svgIcon(line('pf-region-map-wh pf-region-map-wh-jumpbridge', 'path')), 'jump bridge']
+                ['', svgIcon(line('pf-region-map-wh pf-region-map-wh-jumpbridge', 'path')), 'dashed green: jump bridge']
             ];
             // wide rows: icon (e.g. a sample card) above its text -> keeps the icon column narrow
             legendEl.innerHTML = '<table>' + rows.map(([title, icon, text, wide]) => wide ?
@@ -4144,6 +4207,8 @@ define([
         {key: 'systemInfo', label: 'Statics and effects on tags',
             icon: ({svgIcon}) => svgIcon('<text y="3" text-anchor="middle" font-size="9">' +
                 '<tspan fill="#d9534f">C5</tspan><tspan fill="#adadad"> · </tspan><tspan fill="#428bca">PU</tspan></text>')},
+        {key: 'whCount', label: 'Wormhole counts on tags',
+            icon: ({svgIcon}) => svgIcon(RegionMap.newWormholeCountPip(3, 'pf-region-map-wh-tag').outerHTML)},
         {key: 'timeLeft', label: 'Time left on tags',     // tag with its fill
             icon: ({svgIcon}) => svgIcon('<rect x="-15" y="-6" width="30" height="12" rx="4" fill="#5cb85c" fill-opacity="0.15"/>' +
                 '<rect x="-15" y="-6" width="19" height="12" rx="4" fill="#5cb85c" fill-opacity="0.5"/>' +
