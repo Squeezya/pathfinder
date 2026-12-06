@@ -578,7 +578,7 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
 
     cursor: pointer;
 
-    // pilots (top right of the dot): pill with a person glyph and the count
+    // pilots: pill with an icon and the count, in space top right of the dot, docked top left
     .pf-region-map-badge {
       .pf-region-map-badge-bg {
         fill: colors.$blue-dark;
@@ -591,15 +591,19 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
       }
 
       text {
-        font-size: 8px;
+        font-size: 10px;
         font-weight: bold;
         fill: colors.$white;
+      }
+
+      &.pf-region-map-badge-docked .pf-region-map-badge-bg {
+        fill: colors.$gray-light;
       }
     }
 
     // your location: green circle around the pilots badge, green name
     &.pf-region-map-node-current {
-      .pf-region-map-badge-bg {
+      .pf-region-map-badge:not(.pf-region-map-badge-other) .pf-region-map-badge-bg {
         stroke: colors.$green-light;
         animation: pf-region-map-location-badge 2s ease-in-out infinite;
         stroke-width: 2.5;
@@ -610,15 +614,15 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
       }
 
       // easy to find, and not like the selected system (white, breathing): green rings going out from the badge, green tint
-      .pf-region-map-locator {
+      .pf-region-map-badge:not(.pf-region-map-badge-other) .pf-region-map-locator {
         stroke: colors.$green-light;
         stroke-width: 2;
         animation: pf-region-map-location-ripple 2s ease-out infinite;
       }
 
       @media (prefers-reduced-motion: reduce) {
-        .pf-region-map-locator, .pf-region-map-badge-bg {
-          animation: none;
+        .pf-region-map-badge .pf-region-map-locator, .pf-region-map-badge .pf-region-map-badge-bg {
+          animation: none !important;
         }
       }
     }
