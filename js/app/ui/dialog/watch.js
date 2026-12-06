@@ -165,11 +165,13 @@ define([
                     let row = $('<div class="well well-sm">');
                     row.append($('<strong>').text(rule.name + (rule.active ? '' : ' (paused)')));
                     row.append($('<div class="text-muted">').text(summary(rule.criteria)));
-                    row.append($('<div class="text-muted">').text('Sends to: ' + [rule.webhook ? 'webhook' : '', rule.discordUserId ? 'direct message' : ''].filter(v => v).join(' + ')));
+                    row.append($('<div class="text-muted">').text('Sends to: ' + [rule.webhook ? 'webhook' : '',
+                        rule.discordUserId ? 'direct message' + (rule.dmVerified ? '' : ' (not verified yet)') : ''].filter(v => v).join(' + ')));
                     let buttons = $('<div class="btn-group btn-group-xs" style="margin-top:5px">');
                     let button = (label, onClick) => $('<button type="button" class="btn btn-default">').text(label).on('click', onClick);
                     buttons.append(
                         button('Edit', () => renderForm(rule, response.dmEnabled)),
+                        rule.discordUserId && !rule.dmVerified ? button('Verify DM', () => renderVerify(rule, null)) : '',
                         button(rule.active ? 'Pause' : 'Resume', () => request('PATCH', rule.id, {active: !rule.active}).done(renderList)),
                         button('Test', e => {
                             let btn = $(e.target).prop('disabled', true);
@@ -192,10 +194,34 @@ define([
             let save = $('<button type="button" class="btn btn-success">').text('Save').on('click', () => {
                 let data = readForm(form);
                 let call = rule ? request('PATCH', rule.id, data) : request('PUT', null, data);
-                call.done(renderList).fail(jqXHR => error.text(errorText(jqXHR)));
+                call.done(saved => {
+                    if(saved.discordUserId && !saved.dmVerified){
+                        renderVerify(saved, saved.verifyError);
+                    }else{
+                        renderList();
+                    }
+                }).fail(jqXHR => error.text(errorText(jqXHR)));
             });
             let cancel = $('<button type="button" class="btn btn-default">').text('Cancel').on('click', renderList);
             body.append(form, error, save, ' ', cancel);
+        };
+
+        // the bot sent a code to the Discord user id: the owner types it back to prove the id is theirs
+        let renderVerify = (rule, sendError) => {
+            body.empty();
+            body.append($('<p>').text(sendError ?
+                'The code could not be sent: ' + sendError :
+                'Enter the 6 digit code the bot sent you as a Discord direct message. It is valid for 10 minutes.'));
+            let input = $('<input type="text" class="form-control" maxlength="6" inputmode="numeric" autocomplete="off">');
+            let message = $('<p class="text-danger">');
+            let button = (label, className, onClick) => $('<button type="button" class="btn">').addClass(className).text(label).on('click', onClick);
+            body.append(input, message,
+                button('Verify', 'btn-success', () => request('PATCH', rule.id, {verifyCode: input.val()}).done(renderList).fail(jqXHR => message.text(errorText(jqXHR)))),
+                ' ',
+                button('Send a new code', 'btn-default', () => request('PATCH', rule.id, {sendCode: true})
+                    .done(r => message.text(r.verifyError || 'A new code was sent.')).fail(jqXHR => message.text(errorText(jqXHR)))),
+                ' ',
+                button('Later', 'btn-default', renderList));
         };
 
         dialog.on('shown.bs.modal', renderList);
