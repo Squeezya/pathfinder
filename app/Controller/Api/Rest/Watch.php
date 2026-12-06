@@ -87,9 +87,9 @@ class Watch extends AbstractRestController {
             $this->fail($f3, 400, 'Wrong or expired code');
             return;
         }
-        $rule->dmVerified = 1;
-        $rule->save();
-        $this->out($rule->getData());
+        // markDmVerified() wrote the flag with a conditional UPDATE: send the stored state, not this model
+        $stored = $this->getOwnRule((int)$rule->_id);
+        $this->out($stored ? $stored->getData() : (object)[]);
     }
 
     /**
@@ -141,6 +141,7 @@ class Watch extends AbstractRestController {
         }
 
         $sendCode = false;
+        $idChanged = false;
         if(array_key_exists('discordUserId', $data)){
             $userId = Pathfinder\WatchModel::normalizeDiscordUserId((string)$data['discordUserId']);
             if($userId !== '' && !WatchNotifier::isDmEnabled()){
@@ -156,6 +157,7 @@ class Watch extends AbstractRestController {
                 $rule->dmVerified = 0;
                 $rule->discordUserId = $userId === '' ? null : $userId;
                 $sendCode = $userId !== '';
+                $idChanged = true;
             }
         }
 
@@ -172,7 +174,21 @@ class Watch extends AbstractRestController {
             return;
         }
 
-        $rule->save();
+        if($idChanged && !$isNew){
+            // same lock as the code check: a parallel verify can not mark the new id verified
+            $saved = Pathfinder\WatchModel::withLock('WATCH_CODE_' . (int)$rule->_id, function() use ($rule) {
+                $rule->save();
+                $rule->clearDmVerified();
+                \Base::instance()->clear('WATCH_CODE_' . (int)$rule->_id);
+                return true;
+            });
+            if(!$saved){
+                $this->fail($f3, 503, 'Busy, try again');
+                return;
+            }
+        }else{
+            $rule->save();
+        }
         $out = $rule->getData();
         if($sendCode){
             // verifyError: null when the code was sent

@@ -130,6 +130,24 @@ class WatchModel extends AbstractPathfinderModel {
     }
 
     /**
+     * mark the Discord user id as verified, only while the stored id is still the one that got the code
+     * -> plain conditional UPDATE: the model in memory can be stale when the id changes in a parallel request
+     */
+    public function markDmVerified(string $userId) : bool {
+        return (int)$this->db->exec(
+            'UPDATE `' . $this->getTable() . '` SET `dmVerified` = 1 WHERE `id` = ? AND `discordUserId` = ?',
+            [(int)$this->_id, $userId]
+        ) > 0;
+    }
+
+    /**
+     * plain UPDATE, a stale model would not write dmVerified = 0 when it still holds 0
+     */
+    public function clearDmVerified() : void {
+        $this->db->exec('UPDATE `' . $this->getTable() . '` SET `dmVerified` = 0 WHERE `id` = ?', [(int)$this->_id]);
+    }
+
+    /**
      * @return array<string, mixed>
      */
     public function getData() : array {
