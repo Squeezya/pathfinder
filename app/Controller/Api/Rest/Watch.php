@@ -12,10 +12,14 @@ class Watch extends AbstractRestController {
 
     /**
      * list own rules
+     * dmEnabled: the server has a Discord bot token, rules can use a Discord user id
      */
     public function get(\Base $f3) : void {
         $character = $this->getCharacter();
-        $this->out($character ? Pathfinder\WatchModel::getByCharacter($character) : []);
+        $this->out([
+            'rules'     => $character ? Pathfinder\WatchModel::getByCharacter($character) : [],
+            'dmEnabled' => WatchNotifier::isDmEnabled()
+        ]);
     }
 
     /**
@@ -60,11 +64,12 @@ class Watch extends AbstractRestController {
     }
 
     /**
-     * send a test message to the webhook of a rule
+     * send a test message to the webhook and/or Discord user of a rule
+     * results: per target ("webhook", "dm") true or the reason it failed
      */
     public function post(\Base $f3, array $params) : void {
         $rule = $this->getOwnRule((int)($params['id'] ?? 0));
-        $this->out(['success' => $rule && WatchNotifier::sendTest($rule->getWebhookUrl(), (string)$rule->name)]);
+        $this->out(['results' => $rule ? WatchNotifier::sendTest($rule) : (object)[]]);
     }
 
     private function getOwnRule(int $id) : ?Pathfinder\WatchModel {
@@ -102,8 +107,23 @@ class Watch extends AbstractRestController {
                 return;
             }
             $rule->setWebhookUrl($webhook);
-        }elseif($isNew){
-            $this->fail($f3, 400, 'A Discord webhook URL is required');
+        }
+
+        if(array_key_exists('discordUserId', $data)){
+            $userId = trim((string)$data['discordUserId']);
+            if($userId !== '' && !WatchNotifier::isDmEnabled()){
+                $this->fail($f3, 400, 'Direct messages are not set up on this server');
+                return;
+            }
+            if($userId !== '' && !Pathfinder\WatchModel::isValidDiscordUserId($userId)){
+                $this->fail($f3, 400, 'Not a Discord user ID (digits only)');
+                return;
+            }
+            $rule->discordUserId = $userId === '' ? null : $userId;
+        }
+
+        if($rule->getWebhookUrl() === '' && !$rule->discordUserId){
+            $this->fail($f3, 400, 'Enter a Discord webhook URL or your Discord user ID');
             return;
         }
 
