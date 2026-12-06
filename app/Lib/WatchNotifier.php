@@ -26,8 +26,10 @@ class WatchNotifier {
      */
     const MAX_MESSAGES = 20;
 
+    const DISCORD_API = 'https://discord.com/api/v10';
+
     /**
-     * @var array<int, array{url: string, payload: array<string, mixed>}>
+     * @var array<int, array{target: array<string, string>, payload: array<string, mixed>}>
      */
     private static array $queue = [];
 
@@ -86,13 +88,16 @@ class WatchNotifier {
                 continue;
             }
 
-            $url = $rule->getWebhookUrl();
-            if(!Pathfinder\WatchModel::isValidWebhookUrl($url)){
+            $targets = self::getTargets($rule);
+            if(!$targets){
                 continue;
             }
 
             $f3->set($sentKey, 1, self::SENT_TTL);
-            self::enqueue($url, self::buildPayload((string)$rule->name, $facts, $system, $signature));
+            $payload = self::buildPayload((string)$rule->name, $facts, $system, $signature);
+            foreach($targets as $target){
+                self::enqueue($target, $payload);
+            }
         }
     }
 
@@ -215,13 +220,45 @@ class WatchNotifier {
     }
 
     /**
-     * @param array<string, mixed> $payload
+     * Discord bot token, empty if direct messages are not set up
      */
-    private static function enqueue(string $url, array $payload) : void {
+    private static function getBotToken() : string {
+        return trim((string)Config::getEnvironmentData('DISCORD_BOT_TOKEN'));
+    }
+
+    public static function isDmEnabled() : bool {
+        return self::getBotToken() !== '';
+    }
+
+    /**
+     * where a rule delivers: ['url' => webhook] and/or ['dm' => Discord user id]
+     * @return array<int, array<string, string>>
+     */
+    public static function getTargets(Pathfinder\WatchModel $rule) : array {
+        $targets = [];
+
+        $url = $rule->getWebhookUrl();
+        if(Pathfinder\WatchModel::isValidWebhookUrl($url)){
+            $targets[] = ['url' => $url];
+        }
+
+        $userId = (string)$rule->discordUserId;
+        if(self::isDmEnabled() && Pathfinder\WatchModel::isValidDiscordUserId($userId)){
+            $targets[] = ['dm' => $userId];
+        }
+
+        return $targets;
+    }
+
+    /**
+     * @param array<string, mixed> $payload
+     * @param array<string, string> $target
+     */
+    private static function enqueue(array $target, array $payload) : void {
         if(count(self::$queue) >= self::MAX_MESSAGES){
             return;
         }
-        self::$queue[] = ['url' => $url, 'payload' => $payload];
+        self::$queue[] = ['target' => $target, 'payload' => $payload];
 
         if(!self::$shutdownRegistered){
             self::$shutdownRegistered = true;
@@ -235,47 +272,110 @@ class WatchNotifier {
             fastcgi_finish_request();
         }
         foreach(self::$queue as $message){
-            self::post($message['url'], $message['payload']);
+            self::deliver($message['target'], $message['payload']);
         }
         self::$queue = [];
     }
 
     /**
+     * @param array<string, string> $target
      * @param array<string, mixed> $payload
+     * @return string|null null when delivered, else a short reason that is safe to show the user
      */
-    public static function post(string $url, array $payload) : bool {
+    private static function deliver(array $target, array $payload) : ?string {
+        return isset($target['dm'])
+            ? self::sendDm($target['dm'], $payload)
+            : self::sendWebhook($target['url'], $payload);
+    }
+
+    /**
+     * @param array<string, mixed> $payload
+     * @param string[] $headers
+     * @return array{code: int, body: string}
+     */
+    private static function request(string $url, array $payload, array $headers = []) : array {
         $ch = curl_init();
         curl_setopt_array($ch, [
             CURLOPT_URL            => $url,
             CURLOPT_POST           => true,
             CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_HTTPHEADER     => ['Content-Type: application/json'],
+            CURLOPT_HTTPHEADER     => array_merge(['Content-Type: application/json'], $headers),
             CURLOPT_POSTFIELDS     => json_encode($payload),
             CURLOPT_TIMEOUT        => 5,
             CURLOPT_CONNECTTIMEOUT => 3,
             CURLOPT_FOLLOWLOCATION => false,
             CURLOPT_PROTOCOLS      => CURLPROTO_HTTPS,
         ]);
-        curl_exec($ch);
-        $httpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        $failed = curl_errno($ch) !== 0 || $httpCode < 200 || $httpCode >= 300;
+        $body = curl_exec($ch);
+        $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
         curl_close($ch);
 
-        if($failed){
-            // the URL is a secret, log the status only
-            error_log('Wormhole watch webhook failed [HTTP ' . $httpCode . ']');
-        }
-        return !$failed;
+        return ['code' => $code, 'body' => is_string($body) ? $body : ''];
     }
 
-    public static function sendTest(string $url, string $ruleName) : bool {
-        return self::post($url, [
+    private static function isOk(int $code) : bool {
+        return $code >= 200 && $code < 300;
+    }
+
+    /**
+     * @param array<string, mixed> $payload
+     */
+    private static function sendWebhook(string $url, array $payload) : ?string {
+        $response = self::request($url, $payload);
+        if(self::isOk($response['code'])){
+            return null;
+        }
+        // the URL is a secret, log the status only
+        error_log('Wormhole watch webhook failed [HTTP ' . $response['code'] . ']');
+        return 'The webhook rejected the message (HTTP ' . $response['code'] . '). Is it deleted?';
+    }
+
+    /**
+     * direct message through the bot: open the DM channel, then post into it
+     * @param array<string, mixed> $payload
+     */
+    private static function sendDm(string $userId, array $payload) : ?string {
+        // Discord asks bots to send an identifying User-Agent
+        $headers = ['Authorization: Bot ' . self::getBotToken(), 'User-Agent: DiscordBot (pathfinder-watch, 1)'];
+
+        $channel = self::request(self::DISCORD_API . '/users/@me/channels', ['recipient_id' => $userId], $headers);
+        $channelId = (string)(json_decode($channel['body'], true)['id'] ?? '');
+        if(!self::isOk($channel['code']) || !ctype_digit($channelId)){
+            error_log('Wormhole watch DM channel failed [HTTP ' . $channel['code'] . ']');
+            return 'Discord did not accept this user ID (HTTP ' . $channel['code'] . ').';
+        }
+
+        $message = self::request(self::DISCORD_API . '/channels/' . $channelId . '/messages', $payload, $headers);
+        if(self::isOk($message['code'])){
+            return null;
+        }
+
+        // 50007: the user is not in a server with the bot, or does not allow DMs from server members
+        $discordCode = (int)(json_decode($message['body'], true)['code'] ?? 0);
+        error_log('Wormhole watch DM failed [HTTP ' . $message['code'] . ', Discord ' . $discordCode . ']');
+        return $discordCode === 50007
+            ? 'Discord blocked the DM. Join a server the bot is in and allow direct messages from server members.'
+            : 'Discord rejected the DM (HTTP ' . $message['code'] . ').';
+    }
+
+    /**
+     * send a test message to every target of a rule
+     * @return array<string, string|true> per target ("webhook", "dm"): true or the reason it failed
+     */
+    public static function sendTest(Pathfinder\WatchModel $rule) : array {
+        $payload = [
             'embeds' => [[
-                'title'       => 'Wormhole watch test: ' . mb_substr($ruleName, 0, 100),
-                'description' => 'This webhook works. You will get a message like this when a wormhole matches the rule.',
+                'title'       => 'Wormhole watch test: ' . mb_substr((string)$rule->name, 0, 100),
+                'description' => 'This works. You will get a message like this when a wormhole matches the rule.',
                 'color'       => 0x4f9e4f
             ]],
             'allowed_mentions' => ['parse' => []]
-        ]);
+        ];
+
+        $result = [];
+        foreach(self::getTargets($rule) as $target){
+            $result[isset($target['dm']) ? 'dm' : 'webhook'] = self::deliver($target, $payload) ?? true;
+        }
+        return $result;
     }
 }

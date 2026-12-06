@@ -19,6 +19,11 @@ class WatchModel extends AbstractPathfinderModel {
     const WEBHOOK_URL_PATTERN = '#^https://(?:(?:ptb|canary)\.)?(?:discord|discordapp)\.com/api/(?:v\d+/)?webhooks/\d+/[\w-]+$#';
 
     /**
+     * Discord user id (snowflake)
+     */
+    const DISCORD_USER_ID_PATTERN = '/^\d{15,22}$/';
+
+    /**
      * @var string
      */
     protected $table = 'watch_rule';
@@ -56,11 +61,21 @@ class WatchModel extends AbstractPathfinderModel {
         // encrypted with TokenCipher, never sent to the client
         'webhookUrl' => [
             'type' => Schema::DT_TEXT
+        ],
+        // direct message target, needs the bot token (DISCORD_BOT_TOKEN)
+        'discordUserId' => [
+            'type' => Schema::DT_VARCHAR128,
+            'nullable' => true,
+            'default' => null
         ]
     ];
 
     public static function isValidWebhookUrl(string $url) : bool {
         return (bool)preg_match(self::WEBHOOK_URL_PATTERN, $url);
+    }
+
+    public static function isValidDiscordUserId(string $id) : bool {
+        return (bool)preg_match(self::DISCORD_USER_ID_PATTERN, $id);
     }
 
     public function setWebhookUrl(string $url) : void {
@@ -94,7 +109,8 @@ class WatchModel extends AbstractPathfinderModel {
             'active'    => (bool)$this->active,
             'criteria'  => (object)$this->getCriteria(),
             // enough to recognise the webhook, not enough to use it
-            'webhook'   => $webhook === '' ? '' : '…' . substr($webhook, -6)
+            'webhook'   => $webhook === '' ? '' : '…' . substr($webhook, -6),
+            'discordUserId' => (string)$this->discordUserId
         ];
     }
 

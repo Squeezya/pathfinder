@@ -74,14 +74,21 @@ define([
         return parts.join('; ');
     };
 
-    let buildForm = rule => {
+    let buildForm = (rule, dmEnabled) => {
         let criteria = rule ? rule.criteria : {};
         let form = $('<form>');
         form.append(group('Name', $('<input type="text" class="form-control" name="name" maxlength="100">').val(rule ? rule.name : '')));
-        form.append(group('Discord webhook URL',
+        form.append(group('Discord webhook URL' + (dmEnabled ? ' (optional)' : ''),
             $('<input type="text" class="form-control" name="webhook" autocomplete="off">')
-                .attr('placeholder', rule ? 'unchanged (' + rule.webhook + ')' : 'https://discord.com/api/webhooks/...'),
-            'Channel settings > Integrations > Webhooks. Stored encrypted.'));
+                .attr('placeholder', rule && rule.webhook ? 'unchanged (' + rule.webhook + ')' : 'https://discord.com/api/webhooks/...'),
+            'Posts into a channel. Channel settings > Integrations > Webhooks. Stored encrypted.'));
+        if(dmEnabled){
+            form.append(group('Discord user ID (optional)',
+                $('<input type="text" class="form-control" name="discordUserId" autocomplete="off" inputmode="numeric">')
+                    .val(rule ? rule.discordUserId : ''),
+                'Sends a direct message instead of posting in a channel. You must share a Discord server with the bot and allow direct ' +
+                'messages from server members. Enable Developer Mode (Discord settings > Advanced), then right-click your name > Copy User ID.'));
+        }
         form.append($('<p class="help-block">').text('A wormhole matches when all filled-in filters match. Empty filters are ignored. ' +
             'A wormhole whose type is known but not its other side (e.g. K162) only matches filters it can answer.'));
         form.append(group('Leads to class', checkboxes('classes', config.classes, config.classLabels, criteria.classes || [])));
@@ -100,6 +107,7 @@ define([
         return {
             name: form.find('[name="name"]').val(),
             webhook: form.find('[name="webhook"]').val(),
+            discordUserId: form.find('[name="discordUserId"]').val(),
             criteria: {
                 classes: values('classes'),
                 types: splitList(form.find('[name="types"]').val()),
@@ -115,6 +123,20 @@ define([
     let errorText = jqXHR => {
         let response = jqXHR.responseJSON;
         return (response && response.error) || (jqXHR.status + ' ' + jqXHR.statusText);
+    };
+
+    let showTestResults = results => {
+        let labels = {webhook: 'Webhook', dm: 'Direct message'};
+        let keys = Object.keys(results);
+        if(!keys.length){
+            Util.showNotify({title: 'Nothing to test', text: 'This rule has no Discord target.', type: 'error'});
+        }
+        keys.forEach(key => {
+            let result = results[key];
+            Util.showNotify(result === true ?
+                {title: labels[key] + ': test message sent', type: 'success'} :
+                {title: labels[key] + ' failed', text: result, type: 'error'});
+        });
     };
 
     $.fn.showWatchDialog = function(){
@@ -133,7 +155,8 @@ define([
         let renderList = () => {
             body.empty().append($('<p class="text-muted">').text('Get a Discord message when a wormhole signature on a map you can access matches a rule. ' +
                 'Each wormhole notifies once per rule.'));
-            request('GET').done(rules => {
+            request('GET').done(response => {
+                let rules = response.rules;
                 let list = $('<div>');
                 if(!rules.length){
                     list.append($('<p>').text('No rules yet.'));
@@ -142,29 +165,29 @@ define([
                     let row = $('<div class="well well-sm">');
                     row.append($('<strong>').text(rule.name + (rule.active ? '' : ' (paused)')));
                     row.append($('<div class="text-muted">').text(summary(rule.criteria)));
+                    row.append($('<div class="text-muted">').text('Sends to: ' + [rule.webhook ? 'webhook' : '', rule.discordUserId ? 'direct message' : ''].filter(v => v).join(' + ')));
                     let buttons = $('<div class="btn-group btn-group-xs" style="margin-top:5px">');
                     let button = (label, onClick) => $('<button type="button" class="btn btn-default">').text(label).on('click', onClick);
                     buttons.append(
-                        button('Edit', () => renderForm(rule)),
+                        button('Edit', () => renderForm(rule, response.dmEnabled)),
                         button(rule.active ? 'Pause' : 'Resume', () => request('PATCH', rule.id, {active: !rule.active}).done(renderList)),
                         button('Test', e => {
                             let btn = $(e.target).prop('disabled', true);
-                            request('POST', rule.id).done(r => Util.showNotify({title: r.success ? 'Test message sent' : 'Webhook failed', type: r.success ? 'success' : 'error'}))
-                                .always(() => btn.prop('disabled', false));
+                            request('POST', rule.id).done(r => showTestResults(r.results)).always(() => btn.prop('disabled', false));
                         }),
                         button('Delete', () => request('DELETE', rule.id).done(renderList))
                     );
                     row.append(buttons);
                     list.append(row);
                 });
-                list.append($('<button type="button" class="btn btn-success">').text('New rule').on('click', () => renderForm(null)));
+                list.append($('<button type="button" class="btn btn-success">').text('New rule').on('click', () => renderForm(null, response.dmEnabled)));
                 body.append(list);
             }).fail(jqXHR => body.append($('<p class="text-danger">').text(errorText(jqXHR))));
         };
 
-        let renderForm = rule => {
+        let renderForm = (rule, dmEnabled) => {
             body.empty();
-            let form = buildForm(rule);
+            let form = buildForm(rule, dmEnabled);
             let error = $('<p class="text-danger">');
             let save = $('<button type="button" class="btn btn-success">').text('Save').on('click', () => {
                 let data = readForm(form);
