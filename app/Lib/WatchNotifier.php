@@ -364,17 +364,19 @@ class WatchNotifier {
      * @return bool false when the window already holds $max uses
      */
     private static function allow(string $key, int $max, int $window) : bool {
-        $f3 = \Base::instance();
-        $entry = $f3->exists($key, $cached) ? $cached : null;
-        if(!is_array($entry) || $entry['until'] <= time()){
-            $entry = ['count' => 0, 'until' => time() + $window];
-        }
-        if($entry['count'] >= $max){
-            return false;
-        }
-        $entry['count']++;
-        $f3->set($key, $entry, max(1, $entry['until'] - time()));
-        return true;
+        return (bool)Pathfinder\WatchModel::withLock($key, function() use ($key, $max, $window) {
+            $f3 = \Base::instance();
+            $entry = $f3->exists($key, $cached) ? $cached : null;
+            if(!is_array($entry) || $entry['until'] <= time()){
+                $entry = ['count' => 0, 'until' => time() + $window];
+            }
+            if($entry['count'] >= $max){
+                return false;
+            }
+            $entry['count']++;
+            $f3->set($key, $entry, max(1, $entry['until'] - time()));
+            return true;
+        });
     }
 
     private static function hashCode(string $code) : string {
@@ -415,25 +417,34 @@ class WatchNotifier {
     }
 
     /**
-     * check the code the owner typed back, 5 tries per code
+     * check the code the owner typed back
+     * -> every attempt counts before the comparison: 5 per code, 20 an hour per character (new codes do not reset it)
+     * -> one attempt at a time per rule, so parallel requests cannot share a counter value
      */
     public static function confirmVerification(Pathfinder\WatchModel $rule, string $code) : bool {
-        $f3 = \Base::instance();
         $key = 'WATCH_CODE_' . (int)$rule->_id;
-        if(!$f3->exists($key, $entry) || !is_array($entry) || $entry['userId'] !== (string)$rule->discordUserId){
-            return false;
-        }
-        if($entry['tries'] >= 5){
-            $f3->clear($key);
-            return false;
-        }
-        if(!hash_equals($entry['hash'], self::hashCode(trim($code)))){
+        return (bool)Pathfinder\WatchModel::withLock($key, function() use ($rule, $code, $key) {
+            $f3 = \Base::instance();
+            if(!$f3->exists($key, $entry) || !is_array($entry) || $entry['userId'] !== (string)$rule->discordUserId){
+                return false;
+            }
+            if(!self::allow('WATCH_VERIFY_CHAR_' . (int)$rule->get('characterId', true), 20, 3600)){
+                return false;
+            }
+
             $entry['tries']++;
+            if($entry['tries'] > 5){
+                $f3->clear($key);
+                return false;
+            }
             $f3->set($key, $entry, 600);
-            return false;
-        }
-        $f3->clear($key);
-        return true;
+
+            if(!hash_equals($entry['hash'], self::hashCode(trim($code)))){
+                return false;
+            }
+            $f3->clear($key);
+            return true;
+        });
     }
 
     /**

@@ -21,7 +21,7 @@ class WatchModel extends AbstractPathfinderModel {
     /**
      * Discord user id (snowflake)
      */
-    const DISCORD_USER_ID_PATTERN = '/^\d{15,22}$/';
+    const DISCORD_USER_ID_PATTERN = '/^[1-9]\d{14,21}$/';
 
     /**
      * @var string
@@ -82,6 +82,31 @@ class WatchModel extends AbstractPathfinderModel {
 
     public static function isValidDiscordUserId(string $id) : bool {
         return (bool)preg_match(self::DISCORD_USER_ID_PATTERN, $id);
+    }
+
+    /**
+     * one form of a Discord user id: Discord reads "0123" and "123" as the same user, rate limit keys must too
+     */
+    public static function normalizeDiscordUserId(string $id) : string {
+        return ltrim(trim($id), '0');
+    }
+
+    /**
+     * run $callback while holding a named MariaDB lock
+     * -> the F3 cache has no atomic read-modify-write, parallel requests would share one counter value
+     * fails closed: null when the lock is not available, the callback does not run
+     */
+    public static function withLock(string $name, callable $callback) : mixed {
+        $db = self::getNew('WatchModel')->db;
+        $lock = 'pf_watch_' . md5($name);
+        if(!(int)($db->exec('SELECT GET_LOCK(?, 3) AS acquired', [$lock])[0]['acquired'] ?? 0)){
+            return null;
+        }
+        try {
+            return $callback();
+        }finally{
+            $db->exec('SELECT RELEASE_LOCK(?)', [$lock]);
+        }
     }
 
     public function setWebhookUrl(string $url) : void {

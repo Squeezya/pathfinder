@@ -142,7 +142,7 @@ class Watch extends AbstractRestController {
 
         $sendCode = false;
         if(array_key_exists('discordUserId', $data)){
-            $userId = trim((string)$data['discordUserId']);
+            $userId = Pathfinder\WatchModel::normalizeDiscordUserId((string)$data['discordUserId']);
             if($userId !== '' && !WatchNotifier::isDmEnabled()){
                 $this->fail($f3, 400, 'Direct messages are not set up on this server');
                 return;
