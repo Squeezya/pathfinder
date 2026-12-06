@@ -67,6 +67,12 @@ class WatchModel extends AbstractPathfinderModel {
             'type' => Schema::DT_VARCHAR128,
             'nullable' => true,
             'default' => null
+        ],
+        // the user proved they own discordUserId (one-time code sent by the bot), see WatchNotifier
+        'dmVerified' => [
+            'type' => Schema::DT_BOOL,
+            'nullable' => false,
+            'default' => 0
         ]
     ];
 
@@ -110,7 +116,8 @@ class WatchModel extends AbstractPathfinderModel {
             'criteria'  => (object)$this->getCriteria(),
             // enough to recognise the webhook, not enough to use it
             'webhook'   => $webhook === '' ? '' : '…' . substr($webhook, -6),
-            'discordUserId' => (string)$this->discordUserId
+            'discordUserId' => (string)$this->discordUserId,
+            'dmVerified' => (bool)$this->dmVerified
         ];
     }
 

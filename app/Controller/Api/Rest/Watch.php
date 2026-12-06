@@ -49,7 +49,14 @@ class Watch extends AbstractRestController {
      */
     public function patch(\Base $f3, array $params) : void {
         if($rule = $this->getOwnRule((int)($params['id'] ?? 0))){
-            $this->saveRule($f3, $rule, $this->getRequestData($f3), false);
+            $data = $this->getRequestData($f3);
+            if(array_key_exists('verifyCode', $data)){
+                $this->verifyDm($f3, $rule, (string)$data['verifyCode']);
+            }elseif(!empty($data['sendCode'])){
+                $this->sendCode($f3, $rule);
+            }else{
+                $this->saveRule($f3, $rule, $data, false);
+            }
         }else{
             $this->fail($f3, 404, 'Rule not found');
         }
@@ -70,6 +77,30 @@ class Watch extends AbstractRestController {
     public function post(\Base $f3, array $params) : void {
         $rule = $this->getOwnRule((int)($params['id'] ?? 0));
         $this->out(['results' => $rule ? WatchNotifier::sendTest($rule) : (object)[]]);
+    }
+
+    /**
+     * the owner typed back the code that the bot sent to the Discord user id
+     */
+    private function verifyDm(\Base $f3, Pathfinder\WatchModel $rule, string $code) : void {
+        if(!WatchNotifier::confirmVerification($rule, $code)){
+            $this->fail($f3, 400, 'Wrong or expired code');
+            return;
+        }
+        $rule->dmVerified = 1;
+        $rule->save();
+        $this->out($rule->getData());
+    }
+
+    /**
+     * send a new code
+     */
+    private function sendCode(\Base $f3, Pathfinder\WatchModel $rule) : void {
+        if(!$rule->discordUserId || $rule->dmVerified){
+            $this->fail($f3, 400, 'Nothing to verify');
+            return;
+        }
+        $this->out(['verifyError' => WatchNotifier::startVerification($rule)]);
     }
 
     private function getOwnRule(int $id) : ?Pathfinder\WatchModel {
@@ -109,6 +140,7 @@ class Watch extends AbstractRestController {
             $rule->setWebhookUrl($webhook);
         }
 
+        $sendCode = false;
         if(array_key_exists('discordUserId', $data)){
             $userId = trim((string)$data['discordUserId']);
             if($userId !== '' && !WatchNotifier::isDmEnabled()){
@@ -119,7 +151,12 @@ class Watch extends AbstractRestController {
                 $this->fail($f3, 400, 'Not a Discord user ID (digits only)');
                 return;
             }
-            $rule->discordUserId = $userId === '' ? null : $userId;
+            if($userId !== (string)$rule->discordUserId){
+                // a new id has to be verified again
+                $rule->dmVerified = 0;
+                $rule->discordUserId = $userId === '' ? null : $userId;
+                $sendCode = $userId !== '';
+            }
         }
 
         if($rule->getWebhookUrl() === '' && !$rule->discordUserId){
@@ -136,7 +173,12 @@ class Watch extends AbstractRestController {
         }
 
         $rule->save();
-        $this->out($rule->getData());
+        $out = $rule->getData();
+        if($sendCode){
+            // verifyError: null when the code was sent
+            $out['verifyError'] = WatchNotifier::startVerification($rule);
+        }
+        $this->out($out);
     }
 
     private function fail(\Base $f3, int $code, string $message) : void {

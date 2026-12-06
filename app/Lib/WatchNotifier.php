@@ -243,7 +243,8 @@ class WatchNotifier {
         }
 
         $userId = (string)$rule->discordUserId;
-        if(self::isDmEnabled() && Pathfinder\WatchModel::isValidDiscordUserId($userId)){
+        // only a verified id: the bot must not DM people on a stranger's say-so
+        if(self::isDmEnabled() && $rule->dmVerified && Pathfinder\WatchModel::isValidDiscordUserId($userId)){
             $targets[] = ['dm' => $userId];
         }
 
@@ -359,6 +360,83 @@ class WatchNotifier {
     }
 
     /**
+     * fixed window counter in the F3 cache
+     * @return bool false when the window already holds $max uses
+     */
+    private static function allow(string $key, int $max, int $window) : bool {
+        $f3 = \Base::instance();
+        $entry = $f3->exists($key, $cached) ? $cached : null;
+        if(!is_array($entry) || $entry['until'] <= time()){
+            $entry = ['count' => 0, 'until' => time() + $window];
+        }
+        if($entry['count'] >= $max){
+            return false;
+        }
+        $entry['count']++;
+        $f3->set($key, $entry, max(1, $entry['until'] - time()));
+        return true;
+    }
+
+    private static function hashCode(string $code) : string {
+        return hash_hmac('sha256', $code, TokenCipher::deriveSubKey('watch-dm-verify'));
+    }
+
+    /**
+     * DM a one-time code to the Discord user id of a rule; the owner has to type it back (confirmVerification())
+     * @return string|null null when sent, else a reason that is safe to show the user
+     */
+    public static function startVerification(Pathfinder\WatchModel $rule) : ?string {
+        $userId = (string)$rule->discordUserId;
+        if(!self::isDmEnabled() || !Pathfinder\WatchModel::isValidDiscordUserId($userId)){
+            return 'Direct messages are not set up.';
+        }
+
+        // nobody gets spammed through the bot: 1 code a minute per character, 3 an hour per Discord user
+        if(
+            !self::allow('WATCH_CODE_CHAR_' . (int)$rule->get('characterId', true), 1, 60) ||
+            !self::allow('WATCH_CODE_USER_' . $userId, 3, 3600)
+        ){
+            return 'Too many codes requested. Try again in a few minutes.';
+        }
+
+        $code = (string)random_int(100000, 999999);
+        \Base::instance()->set('WATCH_CODE_' . (int)$rule->_id, ['hash' => self::hashCode($code), 'userId' => $userId, 'tries' => 0], 600);
+
+        // fixed text: nothing a user typed ends up in a message sent to someone else
+        return self::sendDm($userId, [
+            'embeds' => [[
+                'title'       => 'Pathfinder wormhole watch: verification code',
+                'description' => 'Your code is **' . $code . '**. Enter it in Pathfinder to receive alerts here. ' .
+                    'If you did not ask for this, ignore this message.',
+                'color'       => 0x428bca
+            ]],
+            'allowed_mentions' => ['parse' => []]
+        ]);
+    }
+
+    /**
+     * check the code the owner typed back, 5 tries per code
+     */
+    public static function confirmVerification(Pathfinder\WatchModel $rule, string $code) : bool {
+        $f3 = \Base::instance();
+        $key = 'WATCH_CODE_' . (int)$rule->_id;
+        if(!$f3->exists($key, $entry) || !is_array($entry) || $entry['userId'] !== (string)$rule->discordUserId){
+            return false;
+        }
+        if($entry['tries'] >= 5){
+            $f3->clear($key);
+            return false;
+        }
+        if(!hash_equals($entry['hash'], self::hashCode(trim($code)))){
+            $entry['tries']++;
+            $f3->set($key, $entry, 600);
+            return false;
+        }
+        $f3->clear($key);
+        return true;
+    }
+
+    /**
      * send a test message to every target of a rule
      * @return array<string, string|true> per target ("webhook", "dm"): true or the reason it failed
      */
@@ -373,8 +451,11 @@ class WatchNotifier {
         ];
 
         $result = [];
+        $limited = !self::allow('WATCH_TEST_' . (int)$rule->_id, 1, 30);
         foreach(self::getTargets($rule) as $target){
-            $result[isset($target['dm']) ? 'dm' : 'webhook'] = self::deliver($target, $payload) ?? true;
+            $result[isset($target['dm']) ? 'dm' : 'webhook'] = $limited
+                ? 'Wait 30 seconds between tests.'
+                : (self::deliver($target, $payload) ?? true);
         }
         return $result;
     }
