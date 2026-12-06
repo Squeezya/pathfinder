@@ -34,6 +34,12 @@ class WatchNotifier {
     private static bool $shutdownRegistered = false;
 
     /**
+     * map ids a rule owner can access, per request
+     * @var array<int, int[]>
+     */
+    private static array $mapIdsByCharacter = [];
+
+    /**
      * @param Pathfinder\SystemSignatureModel $signature just inserted/updated
      */
     public static function onSignatureSaved(Pathfinder\SystemSignatureModel $signature) : void {
@@ -74,8 +80,7 @@ class WatchNotifier {
             $character = $rule->characterId;
             if(
                 !$character instanceof Pathfinder\CharacterModel ||
-                $character->dry() ||
-                !$system->hasAccess($character) ||
+                !self::canReceive($character, (int)$system->get('mapId', true)) ||
                 !WatchMatcher::matches($rule->getCriteria(), $facts)
             ){
                 continue;
@@ -89,6 +94,30 @@ class WatchNotifier {
             $f3->set($sentKey, 1, self::SENT_TTL);
             self::enqueue($url, self::buildPayload((string)$rule->name, $facts, $system, $signature));
         }
+    }
+
+    /**
+     * the rule owner is not the one saving the signature, so the session based checks (hasAccess(), isAuthorized())
+     * would answer for the wrong character when login.session_sharing is on
+     * -> check the owner's own corporation, alliance and private maps, and ban/kick state
+     */
+    private static function canReceive(Pathfinder\CharacterModel $character, int $mapId) : bool {
+        if($character->dry() || !is_null($character->banned) || $character->isKicked()){
+            return false;
+        }
+
+        $characterId = (int)$character->_id;
+        if(!isset(self::$mapIdsByCharacter[$characterId])){
+            $maps = $character->getPrivateMaps();
+            foreach([$character->getAlliance(), $character->getCorporation()] as $owner){
+                if($owner){
+                    $maps = array_merge($maps, (array)$owner->getMaps());
+                }
+            }
+            self::$mapIdsByCharacter[$characterId] = array_map(fn($map) => (int)$map->_id, $maps);
+        }
+
+        return in_array($mapId, self::$mapIdsByCharacter[$characterId], true);
     }
 
     /**
