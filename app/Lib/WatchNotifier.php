@@ -12,6 +12,12 @@ use Exodus4D\Pathfinder\Model\Universe;
 class WatchNotifier {
 
     /**
+     * the wormhole watch is switched off: no menu entry, the REST endpoint answers 404, signatures are not matched
+     * -> set to true and restore the "Wormhole watch" menu button in js/app/page.js to turn it on
+     */
+    const ENABLED = false;
+
+    /**
      * signature groupId of wormholes
      */
     const SIGNATURE_GROUP_WORMHOLE = 5;
@@ -45,6 +51,9 @@ class WatchNotifier {
      * @param Pathfinder\SystemSignatureModel $signature just inserted/updated
      */
     public static function onSignatureSaved(Pathfinder\SystemSignatureModel $signature) : void {
+        if(!self::ENABLED){
+            return;
+        }
         try {
             self::process($signature);
         }catch(\Throwable $e){
