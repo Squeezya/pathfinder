@@ -1462,24 +1462,44 @@ define([
         }
 
         /**
-         * pilots count badge (map and legend): pill with a person glyph and the count, its left end at x
+         * pilots count badge (map and legend): pill with an icon and the count
+         * -> in space: person, top right of the dot. Docked: station, top left (see getCountBadgeRect())
          * -> a pill, so it is not mistaken for the Jove Observatory frame (round frame around the dot)
          * @param count
-         * @param x
+         * @param x         left end of the pill, docked: right end
          * @param y
          * @param scale
+         * @param docked
          * @returns {string}
          */
-        static getCountBadgeSvg(count, x, y, scale = 1){
-            let groupEl = svgEl('g', {class: 'pf-region-map-badge', transform: `translate(${x},${y}) scale(${scale})`});
+        static getCountBadgeSvg(count, x, y, scale = 1, docked = false){
+            let groupEl = svgEl('g', {
+                class: `pf-region-map-badge${docked ? ' pf-region-map-badge-docked' : ''}`,
+                transform: `translate(${x},${y}) scale(${scale})`
+            });
+            let icon = docked ?
+                // house: roof, walls and a door
+                '<path class="pf-region-map-badge-icon" fill-rule="evenodd" d="M2,-0.4 L5.8,-4 L9.6,-0.4 H8.6 V3.8 H3 V-0.4 Z M4.9,3.8 V1.2 H6.7 V3.8 Z"/>' :
+                '<circle class="pf-region-map-badge-icon" cx="5.8" cy="-2.1" r="1.9"/>' +
+                '<path class="pf-region-map-badge-icon" d="M2.5,3.9 Q2.5,0.4 5.8,0.4 Q9.1,0.4 9.1,3.9 Z"/>';
             // locator: green rings going out from the badge of your location (behind the badge)
-            groupEl.innerHTML = '<circle class="pf-region-map-locator" r="7"/>' +
-                '<rect class="pf-region-map-badge-bg" x="0" y="-6" height="12" rx="6"/>' +
-                '<circle class="pf-region-map-badge-icon" cx="5.5" cy="-2" r="1.6"/>' +
-                '<path class="pf-region-map-badge-icon" d="M2.8,3.4 Q2.8,0.4 5.5,0.4 Q8.2,0.4 8.2,3.4 Z"/>' +
-                '<text text-anchor="middle" dominant-baseline="central"/>';
+            groupEl.innerHTML = '<circle class="pf-region-map-locator" r="8"/>' +
+                `<rect class="pf-region-map-badge-bg" y="-${RegionMap.badgeHeight / 2}" height="${RegionMap.badgeHeight}" rx="${RegionMap.badgeHeight / 2}"/>` +
+                icon + '<text text-anchor="middle" dominant-baseline="central"/>';
             RegionMap.setCountBadge(groupEl, count);
             return groupEl.outerHTML;
+        }
+
+        /**
+         * area of a pilots badge relative to its system, in dot units
+         * @param badgeEl
+         * @returns {{x1, y1, x2, y2}}
+         */
+        static getCountBadgeRect(badgeEl){
+            let width = RegionMap.getCountBadgeWidth(badgeEl.dataset.count);
+            let {x, y} = RegionMap.badgePosition;
+            let x1 = badgeEl.classList.contains('pf-region-map-badge-docked') ? -x - width : x;
+            return {x1, y1: y - RegionMap.badgeHeight / 2, x2: x1 + width, y2: y + RegionMap.badgeHeight / 2};
         }
 
         /**
@@ -1495,12 +1515,17 @@ define([
             }
             badgeEl.dataset.count = count;
             let width = RegionMap.getCountBadgeWidth(count);
-            badgeEl.querySelector('.pf-region-map-badge-bg').setAttribute('width', width);
+            // the docked pill grows to the left, away from the dot
+            let left = badgeEl.classList.contains('pf-region-map-badge-docked') ? -width : 0;
+            let bgEl = badgeEl.querySelector('.pf-region-map-badge-bg');
+            bgEl.setAttribute('x', left);
+            bgEl.setAttribute('width', width);
+            badgeEl.querySelectorAll('.pf-region-map-badge-icon').forEach(el => el.setAttribute('transform', `translate(${left},0)`));
             // locator: same size whatever the count, centered on the pill
-            badgeEl.querySelector('.pf-region-map-locator').setAttribute('cx', width / 2);
-            // count centered right of the person glyph
+            badgeEl.querySelector('.pf-region-map-locator').setAttribute('cx', left + width / 2);
+            // count centered right of the icon
             let textEl = badgeEl.querySelector('text');
-            textEl.setAttribute('x', width / 2 + 3.5);
+            textEl.setAttribute('x', left + width / 2 + 4);
             textEl.textContent = count;
         }
 
@@ -1510,7 +1535,7 @@ define([
          * @returns {number}
          */
         static getCountBadgeWidth(count){
-            return 12 + 4.6 * String(count).length;
+            return 14 + 5.6 * String(count).length;
         }
 
         /**
@@ -2243,12 +2268,10 @@ define([
             let labelsOn = this._svgEl.classList.contains('pf-region-map-labels');
             for(let node of this._layout.nodes.values()){
                 obstacles.dots.push({x1: node.x - dotHalf, y1: node.y - dotHalf, x2: node.x + dotHalf, y2: node.y + dotHalf, node});
-                let badgeEl = node.el.querySelector('.pf-region-map-badge');
-                if(badgeEl){
-                    let x = node.x + (RegionMap.dotRadius - 5) * scale;
-                    let y = node.y - (RegionMap.dotRadius + 7) * scale;
-                    let width = RegionMap.getCountBadgeWidth(badgeEl.dataset.count);
-                    obstacles.dots.push({x1: x, y1: y, x2: x + width * scale, y2: y + 12 * scale});
+                for(let badgeEl of node.el.querySelectorAll('.pf-region-map-badge')){
+                    let rect = RegionMap.getCountBadgeRect(badgeEl);
+                    obstacles.dots.push({x1: node.x + rect.x1 * scale, y1: node.y + rect.y1 * scale,
+                        x2: node.x + rect.x2 * scale, y2: node.y + rect.y2 * scale});
                 }
                 let box = labelsOn && node.labelBlockEl ? node.labelBlockEl.getBBox() : null;
                 if(box && box.width){
@@ -2528,13 +2551,11 @@ define([
             for(let node of nodes){
                 let dotHalf = (RegionMap.dotRadius + 3 + RegionMap.getKillPad(node.el)) * scale;
                 rects.push({x1: node.x - dotHalf, y1: node.y - dotHalf, x2: node.x + dotHalf, y2: node.y + dotHalf, node});
-                // pilots badge (top right): no node, so it also keeps the system's own name away
-                let badgeEl = node.el.querySelector('.pf-region-map-badge');
-                if(badgeEl){
-                    let x = node.x + (RegionMap.dotRadius - 5) * scale;
-                    let y = node.y + (-RegionMap.dotRadius - 1) * scale;
-                    let width = RegionMap.getCountBadgeWidth(badgeEl.dataset.count);
-                    rects.push({x1: x, y1: y - 6 * scale, x2: x + width * scale, y2: y + 6 * scale});
+                // pilots badges (top corners): no node, so they also keep the system's own name away
+                for(let badgeEl of node.el.querySelectorAll('.pf-region-map-badge')){
+                    let rect = RegionMap.getCountBadgeRect(badgeEl);
+                    rects.push({x1: node.x + rect.x1 * scale, y1: node.y + rect.y1 * scale,
+                        x2: node.x + rect.x2 * scale, y2: node.y + rect.y2 * scale});
                 }
                 // Jove frame eye: no node either (not drawn on the selected system)
                 let classes = node.el.classList;
@@ -2923,22 +2944,37 @@ define([
                 this.setKillFrame(node, this.isFeatureShown('kills') ?
                     RegionMap.mergeKillTimes(killData.kills[systemId], feedKills.get(systemId)) : [], killData.offset);
 
-                let badgeEl = el.querySelector('.pf-region-map-badge');
-                // hidden: only your own location keeps its badge
-                let userCount = this.isFeatureShown('pilots') || systemId === locationId ?
-                    (mapData.pilots.get(systemId) || []).length : 0;
-                // your location: green circle around the pilots badge (at least you are there)
-                if(systemId === locationId){
-                    userCount = Math.max(userCount, 1);
+                // hidden: only your own location keeps its badges
+                let pilots = this.isFeatureShown('pilots') || systemId === locationId ?
+                    (mapData.pilots.get(systemId) || []) : [];
+                let dockedCount = pilots.filter(pilot => pilot.docked).length;
+                let spaceCount = pilots.length - dockedCount;
+                // your location: green circle around a pilots badge (at least you are there)
+                let selfDocked = systemId === locationId &&
+                    !!(Util.getCurrentCharacterData('log.station.id') || Util.getCurrentCharacterData('log.structure.id'));
+                if(systemId === locationId && !pilots.length){
+                    [spaceCount, dockedCount] = selfDocked ? [0, 1] : [1, 0];
                 }
-                if(userCount){
-                    if(badgeEl){
-                        RegionMap.setCountBadge(badgeEl, userCount);
+                // map data can lag behind your own location: always highlight a pill that is there
+                let ownDocked = selfDocked ? dockedCount > 0 : !spaceCount;
+                for(let [docked, count] of [[false, spaceCount], [true, dockedCount]]){
+                    let badgeEl = el.querySelector(docked ?
+                        '.pf-region-map-badge-docked' : '.pf-region-map-badge:not(.pf-region-map-badge-docked)');
+                    if(!count){
+                        if(badgeEl){
+                            badgeEl.remove();
+                        }
+                    }else if(badgeEl){
+                        RegionMap.setCountBadge(badgeEl, count);
                     }else{
-                        el.insertAdjacentHTML('beforeend', RegionMap.getCountBadgeSvg(userCount, RegionMap.dotRadius - 5, -RegionMap.dotRadius - 1));
+                        let {x, y} = RegionMap.badgePosition;
+                        el.insertAdjacentHTML('beforeend', RegionMap.getCountBadgeSvg(count, docked ? -x : x, y, 1, docked));
+                        badgeEl = el.lastElementChild;
                     }
-                }else if(badgeEl){
-                    badgeEl.remove();
+                    // your location: only the pill you are counted in is highlighted
+                    if(count){
+                        badgeEl.classList.toggle('pf-region-map-badge-other', systemId === locationId && docked !== ownDocked);
+                    }
                 }
             }
 
@@ -3982,7 +4018,7 @@ define([
             let line = (cls, tag = 'line') => tag === 'line' ?
                 `<line x1="-15" y1="0" x2="15" y2="0" class="${cls}"/>` :
                 `<path d="M-15,4 Q0,-8 15,4" class="${cls}"/>`;
-            let badge = count => RegionMap.getCountBadgeSvg(count, 3, -5, 0.6);
+            let badge = (count, docked = false) => RegionMap.getCountBadgeSvg(count, docked ? -3 : 3, -5, 0.6, docked);
             // system dot with a frame around it (taller than the other samples)
             let framed = (name, content, scale) => `<svg width="34" height="34" viewBox="-17 -17 34 34">` +
                 `<g class="pf-region-map-node pf-region-map-sec-0 pf-region-map-node-${name}" transform="scale(${scale})">` +
@@ -4006,13 +4042,14 @@ define([
                     `<circle cx="${-14 + i * 7}" cy="0" r="3" class="pf-region-map-sec-${level}" fill="currentColor"/>`).join('')),
                     'system color: 1.0 … 0.5 highsec, 0.4 … 0.1 lowsec, nullsec'],
                 ['Selected', svgIcon(dot('pf-region-map-sec-0 pf-region-map-node-active')), 'white pulsing ring: selected system (its details are below the map)'],
-                ['Pilots', svgIcon(dot('pf-region-map-sec-0', badge(2))), 'pill with a person and the count, top right: pilots with access to this map in that system'],
+                ['Pilots', svgIcon(dot('pf-region-map-sec-0', badge(2))), 'blue pill with a person, top right: pilots with access to this map flying in that system'],
+                ['Docked', svgIcon(dot('pf-region-map-sec-0', badge(2, true))), 'grey pill with a house, top left: pilots docked in a station or structure there'],
                 ['Jove', jove(),
                     'round frame with a vortex and an eye on top: Jove Observatory, Drifter wormholes can spawn here'],
                 ['Kills', kill(),
                     `red spiked ring: a player lost a ship, pod or structure here in the last ${RegionMap.killMaxAge / 60} min (zKillboard, ` +
                     'this region only). No ring does not mean safe'],
-                ['You', svgIcon(dot('pf-region-map-sec-0 pf-region-map-node-current', badge(3))), 'you are there: green rings go out from the pilots count, green outline around it, name in green'],
+                ['You', svgIcon(dot('pf-region-map-sec-0 pf-region-map-node-current', badge(3))), 'you are there: green rings go out from your pilots count, green outline around it, name in green'],
                 // scans
                 ['Scanned', svgIcon(iconDot('pf-region-map-scan-fresh', 'scan')), `bright: signatures pasted in the last ${RegionMap.scanFreshAge / 3600}h`],
                 ['', svgIcon(iconDot('pf-region-map-scan-aging', 'scan')), `slightly dimmed: scanned in the last ${RegionMap.scanRecentAge / 3600}h`],
@@ -4186,6 +4223,8 @@ define([
     RegionMap.restoreIconPath = 'M14 2 9.5 6.5M9 2.5V7h4.5M2 14l4.5-4.5M2.5 9H7v4.5';  // ... maximized: arrows in to the center
     RegionMap.systemSpacing = 70;                                   // px between neighbouring systems
     RegionMap.dotRadius = 14;                                       // base dot radius (drawing units), scaled by getNodeScale()
+    RegionMap.badgeHeight = 14;                                     // pilots badges, dot units
+    RegionMap.badgePosition = {x: RegionMap.dotRadius - 5, y: -RegionMap.dotRadius - 1};   // inner end of the pill, mirrored when docked
     RegionMap.joveRadius = RegionMap.dotRadius + 3;                 // Jove Observatory frame ring: the dot obstacle of names and stubs, inside the selected ring (+4)
     RegionMap.joveEye = {w: 4.2, h: 3.6};                           // eye on top of the frame: half width, lens height
     RegionMap.killWideRadius = RegionMap.joveRadius + 3.5;         // kill frame ring around the Jove frame or the selected ring
