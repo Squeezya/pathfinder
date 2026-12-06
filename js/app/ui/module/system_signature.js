@@ -2403,9 +2403,6 @@ define([
                     deleteConnection: lazyDelete
                 };
 
-                // "disable" lazy update icon -> prevents accidental removal for next paste #724
-                $(this.getLazyUpdateToggleElement()).toggleClass('active', false);
-
                 this.updateSignatureTableByClipboard(
                     this.getDataTableInstance(this._systemData.mapId, this._systemData.id, 'primary'),
                     clipboard,
