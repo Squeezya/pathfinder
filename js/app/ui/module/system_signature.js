@@ -541,6 +541,11 @@ define([
                         },
                         action: function(e, tableApi, node, config){
                             $(node).toggleClass('active');
+                            SystemSignatureModule.lazyDeleteActive = $(node).hasClass('active');
+                        },
+                        init: function(tableApi, node, config){
+                            // keep the user's choice when the module is rebuilt for another system
+                            $(node).toggleClass('active', SystemSignatureModule.lazyDeleteActive);
                         }
                     }
                 ]
@@ -3485,6 +3490,8 @@ define([
         sigInfoCountSigDeleteId: 'pf-sig-info-count-sig-delete',                // id for "signature delete" counter
         sigInfoCountConDeleteId: 'pf-sig-info-count-con-delete'                 // id for "connection delete" counter
     };
+
+    SystemSignatureModule.lazyDeleteActive = false;                                 // "lazy delete" toggle state, kept across systems
 
     return SystemSignatureModule;
 });
