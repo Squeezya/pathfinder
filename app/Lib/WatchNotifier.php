@@ -442,8 +442,9 @@ class WatchNotifier {
             if(!hash_equals($entry['hash'], self::hashCode(trim($code)))){
                 return false;
             }
+            $verified = $rule->markDmVerified($entry['userId']);
             $f3->clear($key);
-            return true;
+            return $verified;
         });
     }
 
