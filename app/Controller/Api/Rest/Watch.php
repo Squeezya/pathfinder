@@ -10,6 +10,15 @@ use Exodus4D\Pathfinder\Model\Pathfinder;
  */
 class Watch extends AbstractRestController {
 
+    #[\Override]
+    public function beforeroute(\Base $f3, array $params) : bool {
+        if(!WatchNotifier::ENABLED){
+            $f3->error(404);
+            return false;
+        }
+        return parent::beforeroute($f3, $params);
+    }
+
     /**
      * list own rules
      * dmEnabled: the server has a Discord bot token, rules can use a Discord user id
