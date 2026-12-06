@@ -289,6 +289,12 @@ define([
                     icon: 'fa-user',
                     group: 'userOptions',
                     action: 'ShowSettingsDialog'
+                },{
+                    type: 'button',
+                    label: 'Wormhole watch',
+                    icon: 'fa-bell',
+                    btnType: 'info',
+                    action: 'ShowWatchDialog'
                 }, document.fullscreenEnabled ? {
                     type: 'button',
                     id: Util.config.menuButtonFullScreenId,
@@ -768,6 +774,9 @@ define([
                             break;
                         case 'ShowSettingsDialog':
                             $.fn.showSettingsDialog();
+                            break;
+                        case 'ShowWatchDialog':
+                            requirejs(['dialog/watch'], () => $.fn.showWatchDialog());
                             break;
                         case 'Fullscreen':
                             toggleFullScreen(document.body);

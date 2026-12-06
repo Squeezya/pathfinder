@@ -260,6 +260,7 @@ class SystemSignatureModel extends AbstractMapTrackingModel {
     public function afterInsertEvent($self, $pkeys): void{
         $self->logActivity('signatureCreate');
         $self->syncConnectionMass();
+        \Exodus4D\Pathfinder\Lib\WatchNotifier::onSignatureSaved($self);
     }
 
     /**
@@ -300,6 +301,7 @@ class SystemSignatureModel extends AbstractMapTrackingModel {
     public function afterUpdateEvent($self, $pkeys): void{
         $self->logActivity('signatureUpdate');
         $self->syncConnectionMass();
+        \Exodus4D\Pathfinder\Lib\WatchNotifier::onSignatureSaved($self);
     }
 
     /**

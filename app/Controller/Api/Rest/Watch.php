@@ -1,0 +1,126 @@
+<?php
+
+namespace Exodus4D\Pathfinder\Controller\Api\Rest;
+
+use Exodus4D\Pathfinder\Lib\WatchNotifier;
+use Exodus4D\Pathfinder\Model\Pathfinder;
+
+/**
+ * wormhole watch rules of the active character
+ */
+class Watch extends AbstractRestController {
+
+    /**
+     * list own rules
+     */
+    public function get(\Base $f3) : void {
+        $character = $this->getCharacter();
+        $this->out($character ? Pathfinder\WatchModel::getByCharacter($character) : []);
+    }
+
+    /**
+     * create rule
+     */
+    public function put(\Base $f3) : void {
+        $character = $this->getCharacter();
+        if(!$character){
+            $this->fail($f3, 401, 'Not logged in');
+            return;
+        }
+
+        $count = count(Pathfinder\WatchModel::getByCharacter($character));
+        if($count >= Pathfinder\WatchModel::MAX_RULES_PER_CHARACTER){
+            $this->fail($f3, 400, 'Maximum of ' . Pathfinder\WatchModel::MAX_RULES_PER_CHARACTER . ' rules reached');
+            return;
+        }
+
+        /** @var Pathfinder\WatchModel $rule */
+        $rule = Pathfinder\AbstractPathfinderModel::getNew('WatchModel');
+        $rule->characterId = $character;
+        $this->saveRule($f3, $rule, $this->getRequestData($f3), true);
+    }
+
+    /**
+     * update own rule
+     */
+    public function patch(\Base $f3, array $params) : void {
+        if($rule = $this->getOwnRule((int)($params['id'] ?? 0))){
+            $this->saveRule($f3, $rule, $this->getRequestData($f3), false);
+        }else{
+            $this->fail($f3, 404, 'Rule not found');
+        }
+    }
+
+    public function delete(\Base $f3, array $params) : void {
+        $deleted = [];
+        if(($rule = $this->getOwnRule((int)($params['id'] ?? 0))) && $rule->erase()){
+            $deleted[] = (int)$params['id'];
+        }
+        $this->out($deleted);
+    }
+
+    /**
+     * send a test message to the webhook of a rule
+     */
+    public function post(\Base $f3, array $params) : void {
+        $rule = $this->getOwnRule((int)($params['id'] ?? 0));
+        $this->out(['success' => $rule && WatchNotifier::sendTest($rule->getWebhookUrl(), (string)$rule->name)]);
+    }
+
+    private function getOwnRule(int $id) : ?Pathfinder\WatchModel {
+        $character = $this->getCharacter();
+        if($id > 0 && $character){
+            /** @var Pathfinder\WatchModel $rule */
+            $rule = Pathfinder\AbstractPathfinderModel::getNew('WatchModel');
+            $rule->getById($id);
+            if(!$rule->dry() && $rule->hasAccess($character)){
+                return $rule;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * @param array<string, mixed> $data
+     */
+    private function saveRule(\Base $f3, Pathfinder\WatchModel $rule, array $data, bool $isNew) : void {
+        if(array_key_exists('name', $data)){
+            $rule->name = mb_substr(trim((string)$data['name']), 0, 100);
+        }
+        if(array_key_exists('active', $data)){
+            $rule->active = (bool)$data['active'];
+        }
+        if(array_key_exists('criteria', $data)){
+            $rule->setCriteria((array)$data['criteria']);
+        }
+
+        // empty on update: keep the stored webhook
+        $webhook = trim((string)($data['webhook'] ?? ''));
+        if($webhook !== ''){
+            if(!Pathfinder\WatchModel::isValidWebhookUrl($webhook)){
+                $this->fail($f3, 400, 'Not a Discord webhook URL');
+                return;
+            }
+            $rule->setWebhookUrl($webhook);
+        }elseif($isNew){
+            $this->fail($f3, 400, 'A Discord webhook URL is required');
+            return;
+        }
+
+        if($isNew && (string)$rule->name === ''){
+            $rule->name = 'Wormhole watch';
+        }
+        if(!$rule->getCriteria()){
+            $this->fail($f3, 400, 'Select at least one criterion');
+            return;
+        }
+
+        $rule->save();
+        $this->out($rule->getData());
+    }
+
+    private function fail(\Base $f3, int $code, string $message) : void {
+        $f3->status($code);
+        $this->out(['error' => $message]);
+    }
+}

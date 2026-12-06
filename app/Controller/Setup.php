@@ -131,6 +131,7 @@ class Setup extends Controller {
                 'Model\Pathfinder\ConnectionModel',
                 'Model\Pathfinder\ConnectionLogModel',
                 'Model\Pathfinder\SystemSignatureModel',
+                'Model\Pathfinder\WatchModel',
 
                 'Model\Pathfinder\ActivityLogModel',
 
