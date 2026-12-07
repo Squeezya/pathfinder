@@ -596,10 +596,19 @@ define([
                         action: function(e, tableApi, node, config){
                             $(node).toggleClass('active');
                             SystemSignatureModule.lazyDeleteActive = $(node).hasClass('active');
+                            Util.getLocalStore('character').setItem(`${Util.getCurrentCharacterId()}.lazyDeleteSignatures`, SystemSignatureModule.lazyDeleteActive);
                         },
                         init: function(tableApi, node, config){
                             // keep the user's choice when the module is rebuilt for another system
                             $(node).toggleClass('active', SystemSignatureModule.lazyDeleteActive);
+
+                            // restore the choice saved for this character (survives a page reload)
+                            Util.getLocalStore('character').getItem(Util.getCurrentCharacterId()).then(data => {
+                                if(data && typeof data.lazyDeleteSignatures === 'boolean'){
+                                    SystemSignatureModule.lazyDeleteActive = data.lazyDeleteSignatures;
+                                    $(node).toggleClass('active', SystemSignatureModule.lazyDeleteActive);
+                                }
+                            });
                         }
                     }
                 ]
