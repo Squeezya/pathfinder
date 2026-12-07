@@ -53,6 +53,7 @@ define([
 
         headFollowClass: 'pf-head-follow',                                      // class for 'follow' toggle buttons
         headProgramStatusClass: 'pf-head-program-status',                       // class for "program status" notification
+        headEsiLimitClass: 'pf-head-esi-limit',                                 // class for "ESI rate limit" indicator
 
         headMaxLocationHistoryBreadcrumbs: 3,                                   // max breadcrumb count for character log history
 
@@ -590,6 +591,11 @@ define([
             // program status
             $('.' + config.headProgramStatusClass).on('click', () => {
                 Util.triggerMenuAction(document, 'ShowTaskManager');
+            });
+
+            document.addEventListener('pf:esiLimits', e => {
+                esiLimitGroups.set(e.detail.group, e.detail);
+                renderEsiLimit();
             });
 
             // tracking toggle
@@ -1148,6 +1154,51 @@ define([
         }
 
         return Promise.all(updateTasks);
+    };
+
+    let esiLimitGroups = new Map();
+    let esiLimitTimer = null;
+
+    /**
+     * show the ESI rate limit of the group closest to its limit in the header
+     * -> groups are published by the killboard module as {group, text, ratio, pausedUntil}
+     */
+    let renderEsiLimit = () => {
+        // a 429 entry is only valid while its pause lasts, healthy responses replace it with pausedUntil 0
+        esiLimitGroups.forEach((entry, group) => {
+            if(entry.pausedUntil && entry.pausedUntil <= Date.now()){
+                esiLimitGroups.delete(group);
+            }
+        });
+
+        let entries = Array.from(esiLimitGroups.values());
+        if(!entries.length){
+            $('.' + config.headEsiLimitClass).hide();
+            return;
+        }
+
+        let now = Date.now();
+        let paused = entries.reduce((max, entry) => Math.max(max, entry.pausedUntil), 0);
+        let worst = entries.reduce((min, entry) => entry.ratio < min.ratio ? entry : min);
+        let isPaused = paused > now;
+
+        let textClass = 'txt-color-green';
+        if(isPaused || worst.ratio <= 0.05){
+            textClass = 'txt-color-red';
+        }else if(worst.ratio <= 0.25){
+            textClass = 'txt-color-orange';
+        }
+
+        let el = $('.' + config.headEsiLimitClass);
+        el.removeClass('txt-color-green txt-color-orange txt-color-red').addClass(textClass)
+            .attr('title', 'ESI rate limit, as of the last response\n' + entries.map(entry => entry.group + ': ' + entry.text).join('\n'))
+            .show();
+        el.find('span').text(isPaused ? 'paused ' + Math.ceil((paused - now) / 1000) + 's' : worst.text);
+
+        clearTimeout(esiLimitTimer);
+        if(isPaused){
+            esiLimitTimer = setTimeout(renderEsiLimit, 1000);
+        }
     };
 
     /**
