@@ -68,7 +68,9 @@ define([
         request(url){
             return new Promise((resolve, reject) => {
                 let handleResponse = response => {
-                    SystemKillboardModule.reportEsiLimits(response);
+                    if(response.url.startsWith('https://esi.evetech.net/')){
+                        SystemKillboardModule.reportEsiLimits(response);
+                    }
                     return response.json()
                         .then((json) => {
                             if(!response.ok){
@@ -1046,14 +1048,20 @@ define([
                 let value = parseInt(response.headers.get(name));
                 return isNaN(value) ? null : value;
             };
-            let detail = {
-                group: response.headers.get('X-Ratelimit-Group') || 'ESI',
-                remaining: num('X-Ratelimit-Remaining'),
-                limit: num('X-Ratelimit-Limit'),
-                errorRemaining: num('X-Esi-Error-Limit-Remain'),
-                pausedUntil: response.status === 429 ? Date.now() + (num('Retry-After') || 60) * 1000 : 0
-            };
-            if(detail.remaining === null && detail.errorRemaining === null && !detail.pausedUntil){
+            let remaining = num('X-Ratelimit-Remaining');
+            let limit = num('X-Ratelimit-Limit');
+            let errorRemaining = num('X-Esi-Error-Limit-Remain');
+            let pausedUntil = response.status === 429 ? Date.now() + (num('Retry-After') || 60) * 1000 : 0;
+
+            let detail = {group: response.headers.get('X-Ratelimit-Group') || 'ESI', pausedUntil: pausedUntil};
+            if(remaining !== null){
+                Object.assign(detail, {text: remaining + (limit ? '/' + limit : ''), ratio: limit ? remaining / limit : 1});
+            }else if(errorRemaining !== null){
+                // the error budget of ESI is 100
+                Object.assign(detail, {text: errorRemaining + '/100 errors', ratio: errorRemaining / 100});
+            }else if(pausedUntil){
+                Object.assign(detail, {text: 'rate limited', ratio: 0});
+            }else{
                 return;
             }
             document.dispatchEvent(new CustomEvent('pf:esiLimits', {detail: detail}));

@@ -585,7 +585,10 @@ define([
                 Util.triggerMenuAction(document, 'ShowTaskManager');
             });
 
-            document.addEventListener('pf:esiLimits', e => updateEsiLimit(e.detail));
+            document.addEventListener('pf:esiLimits', e => {
+                esiLimitGroups.set(e.detail.group, e.detail);
+                renderEsiLimit();
+            });
 
             // tracking toggle
             let mapTrackingCheckbox = $('#' + Util.config.headMapTrackingId);
@@ -1133,48 +1136,36 @@ define([
     let esiLimitTimer = null;
 
     /**
-     * show the ESI rate limit of the most used group in the header
-     * @param limits {{group: string, remaining: ?number, limit: ?number, errorRemaining: ?number, pausedUntil: number}|undefined}
+     * show the ESI rate limit of the group closest to its limit in the header
+     * -> groups are published by the killboard module as {group, text, ratio, pausedUntil}
      */
-    let updateEsiLimit = limits => {
-        if(limits){
-            let hasRate = limits.remaining !== null;
-            let hasErrors = limits.errorRemaining !== null;
-            esiLimitGroups.set(limits.group, {
-                text: hasRate ?
-                    limits.remaining + (limits.limit ? '/' + limits.limit : '') :
-                    (hasErrors ? limits.errorRemaining + '/100 errors' : 'rate limited'),
-                ratio: hasRate && limits.limit ? limits.remaining / limits.limit : (hasErrors ? limits.errorRemaining / 100 : 0),
-                pausedUntil: limits.pausedUntil
-            });
-        }
-
-        let now = Date.now();
-        let paused = 0;
-        let worst = null;
-        let lines = [];
-        esiLimitGroups.forEach((entry, group) => {
-            paused = Math.max(paused, entry.pausedUntil);
-            lines.push(group + ': ' + entry.text);
-            if(!worst || entry.ratio < worst.ratio){
-                worst = entry;
-            }
-        });
-        if(!worst){
+    let renderEsiLimit = () => {
+        let entries = Array.from(esiLimitGroups.values());
+        if(!entries.length){
             return;
         }
 
+        let now = Date.now();
+        let paused = entries.reduce((max, entry) => Math.max(max, entry.pausedUntil), 0);
+        let worst = entries.reduce((min, entry) => entry.ratio < min.ratio ? entry : min);
         let isPaused = paused > now;
-        let textClass = isPaused || worst.ratio <= 0.05 ? 'txt-color-red' : (worst.ratio <= 0.25 ? 'txt-color-orange' : 'txt-color-green');
+
+        let textClass = 'txt-color-green';
+        if(isPaused || worst.ratio <= 0.05){
+            textClass = 'txt-color-red';
+        }else if(worst.ratio <= 0.25){
+            textClass = 'txt-color-orange';
+        }
+
         let el = $('.' + config.headEsiLimitClass);
         el.removeClass('txt-color-green txt-color-orange txt-color-red').addClass(textClass)
-            .attr('title', 'ESI rate limit, as of the last response\n' + lines.join('\n'))
+            .attr('title', 'ESI rate limit, as of the last response\n' + entries.map(entry => entry.group + ': ' + entry.text).join('\n'))
             .show();
         el.find('span').text(isPaused ? 'paused ' + Math.ceil((paused - now) / 1000) + 's' : worst.text);
 
         clearTimeout(esiLimitTimer);
         if(isPaused){
-            esiLimitTimer = setTimeout(() => updateEsiLimit(), 1000);
+            esiLimitTimer = setTimeout(renderEsiLimit, 1000);
         }
     };
 
