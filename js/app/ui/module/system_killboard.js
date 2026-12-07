@@ -68,6 +68,7 @@ define([
         request(url){
             return new Promise((resolve, reject) => {
                 let handleResponse = response => {
+                    SystemKillboardModule.reportEsiLimits(response);
                     return response.json()
                         .then((json) => {
                             if(!response.ok){
@@ -1025,6 +1026,7 @@ define([
             }
             try {
                 let resp = await fetch(`https://esi.evetech.net/latest/universe/systems/${systemId}/`);
+                SystemKillboardModule.reportEsiLimits(resp);
                 if(resp.ok){
                     let data = await resp.json();
                     let name = data.name || null;
@@ -1033,6 +1035,28 @@ define([
                 }
             } catch(e) { /* ignore — system ID fallback used in template */ }
             return null;
+        }
+
+        /**
+         * publish the ESI rate limit headers of a response we made anyway, the header shows them
+         * @param response
+         */
+        static reportEsiLimits(response){
+            let num = name => {
+                let value = parseInt(response.headers.get(name));
+                return isNaN(value) ? null : value;
+            };
+            let detail = {
+                group: response.headers.get('X-Ratelimit-Group') || 'ESI',
+                remaining: num('X-Ratelimit-Remaining'),
+                limit: num('X-Ratelimit-Limit'),
+                errorRemaining: num('X-Esi-Error-Limit-Remain'),
+                pausedUntil: response.status === 429 ? Date.now() + (num('Retry-After') || 60) * 1000 : 0
+            };
+            if(detail.remaining === null && detail.errorRemaining === null && !detail.pausedUntil){
+                return;
+            }
+            document.dispatchEvent(new CustomEvent('pf:esiLimits', {detail: detail}));
         }
 
         static getExcludedSystems(mapId){

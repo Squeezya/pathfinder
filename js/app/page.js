@@ -50,6 +50,7 @@ define([
 
         headActiveUsersClass: 'pf-head-active-users',                           // class for "active users" link
         headProgramStatusClass: 'pf-head-program-status',                       // class for "program status" notification
+        headEsiLimitClass: 'pf-head-esi-limit',                                 // class for "ESI rate limit" indicator
 
         headMaxLocationHistoryBreadcrumbs: 3,                                   // max breadcrumb count for character log history
 
@@ -583,6 +584,8 @@ define([
             $('.' + config.headProgramStatusClass).on('click', () => {
                 Util.triggerMenuAction(document, 'ShowTaskManager');
             });
+
+            document.addEventListener('pf:esiLimits', e => updateEsiLimit(e.detail));
 
             // tracking toggle
             let mapTrackingCheckbox = $('#' + Util.config.headMapTrackingId);
@@ -1124,6 +1127,55 @@ define([
         }
 
         return Promise.all(updateTasks);
+    };
+
+    let esiLimitGroups = new Map();
+    let esiLimitTimer = null;
+
+    /**
+     * show the ESI rate limit of the most used group in the header
+     * @param limits {{group: string, remaining: ?number, limit: ?number, errorRemaining: ?number, pausedUntil: number}|undefined}
+     */
+    let updateEsiLimit = limits => {
+        if(limits){
+            let hasRate = limits.remaining !== null;
+            let hasErrors = limits.errorRemaining !== null;
+            esiLimitGroups.set(limits.group, {
+                text: hasRate ?
+                    limits.remaining + (limits.limit ? '/' + limits.limit : '') :
+                    (hasErrors ? limits.errorRemaining + '/100 errors' : 'rate limited'),
+                ratio: hasRate && limits.limit ? limits.remaining / limits.limit : (hasErrors ? limits.errorRemaining / 100 : 0),
+                pausedUntil: limits.pausedUntil
+            });
+        }
+
+        let now = Date.now();
+        let paused = 0;
+        let worst = null;
+        let lines = [];
+        esiLimitGroups.forEach((entry, group) => {
+            paused = Math.max(paused, entry.pausedUntil);
+            lines.push(group + ': ' + entry.text);
+            if(!worst || entry.ratio < worst.ratio){
+                worst = entry;
+            }
+        });
+        if(!worst){
+            return;
+        }
+
+        let isPaused = paused > now;
+        let textClass = isPaused || worst.ratio <= 0.05 ? 'txt-color-red' : (worst.ratio <= 0.25 ? 'txt-color-orange' : 'txt-color-green');
+        let el = $('.' + config.headEsiLimitClass);
+        el.removeClass('txt-color-green txt-color-orange txt-color-red').addClass(textClass)
+            .attr('title', 'ESI rate limit, as of the last response\n' + lines.join('\n'))
+            .show();
+        el.find('span').text(isPaused ? 'paused ' + Math.ceil((paused - now) / 1000) + 's' : worst.text);
+
+        clearTimeout(esiLimitTimer);
+        if(isPaused){
+            esiLimitTimer = setTimeout(() => updateEsiLimit(), 1000);
+        }
     };
 
     /**
