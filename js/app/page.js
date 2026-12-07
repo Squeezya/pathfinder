@@ -1140,8 +1140,16 @@ define([
      * -> groups are published by the killboard module as {group, text, ratio, pausedUntil}
      */
     let renderEsiLimit = () => {
+        // a 429 entry is only valid while its pause lasts, healthy responses replace it with pausedUntil 0
+        esiLimitGroups.forEach((entry, group) => {
+            if(entry.pausedUntil && entry.pausedUntil <= Date.now()){
+                esiLimitGroups.delete(group);
+            }
+        });
+
         let entries = Array.from(esiLimitGroups.values());
         if(!entries.length){
+            $('.' + config.headEsiLimitClass).hide();
             return;
         }
 

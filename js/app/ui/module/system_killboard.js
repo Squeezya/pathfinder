@@ -1055,7 +1055,7 @@ define([
 
             let detail = {group: response.headers.get('X-Ratelimit-Group') || 'ESI', pausedUntil: pausedUntil};
             if(remaining !== null){
-                Object.assign(detail, {text: remaining + (limit ? '/' + limit : ''), ratio: limit ? remaining / limit : 1});
+                Object.assign(detail, {text: remaining + (limit ? '/' + limit : ''), ratio: limit ? remaining / limit : (remaining > 0 ? 1 : 0)});
             }else if(errorRemaining !== null){
                 // the error budget of ESI is 100
                 Object.assign(detail, {text: errorRemaining + '/100 errors', ratio: errorRemaining / 100});
