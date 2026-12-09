@@ -1637,6 +1637,7 @@ define([
                 // destination class ("C14", "C5", "H") and effect ("wolfRayet"): interesting wormholes, see getInterest()
                 let destClass = '';
                 let destEffect = '';
+                let destStatics = [];       // classes of the destination's statics ("C2", "H"), wormhole space only
                 if(whType){
                     type = whType.name;
                     to = whType.security || '?';
@@ -1674,6 +1675,8 @@ define([
                     if(other){
                         destClass = other.security || destClass;
                         destEffect = other.effect || '';
+                        destStatics = /^C\d+$/.test(destClass) ?
+                            (other.statics || []).map(name => Util.getObjVal(Init.wormholes, `${name}.security`)).filter(Boolean) : [];
                         to = (other.alias && other.alias !== other.name ? other.alias : other.name) || to;
                         if(other.security && other.security !== to){
                             typeTo = other.security;
@@ -1720,7 +1723,7 @@ define([
                     (whType && whType.size ? whType.size.label : '');
 
                 return {name: sig.name, connectionId: connection ? connection.id : null, scope: connection ? connection.scope : 'wh',
-                    preserveMass: connectionTypes.includes('preserve_mass'), to, destSystemId, eolMarked: eol, destClass, destEffect,
+                    preserveMass: connectionTypes.includes('preserve_mass'), to, destSystemId, eolMarked: eol, destClass, destEffect, destStatics,
                     type: [type, typeTo !== to ? typeTo : ''].filter(Boolean).join(' '), label, size,
                     mass: critical ? 'critical' : (reduced ? 'reduced' : 'stable'),
                     used: RegionMap.getTimeUsed(left, fullSec), timeEol: eol || (left > 0 && left < RegionMap.whEolTime),
@@ -3830,8 +3833,8 @@ define([
         /**
          * Discord markdown of a system's wormholes, e.g.
          *   **G-5EN2** wormholes
-         *   - `JRW-923` → C3 J130709 T458 · L · found <t:1795915927:R>
-         * one wormhole: "**G-5EN2** · `JRW-923` → C3 J130709 T458 · L · found <t:1795915927:R>"
+         *   - `JRW-923` → C3 J130709 T458 · L · statics C2, H · found <t:1795915927:R>
+         * one wormhole: "**G-5EN2** · `JRW-923` → C3 J130709 T458 · L · statics C2, H · found <t:1795915927:R>"
          * -> <t:unix:R>: Discord shows a live relative time ("2 hours ago"), no clock time, so the report
          *    stays right later without anyone doing the math
          * @param systemName
@@ -3861,7 +3864,7 @@ define([
          */
         static getWormholeReportLineSimple(row){
             let type = RegionMap.getReportType(row);
-            let parts = [row.size, row.born ? `found <t:${row.born}:R>` : ''].filter(Boolean);
+            let parts = [row.size, (row.destStatics || []).length ? `statics ${row.destStatics.join(', ')}` : '', row.born ? `found <t:${row.born}:R>` : ''].filter(Boolean);
             return `- ${row.name ? `\`${row.name.toUpperCase()}\` → ` : ''}${row.label}` +
                 `${type ? ` ${type}` : ''}${parts.length ? ' · ' + parts.join(' · ') : ''}`;
         }
