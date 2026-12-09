@@ -1637,7 +1637,7 @@ define([
                 // destination class ("C14", "C5", "H") and effect ("wolfRayet"): interesting wormholes, see getInterest()
                 let destClass = '';
                 let destEffect = '';
-                let destStatics = [];       // classes of the destination's statics ("C2", "H"), wormhole space only
+                let destStatics = [];       // classes of the destination's statics ("C2", "H"), only for unnamed J-systems (J123456)
                 if(whType){
                     type = whType.name;
                     to = whType.security || '?';
@@ -1675,7 +1675,7 @@ define([
                     if(other){
                         destClass = other.security || destClass;
                         destEffect = other.effect || '';
-                        destStatics = /^C\d+$/.test(destClass) ?
+                        destStatics = /^J\d/.test(other.name || '') ?
                             (other.statics || []).map(name => Util.getObjVal(Init.wormholes, `${name}.security`)).filter(Boolean) : [];
                         to = (other.alias && other.alias !== other.name ? other.alias : other.name) || to;
                         if(other.security && other.security !== to){
