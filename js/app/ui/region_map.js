@@ -3831,6 +3831,7 @@ define([
          * Discord markdown of a system's wormholes, e.g.
          *   **G-5EN2** wormholes
          *   - `JRW-923` → **C3 J130709** T458 · L · found <t:1795915927:R>
+         * one wormhole: "**G-5EN2** · `JRW-923` → **C3 J130709** T458 · L · found <t:1795915927:R>"
          * -> <t:unix:R>: Discord shows a live relative time ("2 hours ago"), no clock time, so the report
          *    stays right later without anyone doing the math
          * @param systemName
@@ -3838,7 +3839,9 @@ define([
          * @returns {string}
          */
         static getWormholeReport(systemName, rows){
-            return [`**${systemName}** wormholes`, ...rows.map(row => RegionMap.getWormholeReportLineSimple(row))].join('\n');
+            let lines = rows.map(row => RegionMap.getWormholeReportLineSimple(row));
+            // one wormhole: a single line, system name in front instead of a header
+            return lines.length === 1 ? `**${systemName}** · ${lines[0].replace(/^- /, '')}` : [`**${systemName}** wormholes`, ...lines].join('\n');
         }
 
         /**
