@@ -3828,17 +3828,40 @@ define([
         }
 
         /**
-         * Discord markdown of a system's wormholes, e.g.
-         *   **G-5EN2** wormholes
-         *   - `JRW-923` → **C3 J130709** T458 · L · 🟡 reduced · ⌛ <4h · found <t:1795915927:R> · closes max <t:1795973527:R>
-         * -> <t:unix:R>: Discord shows a live relative time ("2 hours ago", "in 14 hours"), no clock time, so the report
+         * Discord text of a system's wormholes, e.g.
+         *   G-5EN2 wormholes
+         *   JRW-923 → C3 J130709 T458 · L · found <t:1795915927:R>
+         * -> <t:unix:R>: Discord shows a live relative time ("2 hours ago"), no clock time, so the report
          *    stays right later without anyone doing the math
          * @param systemName
          * @param rows      getWormholes() rows
          * @returns {string}
          */
         static getWormholeReport(systemName, rows){
-            return [`**${systemName}** wormholes`, ...rows.map(row => RegionMap.getWormholeReportLine(row))].join('\n');
+            return [`${systemName} wormholes`, ...rows.map(row => RegionMap.getWormholeReportLineSimple(row))].join('\n');
+        }
+
+        /**
+         * type without what the label already says ("K162 C3" next to "C3 J130709" -> "K162")
+         * @param row       getWormholes() row
+         * @returns {string}
+         */
+        static getReportType(row){
+            let labelWords = row.label.split(' ');
+            return (row.type || '').split(' ').filter(word => word && !labelWords.includes(word)).join(' ');
+        }
+
+        /**
+         * one wormhole of the system report: "JRW-923 → C3 J130709 T458 · L · found <t:..:R>"
+         * @param row       getWormholes() row
+         * @returns {string}
+         */
+        static getWormholeReportLineSimple(row){
+            let type = RegionMap.getReportType(row);
+            let parts = [row.size, row.born ? `found <t:${row.born}:R>` : ''].filter(Boolean);
+            let name = row.name ? row.name.toUpperCase().replace(/[\\_*~|`]/g, '\\$&') : '';  // no Discord markdown
+            return `${name ? `${name} → ` : ''}${row.label}` +
+                `${type ? ` ${type}` : ''}${parts.length ? ' · ' + parts.join(' · ') : ''}`;
         }
 
         /**
@@ -3882,9 +3905,7 @@ define([
                 parts.push('closed?');
             }
             parts = parts.filter(Boolean);
-            // type without what the label already says ("K162 C3" next to "C3 J130709" -> "K162")
-            let labelWords = row.label.split(' ');
-            let type = (row.type || '').split(' ').filter(word => word && !labelWords.includes(word)).join(' ');
+            let type = RegionMap.getReportType(row);
             return `- ${row.name ? `\`${row.name.toUpperCase()}\` → ` : ''}**${row.label}**` +
                 `${type ? ` ${type}` : ''}${parts.length ? ' · ' + parts.join(' · ') : ''}`;
         }
