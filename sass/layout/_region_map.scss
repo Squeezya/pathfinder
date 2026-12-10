@@ -643,10 +643,6 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
       &:empty {
         display: none;
       }
-
-      &.pf-region-map-label-scan-never {
-        fill: $wh-eol;
-      }
     }
 
     // selected on the map (system modules below show this system)

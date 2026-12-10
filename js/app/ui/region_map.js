@@ -2902,17 +2902,11 @@ define([
                     el.classList.toggle(`pf-region-map-scan-${level}`, level === scanLevel);
                 }
 
-                // second label line: signatures still to scan, "never scanned" for a mapped system without any -------
+                // second label line: signatures still to scan ---------------------------------------------------------
                 let signatureSummary = Util.getObjVal(mapData.systems.get(systemId) || {}, 'signatureSummary');
                 let toScan = signatureSummary ? signatureSummary.unknown || 0 : 0;
-                let scanText = '';
-                let neverScanned = false;
-                if(!node.border && !node.system.extra && this.isFeatureShown('scanAge') && mapData.systems.has(systemId)){
-                    neverScanned = !lastScanned && !(signatureSummary && signatureSummary.total);
-                    scanText = neverScanned ? 'never scanned' : toScan ? `${toScan} to scan` : '';
-                }
-                node.scanLabelEl.textContent = scanText;
-                node.scanLabelEl.classList.toggle('pf-region-map-label-scan-never', neverScanned);
+                let showScan = toScan && !node.border && !node.system.extra && this.isFeatureShown('scanAge');
+                node.scanLabelEl.textContent = showScan ? `${toScan} to scan` : '';
                 let siteRows = [];
                 let systemData = mapData.systems.get(systemId);
                 for(let group of RegionMap.siteGroups){
