@@ -110,7 +110,7 @@ define([
                 // could also be an empty array!
                 return Promise.resolve(result);
             }else{
-                return new Promise(resolve => {
+                return new Promise((resolve, reject) => {
                     $(this.moduleElement).showLoadingAnimation();
 
                     // get kills within the last 24h
@@ -131,6 +131,7 @@ define([
                     }).then(result => resolve(result)).catch(e => {
                         console.error(e);
                         this.showNotify({title: 'Data fetch() from zKillboard failed', text: e, type: 'error'});
+                        reject(e);
                     });
                 });
             }
@@ -175,12 +176,13 @@ define([
 
             // show "historic" killmails
             if(this._dataPromise instanceof Promise){
+                // needed by live kills too, even if the history request fails
+                this._killboardLabelEl = this.newLabelElement('recent kills within the last hour', [
+                    'label-warning', this._config.labelRecentKillsClass, 'hidden'
+                ]);
+
                 this._dataPromise
                     .then(result => {
-                        this._killboardLabelEl = this.newLabelElement('recent kills within the last hour', [
-                            'label-warning', this._config.labelRecentKillsClass, 'hidden'
-                        ]);
-
                         if(result.length){
                             // kills found
                             this._killboardEl = document.createElement('ul');
@@ -207,6 +209,9 @@ define([
                 })
                 .catch(e => {
                     console.error(e);
+                    this._bodyEl.append(
+                        this.newLabelElement('Could not load kills from zKillboard, select the system again to retry', ['label-danger'])
+                    );
                 });
             }
         }
