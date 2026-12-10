@@ -494,12 +494,41 @@ define([
             // -> click a header row to collapse/expand its group. Collapsed groups are stored per character
             let collapsedGroups = new Set();
             let collapsedGroupsKey = 'collapsedSignatureGroups';
+            // collapsed groups shown anyway while searching, because they hold the only matches
+            let searchResultKey = JSON.stringify(['', []]);
+            let searchExpandedGroups = new Set();
+            let isGroupCollapsed = groupId => collapsedGroups.has(groupId) && !searchExpandedGroups.has(groupId);
+            // hidden signatures should not be part of a "delete selected" action
+            let deselectGroup = groupId => tableApi.rows((idx, data) => (parseInt(data.groupId) || 0) === groupId).deselect();
+
+            // fires after filtering, but before the table gets drawn
+            tableApi.on('search.dt', () => {
+                let term = tableApi.search();
+                let matches = term ? tableApi.rows({search: 'applied'}).data().toArray() : [];
+                let matchedGroups = [...new Set(matches.map(data => parseInt(data.groupId) || 0))].sort();
+
+                // also fires on every redraw -> only react to new results, so groups can still be collapsed by hand
+                let resultKey = JSON.stringify([term, matchedGroups]);
+                if(resultKey === searchResultKey){
+                    return;
+                }
+                searchResultKey = resultKey;
+
+                let previousGroups = searchExpandedGroups;
+                let onlyCollapsed = matchedGroups.every(groupId => collapsedGroups.has(groupId));
+                searchExpandedGroups = new Set(onlyCollapsed ? matchedGroups : []);
+                previousGroups.forEach(groupId => {
+                    if(isGroupCollapsed(groupId)){
+                        deselectGroup(groupId);
+                    }
+                });
+            });
 
             new $.fn.dataTable.RowGroup(tableApi, {
                 dataSrc: 'groupId',
                 startRender: (rows, groupId) => {
                     groupId = parseInt(groupId) || 0;
-                    let collapsed = collapsedGroups.has(groupId);
+                    let collapsed = isGroupCollapsed(groupId);
 
                     // hide/show signature rows of this group (and their "Responsive" child rows)
                     rows.nodes().each(rowEl => {
@@ -524,12 +553,13 @@ define([
 
             $(primaryTableEl).on('click', 'tr.' + module._config.sigTableGroupRowClass, function(){
                 let groupId = parseInt(this.dataset.groupId) || 0;
-                if(collapsedGroups.has(groupId)){
-                    collapsedGroups.delete(groupId);
-                }else{
+                let collapse = !isGroupCollapsed(groupId);
+                searchExpandedGroups.delete(groupId);
+                if(collapse){
                     collapsedGroups.add(groupId);
-                    // hidden signatures should not be part of a "delete selected" action
-                    tableApi.rows((idx, data) => (parseInt(data.groupId) || 0) === groupId).deselect();
+                    deselectGroup(groupId);
+                }else{
+                    collapsedGroups.delete(groupId);
                 }
                 Util.getLocalStore('character').setItem(`${Util.getCurrentCharacterId()}.${collapsedGroupsKey}`, [...collapsedGroups]);
                 tableApi.draw(false);
