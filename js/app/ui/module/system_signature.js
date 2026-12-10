@@ -495,7 +495,7 @@ define([
             let collapsedGroups = new Set();
             let collapsedGroupsKey = 'collapsedSignatureGroups';
             // collapsed groups shown anyway while searching, because they hold the only matches
-            let searchTerm = '';
+            let searchResultKey = JSON.stringify(['', []]);
             let searchExpandedGroups = new Set();
             let isGroupCollapsed = groupId => collapsedGroups.has(groupId) && !searchExpandedGroups.has(groupId);
             // hidden signatures should not be part of a "delete selected" action
@@ -503,21 +503,20 @@ define([
 
             // fires after filtering, but before the table gets drawn
             tableApi.on('search.dt', () => {
-                // also fires on every redraw -> only react to a new term, so groups can still be collapsed by hand
-                if(tableApi.search() === searchTerm){
+                let term = tableApi.search();
+                let matches = term ? tableApi.rows({search: 'applied'}).data().toArray() : [];
+                let matchedGroups = [...new Set(matches.map(data => parseInt(data.groupId) || 0))].sort();
+
+                // also fires on every redraw -> only react to new results, so groups can still be collapsed by hand
+                let resultKey = JSON.stringify([term, matchedGroups]);
+                if(resultKey === searchResultKey){
                     return;
                 }
-                searchTerm = tableApi.search();
+                searchResultKey = resultKey;
 
                 let previousGroups = searchExpandedGroups;
-                searchExpandedGroups = new Set();
-                if(searchTerm){
-                    let matches = tableApi.rows({search: 'applied'}).data().toArray();
-                    let matchedGroups = matches.map(data => parseInt(data.groupId) || 0);
-                    if(matchedGroups.every(groupId => collapsedGroups.has(groupId))){
-                        searchExpandedGroups = new Set(matchedGroups);
-                    }
-                }
+                let onlyCollapsed = matchedGroups.every(groupId => collapsedGroups.has(groupId));
+                searchExpandedGroups = new Set(onlyCollapsed ? matchedGroups : []);
                 previousGroups.forEach(groupId => {
                     if(isGroupCollapsed(groupId)){
                         deselectGroup(groupId);
