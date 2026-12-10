@@ -1043,6 +1043,15 @@ define([
                     regionEl.textContent = system.region.name;
                     labelBlockEl.append(regionEl);
                 }
+                // signatures still to scan (text set by drawOverlays())
+                let scanEl = svgEl('text', {
+                    class: 'pf-region-map-label pf-region-map-label-scan',
+                    y: RegionMap.dotRadius + (node.border || system.extra ? 36 : 25),
+                    'text-anchor': 'middle'
+                });
+                scanEl.style.display = 'none';
+                labelBlockEl.append(scanEl);
+                node.scanLabelEl = scanEl;
                 node.labelBlockEl = labelBlockEl;
 
                 // wormhole icon inside the dot (shown by drawOverlays())
@@ -2893,6 +2902,19 @@ define([
                 for(let level of RegionMap.scanLevels){
                     el.classList.toggle(`pf-region-map-scan-${level}`, level === scanLevel);
                 }
+
+                // second label line: signatures still to scan, "never scanned" for a mapped system without any -------
+                let signatureSummary = Util.getObjVal(mapData.systems.get(systemId) || {}, 'signatureSummary');
+                let toScan = signatureSummary ? signatureSummary.unknown || 0 : 0;
+                let scanText = '';
+                let neverScanned = false;
+                if(!node.border && mapData.systems.has(systemId)){
+                    neverScanned = !lastScanned && !(signatureSummary && signatureSummary.total);
+                    scanText = neverScanned ? 'never scanned' : toScan ? `${toScan} to scan` : '';
+                }
+                node.scanLabelEl.textContent = scanText;
+                node.scanLabelEl.style.display = scanText ? '' : 'none';
+                node.scanLabelEl.classList.toggle('pf-region-map-label-scan-never', neverScanned);
                 let siteRows = [];
                 let systemData = mapData.systems.get(systemId);
                 for(let group of RegionMap.siteGroups){
