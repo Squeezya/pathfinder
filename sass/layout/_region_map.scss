@@ -635,6 +635,20 @@ $time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, 
       transform-origin: center;
     }
 
+    // signatures still to scan: under the name, same visibility rules as the name (after the current system's name color)
+    .pf-region-map-label.pf-region-map-label-scan {
+      font-size: 9px;
+      fill: colors.$orange;
+
+      &:empty {
+        display: none;
+      }
+
+      &.pf-region-map-label-scan-never {
+        fill: $wh-eol;
+      }
+    }
+
     // selected on the map (system modules below show this system)
     // selected: white ring with a small gap around the dot (hover: white border on the dot itself)
     // -> easy to find: the dot fades to light grey and back, the ring breathes a little
