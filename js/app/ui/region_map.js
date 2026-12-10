@@ -1046,10 +1046,9 @@ define([
                 // signatures still to scan (text set by drawOverlays())
                 let scanEl = svgEl('text', {
                     class: 'pf-region-map-label pf-region-map-label-scan',
-                    y: RegionMap.dotRadius + (node.border || system.extra ? 36 : 25),
+                    y: RegionMap.dotRadius + 25,
                     'text-anchor': 'middle'
                 });
-                scanEl.style.display = 'none';
                 labelBlockEl.append(scanEl);
                 node.scanLabelEl = scanEl;
                 node.labelBlockEl = labelBlockEl;
@@ -2908,12 +2907,11 @@ define([
                 let toScan = signatureSummary ? signatureSummary.unknown || 0 : 0;
                 let scanText = '';
                 let neverScanned = false;
-                if(!node.border && mapData.systems.has(systemId)){
+                if(!node.border && !node.system.extra && this.isFeatureShown('scanAge') && mapData.systems.has(systemId)){
                     neverScanned = !lastScanned && !(signatureSummary && signatureSummary.total);
                     scanText = neverScanned ? 'never scanned' : toScan ? `${toScan} to scan` : '';
                 }
                 node.scanLabelEl.textContent = scanText;
-                node.scanLabelEl.style.display = scanText ? '' : 'none';
                 node.scanLabelEl.classList.toggle('pf-region-map-label-scan-never', neverScanned);
                 let siteRows = [];
                 let systemData = mapData.systems.get(systemId);
