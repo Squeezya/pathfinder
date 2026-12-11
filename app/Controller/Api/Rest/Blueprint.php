@@ -23,6 +23,12 @@ class Blueprint extends AbstractRestController {
      * @throws \Exception
      */
     public function get(\Base $f3) : void {
+        if(array_diff(self::REQUIRED_SCOPES, self::getScopesByAuthType())){
+            // logging in again would not help
+            $this->out(['error' => 'Blueprint prices are not enabled on this server: the ESI scopes ' . implode(' and ', self::REQUIRED_SCOPES) . ' are missing.']);
+            return;
+        }
+
         $character = $this->getCharacter();
 
         if(!$character || array_diff(self::REQUIRED_SCOPES, (array)$character->get('esiScopes'))){
@@ -105,17 +111,14 @@ class Blueprint extends AbstractRestController {
 
         if(!$f3->exists($cacheKey, $inventory)){
             $client = new CharacterInventoryClient($accessToken);
-            $assets = $client->getPages('characters/' . $characterId . '/assets/');
-            $blueprints = $client->getPages('characters/' . $characterId . '/blueprints/');
-
-            // asset lists can be large, only cache what groupCopies() reads
-            $fields = array_flip(['item_id', 'location_id', 'type_id', 'is_blueprint_copy']);
+            // asset lists can be large, only keep what groupCopies() reads
+            $assets = $client->getPages('characters/' . $characterId . '/assets/',
+                ['item_id', 'location_id', 'type_id', 'is_blueprint_copy']);
+            $blueprints = $client->getPages('characters/' . $characterId . '/blueprints/',
+                ['item_id', 'location_id', 'type_id', 'runs', 'material_efficiency', 'time_efficiency']);
 
             $inventory = [
-                'assets'        => array_column(array_map(
-                    fn(array $asset) : array => array_intersect_key($asset, $fields),
-                    $assets['data']
-                ), null, 'item_id'),
+                'assets'        => array_column($assets['data'], null, 'item_id'),
                 'blueprints'    => array_column($blueprints['data'], null, 'item_id')
             ];
 

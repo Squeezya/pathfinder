@@ -12,15 +12,18 @@ class BlueprintPrices {
 
     const SNAPSHOT_URL = 'https://data.everef.net/public-contracts/public-contracts-latest.v2.tar.bz2';
 
-    const CACHE_KEY = 'CACHED_BLUEPRINT_PRICES';
-
     /**
-     * old prices stay usable for a day while the download keeps failing
+     * file in TEMP: the cronjob (CLI) and web requests do not share the F3 cache keys
      */
-    const CACHE_TTL = 86400;
+    const FILE_NAME = 'blueprint_prices.json';
 
     /**
-     * download the current snapshot and cache the price of every listed blueprint copy
+     * s: old prices stay usable for a day while the download keeps failing
+     */
+    const MAX_AGE = 86400;
+
+    /**
+     * download the current snapshot and store the price of every listed blueprint copy
      * @param string $userAgent
      * @return int number of blueprint types with a price
      */
@@ -44,10 +47,12 @@ class BlueprintPrices {
             $meta = json_decode((string)file_get_contents($snapshot['meta.json']->getPathname()), true);
 
             if($prices){
-                \Cache::instance()->set(self::CACHE_KEY, [
+                // rename: readers never see a half written file
+                file_put_contents(self::path() . '.new', json_encode([
                     'updated'   => (string)($meta['scrape_end'] ?? ''),
                     'prices'    => $prices
-                ], self::CACHE_TTL);
+                ], JSON_THROW_ON_ERROR));
+                rename(self::path() . '.new', self::path());
             }
         }finally{
             @unlink($file);
@@ -61,9 +66,18 @@ class BlueprintPrices {
      * @return array{updated: string, prices: array<int, array{min: float, median: float, count: int}>}|null
      */
     public static function get() : ?array {
+        $path = self::path();
+        if(!is_file($path) || filemtime($path) < time() - self::MAX_AGE){
+            return null;
+        }
+
         /** @var array{updated: string, prices: array<int, array{min: float, median: float, count: int}>}|false $data */
-        $data = \Cache::instance()->get(self::CACHE_KEY);
+        $data = json_decode((string)file_get_contents($path), true);
         return $data ?: null;
+    }
+
+    private static function path() : string {
+        return \Base::instance()->get('TEMP') . self::FILE_NAME;
     }
 
     /**

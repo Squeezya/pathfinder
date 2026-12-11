@@ -16,9 +16,8 @@ define([
 
     let formatIsk = value => {
         let digits = {maximumFractionDigits: 1};
-        return value >= 1e9 ?
-            (value / 1e9).toLocaleString('en-US', digits) + 'B' :
-            (value / 1e6).toLocaleString('en-US', digits) + 'M';
+        let [divisor, suffix] = [[1e9, 'B'], [1e6, 'M'], [1e3, 'K']].find(unit => value >= unit[0]) || [1, ''];
+        return (value / divisor).toLocaleString('en-US', digits) + suffix;
     };
 
     /**

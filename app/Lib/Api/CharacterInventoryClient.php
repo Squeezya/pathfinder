@@ -39,11 +39,15 @@ class CharacterInventoryClient {
     /**
      * all pages of a paginated endpoint
      * @param string $path
+     * @param string[] $fields keys to keep of each row
      * @return array{data: array<int, array<string, mixed>>, expires: int}
      */
-    public function getPages(string $path) : array {
+    public function getPages(string $path, array $fields) : array {
+        $keep = array_flip($fields);
+        $trim = fn(array $row) : array => array_intersect_key($row, $keep);
+
         $response = $this->client->get($path, ['query' => ['datasource' => $this->datasource, 'page' => 1]]);
-        $data = $this->decode($response);
+        $data = array_map($trim, $this->decode($response));
         $expires = (int)strtotime($response->getHeaderLine('Expires'));
         $pages = (int)($response->getHeaderLine('X-Pages') ?: 1);
 
@@ -57,8 +61,8 @@ class CharacterInventoryClient {
 
             new Pool($this->client, $requests(), [
                 'concurrency'   => self::CONCURRENT_PAGES,
-                'fulfilled'     => function(ResponseInterface $response) use (&$data) : void {
-                    array_push($data, ...$this->decode($response));
+                'fulfilled'     => function(ResponseInterface $response) use (&$data, $trim) : void {
+                    array_push($data, ...array_map($trim, $this->decode($response)));
                 },
                 'rejected'      => function(\Throwable $reason) : void {
                     throw $reason;
