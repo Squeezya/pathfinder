@@ -4,7 +4,7 @@ namespace Exodus4D\Pathfinder\Controller\Api\Rest;
 
 use Exodus4D\Pathfinder\Lib\Api\CharacterInventoryClient;
 use Exodus4D\Pathfinder\Lib\BlueprintPrices;
-use Exodus4D\Pathfinder\Model\Pathfinder;
+use Exodus4D\Pathfinder\Model\Universe;
 use GuzzleHttp\Exception\GuzzleException;
 
 /**
@@ -15,6 +15,8 @@ class Blueprint extends AbstractRestController {
     const REQUIRED_SCOPES = ['esi-assets.read_assets.v1', 'esi-characters.read_blueprints.v1'];
 
     const CACHE_KEY_INVENTORY = 'CACHED_CHARACTER_INVENTORY_%d';
+
+    const ERROR_ESI = 'ESI did not answer. Try again in a few minutes.';
 
     /**
      * @param \Base $f3
@@ -34,33 +36,37 @@ class Blueprint extends AbstractRestController {
         }
 
         try{
-            $this->out($this->getBlueprintData($f3, $character, new CharacterInventoryClient($accessToken)));
+            $this->out($this->getBlueprintData($f3, $character->_id, $accessToken));
         }catch(GuzzleException | \JsonException $e){
             self::getLogger('ERROR')->write('Blueprint ESI request failed: ' . $e->getMessage());
-            $this->out(['error' => 'ESI did not answer. Try again in a few minutes.']);
+            $this->out(['error' => self::ERROR_ESI]);
         }
     }
 
     /**
      * @param \Base $f3
-     * @param Pathfinder\CharacterModel $character
-     * @param CharacterInventoryClient $client
+     * @param int $characterId
+     * @param string $accessToken
      * @return array<string, mixed>
      */
-    private function getBlueprintData(\Base $f3, Pathfinder\CharacterModel $character, CharacterInventoryClient $client) : array {
-        $characterPath = 'characters/' . $character->_id . '/';
-        $location = $client->get($characterPath . 'location/');
-        $ship = $client->get($characterPath . 'ship/');
-        $inventory = $this->getInventory($f3, $character->_id, $client);
+    private function getBlueprintData(\Base $f3, int $characterId, #[\SensitiveParameter] string $accessToken) : array {
+        // both are empty if the request fails
+        $location = $f3->ccpClient()->send('getCharacterLocation', $characterId, $accessToken);
+        $ship = $f3->ccpClient()->send('getCharacterShip', $characterId, $accessToken)['ship'] ?? [];
+        if(empty($location['system']) || empty($ship['id'])){
+            return ['error' => self::ERROR_ESI];
+        }
 
-        $dockId = (int)($location['station_id'] ?? $location['structure_id'] ?? 0);
-        $copies = $this->groupCopies($inventory, (int)$ship['ship_item_id'], $dockId);
+        $stationId = (int)($location['station']['id'] ?? 0);
+        $dockId = $stationId ?: (int)($location['structure']['id'] ?? 0);
+        $inventory = $this->getInventory($f3, $characterId, $accessToken);
+        $copies = $this->groupCopies($inventory, (int)$ship['id'], $dockId);
 
         $typeIds = array_values(array_unique(array_merge(
             array_column($copies['ship'], 'typeId'),
             array_column($copies['dock'], 'typeId')
         )));
-        $names = $typeIds ? $client->getNames($typeIds) : [];
+        $names = $this->getTypeNames($f3, $typeIds);
         $prices = BlueprintPrices::get();
 
         $addData = fn(array $row) : array => $row + [
@@ -69,13 +75,13 @@ class Blueprint extends AbstractRestController {
         ];
 
         $locations = [[
-            'name'          => 'Ship: ' . $ship['ship_name'],
+            'name'          => 'Ship: ' . $ship['name'],
             'blueprints'    => array_map($addData, $copies['ship'])
         ]];
 
         if($dockId){
             $locations[] = [
-                'name'          => $this->getDockName($client, $location),
+                'name'          => $this->getDockName($dockId, (bool)$stationId, $accessToken),
                 'blueprints'    => array_map($addData, $copies['dock'])
             ];
         }
@@ -91,18 +97,25 @@ class Blueprint extends AbstractRestController {
      * assets and blueprints, cached as long as ESI would return the same data
      * @param \Base $f3
      * @param int $characterId
-     * @param CharacterInventoryClient $client
+     * @param string $accessToken
      * @return array{assets: array<int, array<string, mixed>>, blueprints: array<int, array<string, mixed>>}
      */
-    private function getInventory(\Base $f3, int $characterId, CharacterInventoryClient $client) : array {
+    private function getInventory(\Base $f3, int $characterId, #[\SensitiveParameter] string $accessToken) : array {
         $cacheKey = sprintf(self::CACHE_KEY_INVENTORY, $characterId);
 
         if(!$f3->exists($cacheKey, $inventory)){
+            $client = new CharacterInventoryClient($accessToken);
             $assets = $client->getPages('characters/' . $characterId . '/assets/');
             $blueprints = $client->getPages('characters/' . $characterId . '/blueprints/');
 
+            // asset lists can be large, only cache what groupCopies() reads
+            $fields = array_flip(['item_id', 'location_id', 'type_id', 'is_blueprint_copy']);
+
             $inventory = [
-                'assets'        => array_column($assets['data'], null, 'item_id'),
+                'assets'        => array_column(array_map(
+                    fn(array $asset) : array => array_intersect_key($asset, $fields),
+                    $assets['data']
+                ), null, 'item_id'),
                 'blueprints'    => array_column($blueprints['data'], null, 'item_id')
             ];
 
@@ -164,19 +177,38 @@ class Blueprint extends AbstractRestController {
     }
 
     /**
-     * @param CharacterInventoryClient $client
-     * @param array<string, mixed> $location ESI character location
+     * @param \Base $f3
+     * @param int[] $typeIds
+     * @return array<int, string> typeId -> name
+     */
+    private function getTypeNames(\Base $f3, array $typeIds) : array {
+        $names = [];
+        // ESI accepts 1000 ids per request
+        foreach(array_chunk($typeIds, 1000) as $chunk){
+            $data = $f3->ccpClient()->send('getUniverseNames', $chunk);
+            $names += array_column($data['inventoryType'] ?? [], 'name', 'id');
+        }
+
+        return $names;
+    }
+
+    /**
+     * @param int $dockId
+     * @param bool $isStation false for a structure
+     * @param string $accessToken
      * @return string
      */
-    private function getDockName(CharacterInventoryClient $client, array $location) : string {
-        try{
-            $path = isset($location['station_id']) ?
-                'universe/stations/' . $location['station_id'] . '/' :
-                'universe/structures/' . $location['structure_id'] . '/';
+    private function getDockName(int $dockId, bool $isStation, #[\SensitiveParameter] string $accessToken) : string {
+        /**
+         * @var Universe\StationModel|Universe\StructureModel $model
+         */
+        $model = Universe\AbstractUniverseModel::getNew($isStation ? 'StationModel' : 'StructureModel');
+        $model->loadById($dockId, $accessToken);
 
-            return (string)$client->get($path)['name'];
-        }catch(GuzzleException){
-            return isset($location['station_id']) ? 'Current station' : 'Current structure';
+        if($model->valid()){
+            return (string)$model->name;
         }
+
+        return $isStation ? 'Current station' : 'Current structure';
     }
 }

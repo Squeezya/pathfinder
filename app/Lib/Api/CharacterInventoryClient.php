@@ -9,8 +9,8 @@ use GuzzleHttp\Psr7\Request;
 use Psr\Http\Message\ResponseInterface;
 
 /**
- * ESI requests for one character that the pathfinder_esi package does not provide
- * (assets, blueprints). All methods throw on HTTP errors.
+ * Paginated ESI requests for one character that the pathfinder_esi package does not provide
+ * (assets, blueprints). Throws on HTTP errors.
  */
 class CharacterInventoryClient {
 
@@ -34,14 +34,6 @@ class CharacterInventoryClient {
                 'User-Agent'        => Config::getUserAgent()
             ]
         ]);
-    }
-
-    /**
-     * @param string $path
-     * @return array<mixed>
-     */
-    public function get(string $path) : array {
-        return $this->decode($this->client->get($path, ['query' => ['datasource' => $this->datasource]]));
     }
 
     /**
@@ -75,23 +67,6 @@ class CharacterInventoryClient {
         }
 
         return ['data' => $data, 'expires' => $expires];
-    }
-
-    /**
-     * @param int[] $ids
-     * @return array<int, string> id -> name
-     */
-    public function getNames(array $ids) : array {
-        $names = [];
-        foreach(array_chunk($ids, 1000) as $chunk){
-            $response = $this->client->post('universe/names/', [
-                'query'     => ['datasource' => $this->datasource],
-                'json'      => $chunk
-            ]);
-            $names += array_column($this->decode($response), 'name', 'id');
-        }
-
-        return $names;
     }
 
     /**
