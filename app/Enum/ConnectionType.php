@@ -82,6 +82,30 @@ enum ConnectionType: string
     }
 
     /**
+     * The two decay stages ("at least 1 day left", "under 1 day left").
+     *
+     * @return list<self>
+     */
+    public static function decayCases(): array
+    {
+        return [self::WhYoung, self::WhDecay];
+    }
+
+    /**
+     * Type strings a wormhole has one of each: jump mass, mass status, lifetime stage.
+     *
+     * @return list<list<string>>
+     */
+    public static function wormholeGroups(): array
+    {
+        return [
+            array_column(self::jumpMassCases(), 'value'),
+            array_column([self::WhFresh, self::WhReduced, self::WhCritical], 'value'),
+            array_column([...self::decayCases(), ...self::eolCases()], 'value')
+        ];
+    }
+
+    /**
      * Base seconds added to the nominal-lifespan buffer for EOL expiry calculation.
      * Returns null for non-EOL cases.
      */

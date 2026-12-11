@@ -189,6 +189,7 @@ class Signature extends AbstractRestController {
                     $requestData['typeId'] = 0;
                     //  -> connectionId set to 0
                     $requestData['connectionId'] = 0;
+                    $requestData['connectionType'] = null;
                 }
 
                 if($signature->hasChanged($requestData)){

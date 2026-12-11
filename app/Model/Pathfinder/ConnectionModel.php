@@ -18,6 +18,8 @@ use Exodus4D\Pathfinder\Model\Universe;
 
 class ConnectionModel extends AbstractMapTrackingModel {
 
+    use StageTimestampsTrait;
+
     /**
      * @var string
      */
@@ -173,6 +175,25 @@ class ConnectionModel extends AbstractMapTrackingModel {
     }
 
     /**
+     * replace the values of the same group (size, mass status, lifetime stage)
+     * @param string[] $type
+     * @param array<string, string|null> $stamps     "eolUpdated"/"decayUpdated": when the stage was seen, not now
+     */
+    public function applyWormholeTypes(array $type, array $stamps) : void {
+        $newType = (array)$this->type;
+        foreach(ConnectionType::wormholeGroups() as $group){
+            if(array_intersect($type, $group)){
+                $newType = array_diff($newType, $group);
+            }
+        }
+        $this->type = array_values(array_merge($newType, $type));
+        // after the "type" setter, which starts the timers
+        foreach(array_filter($stamps) as $field => $value){
+            $this->$field = $value;
+        }
+    }
+
+    /**
      * setter for connection type
      * @param  $type
      * @return array<string, mixed>
@@ -190,25 +211,8 @@ class ConnectionModel extends AbstractMapTrackingModel {
             (array)$type
         ))));
 
-        // set EOL timestamp per phase transition
-        $eolValues = array_map(fn(ConnectionType $c) => $c->value, ConnectionType::eolCases());
-        $newEolType = array_values(array_intersect($type, $eolValues));
-        $currentEolType = array_values(array_intersect((array)$this->type, $eolValues));
-        if(empty($newEolType)){
-            $this->eolUpdated = null;
-        }elseif($newEolType !== $currentEolType){
-            // phase added or changed -> reset per-phase timer
-            $this->touch('eolUpdated');
-        }
-
-        // set decay timestamp ("at least 1 day left", "under 1 day left") when a stage gets marked or changed
-        $decayValues = [ConnectionType::WhYoung->value, ConnectionType::WhDecay->value];
-        $newDecayType = array_values(array_intersect($type, $decayValues));
-        if(empty($newDecayType)){
-            $this->decayUpdated = null;
-        }elseif($newDecayType !== array_values(array_intersect((array)$this->type, $decayValues))){
-            $this->touch('decayUpdated');
-        }
+        // raw value: reading "$this->type" in here would cache the old value past this set
+        $this->updateStageTimestamps($type, (array)json_decode($this->get('type', true) ?? 'null'));
 
         return $type;
     }
@@ -533,7 +537,8 @@ class ConnectionModel extends AbstractMapTrackingModel {
                     ($map->persistentSignatures && !empty($system->getSignatures()))
                 ){
                     $system->setActive(false);
-                    $system->save();
+                    // without a character "updatedCharacterId" gets nulled and fails validation
+                    $system->save($system->updatedCharacterId);
                 }else{
                     $system->erase();
                 }

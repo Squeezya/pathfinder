@@ -46,6 +46,7 @@ define([
             this._regionData = null;
             this._layout = null;
             this._pendingTypes = new Map();     // connectionId => {types, scope, time}: set in the Scanning module, not yet in the map data
+            this._pendingSigTypes = new Map();  // signatureId => {data, time}: same for a wormhole without connection
             this._systemWormholes = undefined;  // wormholes of the selected system, see setSystemWormholes()
             RegionMap.instances.set(parseInt(this._mapId), this);
 
@@ -306,6 +307,86 @@ define([
                 return;
             }
             this.setPendingTypes(connection);
+        }
+
+        /**
+         * Scanning module buttons of a wormhole without connection ("Leads to" not set): size, lifetime stage, mass
+         * -> saved on the signature, moved to the connection once it is linked
+         * @param signatureId
+         * @param action    see setWormholeType()
+         */
+        setSignatureWormholeType(signatureId, action){
+            let sig = [...this.getMapData().systems.values()].flatMap(system => system.wormholes || [])
+                .find(sig => sig.id === signatureId);
+            let [kind, type] = action.split(':');
+            let group = {
+                size: MapUtil.allConnectionJumpMassTypes(),
+                stage: MapUtil.allConnectionLifetimeTypes(),
+                mass: MapUtil.allConnectionMassStatusTypes()
+            }[kind];
+            if(!sig || !group){
+                return;
+            }
+            let current = sig.connectionType || [];
+            let types = current.filter(currentType => !group.includes(currentType));
+            // click the active size or stage again: none
+            if(kind === 'mass' || !current.includes(type)){
+                types.push(type);
+            }
+            let time = Date.now();
+            this._pendingSigTypes.set(signatureId, {types, time});
+            this.drawOverlays();
+
+            Util.request('PATCH', 'Signature', signatureId, {connectionType: types}).catch(() => {
+                this._pendingSigTypes.delete(signatureId);
+                this.drawOverlays();
+                Util.showNotify({title: 'Wormhole not saved', type: 'error'});
+            });
+        }
+
+        /**
+         * signature of a system, with what was just set in the Scanning module
+         * @param sig       system data "wormholes" entry
+         * @returns {Object}
+         */
+        applyPendingSigTypes(sig){
+            let pending = RegionMap.getPending(this._pendingSigTypes, sig.id);
+            return pending ? Object.assign({}, sig,
+                RegionMap.getStageStamps(sig.connectionType || [], pending.types, pending.time),
+                {connectionType: pending.types}) : sig;
+        }
+
+        /**
+         * edit not yet in the map data, dropped after pendingTypesTime
+         * @param pendingMap    id => {time, ...}
+         * @param id
+         * @returns {Object|undefined}
+         */
+        static getPending(pendingMap, id){
+            let pending = pendingMap.get(id);
+            if(pending && Date.now() - pending.time >= RegionMap.pendingTypesTime){
+                pendingMap.delete(id);
+                return;
+            }
+            return pending;
+        }
+
+        /**
+         * timers of a stage just set here: they start now (the server sets the same on save)
+         * @param oldTypes
+         * @param newTypes
+         * @param time      ms
+         * @returns {{eolUpdated: (number|undefined), decayUpdated: (number|undefined)}}  only the changed ones
+         */
+        static getStageStamps(oldTypes, newTypes, time){
+            let stamps = {};
+            for(let type of newTypes){
+                let stage = RegionMap.whStages[type];
+                if(stage && !oldTypes.includes(type)){
+                    stamps[stage.updated] = Math.floor(time / 1000);
+                }
+            }
+            return stamps;
         }
 
         /**
@@ -1559,6 +1640,11 @@ define([
             let mapData = Util.getCurrentMapData(this._mapId) || {};
             let systemsById = new Map();
             for(let systemData of (Util.getObjVal(mapData, 'data.systems') || [])){
+                if(this._pendingSigTypes.size && systemData.wormholes){
+                    systemData = Object.assign({}, systemData, {
+                        wormholes: systemData.wormholes.map(sig => this.applyPendingSigTypes(sig))
+                    });
+                }
                 systemsById.set(systemData.id, systemData);
                 if(systemData.systemId){
                     systems.set(systemData.systemId, systemData);
@@ -1567,28 +1653,11 @@ define([
 
             let connectionsById = new Map();
             for(let connectionData of (Util.getObjVal(mapData, 'data.connections') || [])){
-                let pending = this._pendingTypes.get(connectionData.id);
+                let pending = RegionMap.getPending(this._pendingTypes, connectionData.id);
                 if(pending){
-                    if(Date.now() - pending.time < RegionMap.pendingTypesTime){
-                        let other = (connectionData.type || []).filter(type => !RegionMap.isCardType(type));
-                        let stamps = {};
-                        // stage just set here: its timer starts now (the server sets the same on save)
-                        let eolTypes = MapUtil.allConnectionEolStatusTypes();
-                        let oldEol = (connectionData.type || []).find(type => eolTypes.includes(type));
-                        let newEol = pending.types.find(type => eolTypes.includes(type));
-                        if(newEol && newEol !== oldEol){
-                            stamps.eolUpdated = Math.floor(pending.time / 1000);
-                        }
-                        let decayTypes = ['wh_young', 'wh_decay'];
-                        let oldDecay = (connectionData.type || []).find(type => decayTypes.includes(type));
-                        let newDecay = pending.types.find(type => decayTypes.includes(type));
-                        if(newDecay && newDecay !== oldDecay){
-                            stamps.decayUpdated = Math.floor(pending.time / 1000);
-                        }
-                        connectionData = Object.assign({}, connectionData, stamps, {type: [...other, ...pending.types], scope: pending.scope});
-                    }else{
-                        this._pendingTypes.delete(connectionData.id);
-                    }
+                    let other = (connectionData.type || []).filter(type => !RegionMap.isCardType(type));
+                    let stamps = RegionMap.getStageStamps(connectionData.type || [], pending.types, pending.time);
+                    connectionData = Object.assign({}, connectionData, stamps, {type: [...other, ...pending.types], scope: pending.scope});
                 }
                 connectionsById.set(connectionData.id, connectionData);
                 if(connectionData.scope === 'stargate'){
@@ -1667,9 +1736,10 @@ define([
                 let left = lifetimeSec - age;
 
                 let connection = sig.connectionId ? connectionsById.get(sig.connectionId) : null;
-                let connectionTypes = connection ? (connection.type || []) : [];
+                // no connection yet: what was set in the Scanning module is on the signature
+                let connectionTypes = (connection ? connection.type : sig.connectionType) || [];
                 let eol = connectionTypes.some(type => type.startsWith('wh_eol'));
-                let stage = RegionMap.getLifetimeStage(connectionTypes, connection || {}, now);
+                let stage = RegionMap.getLifetimeStage(connectionTypes, connection || sig, now);
                 let critical = connectionTypes.includes('wh_critical');
                 let reduced = connectionTypes.includes('wh_reduced');
 
@@ -1730,12 +1800,14 @@ define([
                 let size = sizeType && Init.wormholeSizes[sizeType] ? Init.wormholeSizes[sizeType].label :
                     (whType && whType.size ? whType.size.label : '');
 
-                return {name: sig.name, connectionId: connection ? connection.id : null, scope: connection ? connection.scope : 'wh',
+                return {name: sig.name, signatureId: sig.id,
+                    connectionId: connection ? connection.id : null, scope: connection ? connection.scope : 'wh',
                     preserveMass: connectionTypes.includes('preserve_mass'), to, destSystemId, eolMarked: eol, destClass, destEffect, destStatics,
                     type: [type, typeTo !== to ? typeTo : ''].filter(Boolean).join(' '), label, size,
                     mass: critical ? 'critical' : (reduced ? 'reduced' : 'stable'),
                     used: RegionMap.getTimeUsed(left, fullSec), timeEol: eol || (left > 0 && left < RegionMap.whEolTime),
-                    critical, reduced, massKnown: !!connection, born: Math.floor(sig.created) || 0, closes: left > 0 ? Math.floor(now + left) : 0,
+                    critical, reduced, born: Math.floor(sig.created) || 0, closes: left > 0 ? Math.floor(now + left) : 0,
+                    massKnown: !!connection || MapUtil.allConnectionMassStatusTypes().some(type => connectionTypes.includes(type)),
                     estimated: !knownLifetime && stage.left === null && !atLeast, atLeast, stageType: stage.type,
                     markedLate: seenAfterLifetime ? lifetime : 0, state,
                     expired: state === 'gone' && left < -RegionMap.whGoneTime};     // closed for long: no system icon
@@ -2729,35 +2801,6 @@ define([
                     ' pf-region-map-siteleader-top' : ''),
                 x1: best.leader.a.x, y1: best.leader.a.y, x2: best.leader.b.x, y2: best.leader.b.y
             }));
-        }
-
-        /**
-         * line from a system to its site card: dot edge -> closest point of the card
-         * @param node
-         * @param rect      card, svg units
-         * @param radius    dot radius, svg units
-         * @returns {{a: {x, y}, b: {x, y}}}
-         */
-        static getSiteLeader(node, rect, radius){
-            let b = {x: Math.min(Math.max(node.x, rect.x1), rect.x2), y: Math.min(Math.max(node.y, rect.y1), rect.y2)};
-            let length = Math.hypot(b.x - node.x, b.y - node.y) || 1;
-            return {a: {x: node.x + (b.x - node.x) / length * radius, y: node.y + (b.y - node.y) / length * radius}, b};
-        }
-
-        /**
-         * spots for a site card around its system, closest first: a gap for the leader line
-         * @param box   card box relative to the system
-         * @returns {number[][]}    [dx, dy] offsets of the card
-         */
-        static getSiteCardOffsets(box){
-            let midX = -box.x - box.width / 2, midY = -box.y - box.height / 2;
-            return [16, 34, 56, 80].flatMap(gap => {
-                let d = RegionMap.dotRadius + gap;
-                let below = d - box.y, above = -d - (box.y + box.height);
-                let right = d - box.x, left = -d - (box.x + box.width);
-                return [[midX, below], [midX, above], [right, midY], [left, midY],
-                    [right, below], [left, below], [right, above], [left, above]];
-            });
         }
 
         /**

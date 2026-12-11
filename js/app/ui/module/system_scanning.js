@@ -96,6 +96,7 @@ define([
             let key = systemWormholes ? JSON.stringify([systemWormholes.rows.map(row => [row.name, row.label, row.type, row.to,
                 row.state, row.timeEol, row.estimated, row.size, row.stageType, row.mass, row.connectionId,
                 row.destSystemId, row.destClass, row.destEffect, row.scope, row.preserveMass, row.markedLate,
+                row.massKnown, row.signatureId,
                 SystemScanningModule.getTimeInfo(row),
                 row.used === null ? null : Math.round(row.used * 100), RegionMap.formatTimeLeft(row)]),
                 systemWormholes.pilots, systemWormholes.jove, systemWormholes.signatures, this._otherSystemName,
@@ -200,24 +201,29 @@ define([
             let editable = !!row.connectionId && !row.eveScout;
             // jump bridges, abyssal: no size, time or mass, only scope and detach
             let wormhole = !row.scope || row.scope === 'wh';
+            // "Leads to" not set: size, time and mass are saved on the signature
+            let onSignature = !row.connectionId && !!row.signatureId && wormhole;
+            let settable = editable || onSignature;
             let cls = this._config.rowClass;
             let rowEl = Object.assign(document.createElement('tr'), {
-                className: `${cls} ${cls}-${row.state}` + (row.timeEol ? ` ${cls}-eol` : '') + (editable ? '' : ` ${cls}-static`)
+                className: `${cls} ${cls}-${row.state}` + (row.timeEol ? ` ${cls}-eol` : '') + (settable ? '' : ` ${cls}-static`)
             });
             if(editable){
                 rowEl.dataset.connectionId = row.connectionId;
+            }else if(onSignature){
+                rowEl.dataset.signatureId = row.signatureId;
             }
             let td = (className, ...children) => {
                 let tdEl = Object.assign(document.createElement('td'), {className});
                 tdEl.append(...children);
                 return tdEl;
             };
-            let button = (text, action, active) => {
+            let button = (text, action, active, enabled = editable) => {
                 let buttonEl = Object.assign(document.createElement('span'), {
                     className: `${this._config.buttonClass}` + (active ? ' active' : ''),
                     textContent: text
                 });
-                if(editable){
+                if(enabled){
                     buttonEl.dataset.whAction = action;
                 }
                 return buttonEl;
@@ -244,7 +250,7 @@ define([
             if(row.state === 'gone'){
                 destCellEls.push(Object.assign(document.createElement('span'), {className: 'label label-default', textContent: RegionMap.whClosedTag}));
             }
-            if(!editable){
+            if(!settable){
                 // no hover text: say why the buttons do nothing
                 destCellEls.push(Object.assign(document.createElement('span'), {className: this._config.typeClass,
                     textContent: row.eveScout ? 'EVE-Scout' : 'set "Leads to" first'}));
@@ -280,10 +286,10 @@ define([
                 td(this._config.timeClass, barEl, Object.assign(document.createElement('div'), {
                     className: this._config.typeClass, textContent: timeInfo
                 })),
-                td('', groupEl(RegionMap.whSizes.map(([label, type]) => button(label, `size:${type}`, row.size === label)))),
-                td('', groupEl(stages.map(([type, stage]) => button(stage.button, `stage:${type}`, row.stageType === type)))),
+                td('', groupEl(RegionMap.whSizes.map(([label, type]) => button(label, `size:${type}`, row.size === label, settable)))),
+                td('', groupEl(stages.map(([type, stage]) => button(stage.button, `stage:${type}`, row.stageType === type, settable)))),
                 td('', groupEl(RegionMap.whMasses.map(([mass, type]) => button(mass === 'critical' ? 'crit' : mass, `mass:${type}`,
-                    editable && row.mass === mass))))
+                    settable && row.massKnown && row.mass === mass, settable))))
             ];
             // preserve mass, scope (not abyssal: it stays abyssal), detach (delete the connection)
             let connectionCells = () => [
@@ -320,9 +326,11 @@ define([
                 return;
             }
             let actionEl = e.target.closest('[data-wh-action]');
-            let rowEl = actionEl ? actionEl.closest('[data-connection-id]') : null;
-            if(actionEl && rowEl){
+            let rowEl = actionEl ? actionEl.closest('[data-connection-id], [data-signature-id]') : null;
+            if(rowEl && rowEl.dataset.connectionId){
                 regionMap.setWormholeType(parseInt(rowEl.dataset.connectionId), actionEl.dataset.whAction);
+            }else if(rowEl){
+                regionMap.setSignatureWormholeType(parseInt(rowEl.dataset.signatureId), actionEl.dataset.whAction);
             }
         }
 
