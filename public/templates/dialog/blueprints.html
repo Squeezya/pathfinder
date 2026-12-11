@@ -1,0 +1,55 @@
+{{#error}}
+    <p class="text-warning">{{error}}</p>
+{{/error}}
+{{^error}}
+    {{#noPrices}}
+        <p class="text-warning">Prices have not been downloaded yet. Try again in half an hour.</p>
+    {{/noPrices}}
+    {{#locations}}
+        <h4>{{name}}</h4>
+        {{#hasRows}}
+            <table class="table table-condensed table-hover">
+                <thead>
+                    <tr>
+                        <th class="text-right">Qty</th>
+                        <th>Blueprint copy</th>
+                        <th class="text-right">Runs</th>
+                        <th class="text-right">ME/TE</th>
+                        <th class="text-right">Per run (min / median)</th>
+                        <th class="text-right">Value</th>
+                        <th class="text-right">Listings</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {{#rows}}
+                        <tr>
+                            <td class="text-right">{{qty}}</td>
+                            <td><img src="https://images.evetech.net/types/{{typeId}}/bpc?size=32" width="20" height="20" alt="">&nbsp;{{name}}</td>
+                            <td class="text-right">{{runs}}</td>
+                            <td class="text-right">{{efficiency}}</td>
+                            <td class="text-right">{{perRun}}</td>
+                            <td class="text-right">{{value}}</td>
+                            <td class="text-right {{#fewListings}}text-warning{{/fewListings}}">{{listings}}</td>
+                        </tr>
+                    {{/rows}}
+                </tbody>
+            </table>
+        {{/hasRows}}
+        {{^hasRows}}
+            <p>No blueprint copies.</p>
+        {{/hasRows}}
+    {{/locations}}
+    {{#inSpace}}
+        <p>Dock to also see the blueprint copies in that station or structure.</p>
+    {{/inSpace}}
+
+    <h4>Total: {{totalMin}} - {{totalMedian}} ISK <small>cheapest - median asking price</small></h4>
+    {{#unknownRuns}}
+        <p class="text-warning">Copies with runs "?" are not in the total: ESI has not listed their runs yet.</p>
+    {{/unknownRuns}}
+    <p><small>
+        Asking prices from public contracts that sell one blueprint copy, all regions{{#pricesUpdated}}, as of {{pricesUpdated}}{{/pricesUpdated}}.
+        One or two listings are not a reliable price.
+        ESI can be up to an hour behind on what you carry.
+    </small></p>
+{{/error}}

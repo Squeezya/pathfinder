@@ -23,6 +23,7 @@ define([
     'dialog/map_settings',
     'dialog/system_effects',
     'dialog/jump_info',
+    'dialog/blueprints',
     'dialog/delete_account',
     'dialog/credit',
     'xEditable',
@@ -276,6 +277,12 @@ define([
                     icon: 'fa-crosshairs',
                     btnType: 'info',
                     action: 'ShowSystemEffectInfo'
+                },{
+                    type: 'button',
+                    label: 'Blueprint prices',
+                    icon: 'fa-scroll',
+                    btnType: 'info',
+                    action: 'ShowBlueprints'
                 },{
                     type: 'heading',
                     label: 'Settings'
@@ -744,6 +751,9 @@ define([
                             break;
                         case 'ShowSystemEffectInfo':
                             $.fn.showSystemEffectInfoDialog();
+                            break;
+                        case 'ShowBlueprints':
+                            $.fn.showBlueprintsDialog();
                             break;
                         case 'ShowSettingsDialog':
                             $.fn.showSettingsDialog();
