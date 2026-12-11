@@ -479,9 +479,18 @@ define([
                     // "region map" select (k-space regions, searchable)
                     mapInfoDialog.find(`#${config.newRegionSelectId}, #${config.editRegionSelectId}`).each((i, selectEl) => {
                         let selectedId = parseInt(selectEl.dataset.selected) || 0;
+                        // selected before the list has loaded (or fails): saving must not reset the region
+                        let selectedOption = selectedId ? new Option(`region ${selectedId}`, selectedId, true, true) : null;
+                        if(selectedOption){
+                            selectEl.append(selectedOption);
+                        }
                         RegionMap.getRegions().then(regions => {
                             for(let region of regions){
-                                selectEl.append(new Option(region.name, region.id, false, region.id === selectedId));
+                                if(region.id === selectedId){
+                                    selectedOption.text = region.name;
+                                }else{
+                                    selectEl.append(new Option(region.name, region.id));
+                                }
                             }
                             $(selectEl).select2({width: '100%'});
                         });

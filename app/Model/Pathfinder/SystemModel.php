@@ -1010,6 +1010,8 @@ class SystemModel extends AbstractMapTrackingModel {
         if(!$this->dry()){
             $rows = $this->db->exec(
                 'SELECT `s`.`id`, `s`.`name`, `s`.`groupId`, `s`.`typeId`, `s`.`connectionId`, `s`.`description`,
+                    `s`.`connectionType`, UNIX_TIMESTAMP(`s`.`eolUpdated`) AS `eolUpdated`,
+                    UNIX_TIMESTAMP(`s`.`decayUpdated`) AS `decayUpdated`,
                     UNIX_TIMESTAMP(`s`.`created`) AS `created`, UNIX_TIMESTAMP(`s`.`updated`) AS `updated`, `c`.`name` AS `updatedBy`
                 FROM `system_signature` `s`
                 LEFT JOIN `character` `c` ON `c`.`id` = `s`.`updatedCharacterId`
@@ -1031,7 +1033,10 @@ class SystemModel extends AbstractMapTrackingModel {
                         'name'          => (string)$row['name'],
                         'typeId'        => (int)$row['typeId'],
                         'connectionId'  => $row['connectionId'] ? (int)$row['connectionId'] : null,
-                        'created'       => (int)$row['created']
+                        'created'       => (int)$row['created'],
+                        'connectionType' => (array)json_decode($row['connectionType'] ?? 'null'),
+                        'eolUpdated'    => (int)$row['eolUpdated'],
+                        'decayUpdated'  => (int)$row['decayUpdated']
                     ];
                 }
                 // site names (description) -> region map site view
