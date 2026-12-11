@@ -80,6 +80,12 @@ class System extends AbstractRestController {
                 }else{
                     $system = $map->getNewSystem($systemId);
                 }
+
+                // region maps: systems from outside the region (wormhole destinations) are placed automatically
+                if((int)$map->regionId && (int)$system->regionId !== (int)$map->regionId){
+                    $requestData['position'] = Region::getFreePosition($map);
+                }
+
                 $systemData = $this->update($system, $requestData)->getData();
             }
         }

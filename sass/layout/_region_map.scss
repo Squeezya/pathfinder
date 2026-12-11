@@ -1,0 +1,1189 @@
+@use "sass:color";
+@use "sass:math";
+@use "../colors";
+@use "../variables";
+
+// CSS filter functions (brightness, saturate, contrast) applied to a color, same math as the browser
+@function filter-color($color, $steps){
+  $r: math.div(color.channel($color, "red", $space: rgb), 255);
+  $g: math.div(color.channel($color, "green", $space: rgb), 255);
+  $b: math.div(color.channel($color, "blue", $space: rgb), 255);
+  @each $name, $v in $steps {
+    @if $name == brightness {
+      $r: $r * $v; $g: $g * $v; $b: $b * $v;
+    } @else if $name == contrast {
+      $r: ($r - 0.5) * $v + 0.5; $g: ($g - 0.5) * $v + 0.5; $b: ($b - 0.5) * $v + 0.5;
+    } @else if $name == saturate {
+      $nr: (0.213 + 0.787 * $v) * $r + (0.715 - 0.715 * $v) * $g + (0.072 - 0.072 * $v) * $b;
+      $ng: (0.213 - 0.213 * $v) * $r + (0.715 + 0.285 * $v) * $g + (0.072 - 0.072 * $v) * $b;
+      $nb: (0.213 - 0.213 * $v) * $r + (0.715 - 0.715 * $v) * $g + (0.072 + 0.928 * $v) * $b;
+      $r: $nr; $g: $ng; $b: $nb;
+    }
+    $r: math.clamp(0, $r, 1); $g: math.clamp(0, $g, 1); $b: math.clamp(0, $b, 1);
+  }
+  @return rgb(math.round($r * 255), math.round($g * 255), math.round($b * 255));
+}
+
+
+// region map (map with a regionId) -> js/app/ui/region_map.js
+// the region view covers the standard map in the map area. Map overlays (z-index 10000) stay on top of it
+.pf-map-area-region {
+  // zoom and connection info overlays belong to the standard map
+  &:not(.pf-map-area-region-standard) {
+    .pf-map-overlay-zoom,
+    .pf-map-overlay-info {
+      display: none !important;
+    }
+  }
+
+  &.pf-map-area-region-standard .pf-region-map {
+    display: none;
+  }
+}
+
+// tools of a region map next to the map tabs (tab style), see RegionMap.attachTabTools()
+.pf-region-map-tabtool {
+  position: relative;   // dropdown (legend)
+  flex: 0 0 auto;
+  z-index: 10;
+
+  // pip (features tool: number shown), like the one of the layout settings
+  > a[data-badge]:after {
+    content: attr(data-badge);
+    position: absolute;
+    top: -4px;
+    left: 60%;
+    background: colors.$gray-dark;
+    color: colors.$orange;
+    border-radius: 9px;
+    padding: 3px 4px;
+    font-size: 11px;
+    font-weight: bold;
+    line-height: 1;
+    white-space: nowrap;
+  }
+
+  // drawn icon (maximize), sized like a fixed width Font Awesome icon
+  .pf-region-map-tabtool-svg {
+    width: 1.25em;
+    height: 1em;
+    vertical-align: -0.125em;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+  }
+
+  &.pf-region-map-tabtool-on > a {
+    color: colors.$teal-lightest;
+  }
+
+  // share: after the map actions, a bit apart
+  &.pf-region-map-tabtool-group {
+    margin-left: 12px;
+  }
+
+  &.pf-region-map-tabinfo {
+    margin-left: auto;  // tools on the right, before the "add" tab
+    align-self: center;
+    padding: 0 8px;
+    font-size: 11px;
+    color: colors.$gray-light;
+    white-space: nowrap;
+
+    @media screen and (max-width: variables.$screen-sm) {
+      display: none;
+
+      + .pf-region-map-tabtool {
+        margin-left: auto;
+      }
+    }
+
+    // phones (the tab bar wraps): a line break, the tools get their own row below the tabs
+    @media screen and (max-width: variables.$screen-xs-max) {
+      &:not(.hidden) {
+        display: block;
+        flex-basis: 100%;
+        height: 0;
+        padding: 0;
+        overflow: hidden;
+      }
+    }
+  }
+
+  // phones: the legend drops down from the tab bar, not from its tool (would stick out on the left)
+  .pf-map-tab-bar > & {
+    @media screen and (max-width: variables.$screen-xs-max) {
+      position: static;
+    }
+  }
+
+  &:not(.hidden) ~ .noSort {
+    margin-left: 0;
+  }
+}
+
+// maximized map: the tab bar is covered -> tools on the map, top right
+.pf-region-map-tabtools-floating {
+  position: absolute;
+  top: 6px;
+  right: 40px;
+  z-index: 10001;
+  display: flex;
+  border-bottom: none;
+
+  &:empty {
+    display: none;
+  }
+
+  > li > a {
+    background: rgba(colors.$gray-darker, 0.9);
+  }
+}
+
+// region maps: the map pilots list (tab tool) replaces the "Nearby" overlay, maximize is a tab tool
+.pf-map-area-region {
+  .pf-map-overlay-local,
+  .pf-map-overlay-maximize {
+    display: none !important;
+  }
+}
+
+// ship and station brackets (pixels of the in-game brackets): light pixels on a dark outline. Pilot lists
+.pf-region-map-shape-halo {
+  fill: colors.$gray-darkest;
+  stroke: colors.$gray-darkest;
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+}
+
+.pf-region-map-shape {
+  fill: colors.$gray-lightest;
+}
+
+.pf-region-map-shape-icon {
+  margin-right: 4px;
+  vertical-align: -4px;
+  overflow: visible;
+  shape-rendering: crispEdges;
+}
+
+// map background (outlines that separate marks from what is behind them)
+$map-bg: #0b0f14;
+
+// Jove Observatory frame
+$jove: #5f8fa8;
+$jove-text: #7fd4ff;     // brighter than the muted map frame: small text
+
+// kill frame
+$kill: #ff3b4e;
+
+// wormhole states (region map wormhole marks)
+$wh-normal: #4cd964;
+$wh-reduced: #f07820;
+$wh-eol:    #ff4040;
+$wh-closing: #a8242c;   // almost closed, possibly still open
+$wh-gone:    #7a7a7a;   // probably closed
+$wh-states: (normal: $wh-normal, reduced: $wh-reduced, critical: $wh-eol, closing: $wh-closing, gone: $wh-gone);
+
+// time fill levels by the share of the lifetime left (wormhole tags, card rows, Scanning module)
+$time-levels: (fresh: colors.$green, mid: colors.$yellow, late: colors.$orange, eol: $wh-eol);
+
+// selected system: the dot's own color (no 0%/100% frames) -> light grey -> own color, the ring a bit wider
+@keyframes pf-region-map-selected-dot {
+  50% { fill: #{colors.$gray-lighter}; }
+}
+
+// your location ("you are here", like map apps): green rings going out from the pilots badge, the badge tinted green
+@keyframes pf-region-map-location-ripple {
+  0% { transform: scale(1); stroke-opacity: 0.9; }
+  100% { transform: scale(2.6); stroke-opacity: 0; }
+}
+
+@keyframes pf-region-map-location-badge {
+  50% { fill: #{colors.$green-dark}; }
+}
+
+@keyframes pf-region-map-selected-ring {
+  50% { transform: scale(1.14); stroke-opacity: 0.45; }
+}
+
+@keyframes pf-region-map-kill-spin {
+  to { transform: rotate(0.25turn); }     // the four spikes look the same every quarter
+}
+
+@keyframes pf-region-map-wh-eol {
+  0%, 100% { fill: rgba(colors.$gray-darkest, 0.9); }
+  50%      { fill: rgba(#ff4040, 0.45); }
+}
+
+.pf-region-map {
+  position: absolute;
+  inset: 0;
+  z-index: 9000;
+  // keep the bottom right corner free: native resize grip of the map area (drag to change the height)
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 18px), calc(100% - 18px) calc(100% - 18px), calc(100% - 18px) 100%, 0 100%);
+  overflow: hidden;
+  background: $map-bg;
+}
+
+// legend and pilots list: drop down from their tools next to the map tabs (outside the map, sized to the window)
+.pf-region-map-dropdown {
+  display: none;
+  position: absolute;
+  top: 100%;
+  right: 0;
+  z-index: 10002;
+  width: max-content;
+  max-width: min(640px, 90vw);
+  max-height: 70vh;
+  white-space: normal;
+  cursor: default;
+  padding: 6px 10px;
+  font-size: 11px;
+  color: colors.$gray-lighter;
+  background: rgba($map-bg, 0.97);
+  border: 1px solid colors.$gray-dark;
+  border-radius: 3px;
+  overflow-y: auto;
+
+  &.in {
+    display: block;
+  }
+
+  th {
+    padding-right: 8px;
+    font-weight: normal;
+    color: colors.$gray-light;
+    white-space: nowrap;
+  }
+
+  td {
+    padding: 1px 4px;
+    vertical-align: middle;
+  }
+
+  td:nth-child(2) {
+    white-space: nowrap;      // wormhole rows: icon and line side by side
+  }
+
+  svg {
+    display: inline-block;
+    vertical-align: middle;
+    overflow: visible;
+
+    line, path {
+      vector-effect: none;
+    }
+
+    // Jove frame: drawn at map size and scaled down, keep its line widths (undoes the rule above)
+    // -> also the vortex, which scales on the map: it would be too thin to see here
+    .pf-region-map-jove path, .pf-region-map-jove .pf-region-map-jove-vortex {
+      vector-effect: non-scaling-stroke;
+    }
+
+    text {
+      font-family: "Oxygen Bold", sans-serif;
+    }
+  }
+
+  .pf-region-map-legend-size {
+    font-size: 9px;
+    white-space: nowrap;
+    color: colors.$gray-lighter;
+  }
+
+  .pf-region-map-legend-hint {
+    margin-top: 6px;
+    max-width: 300px;
+    color: colors.$gray-light;
+  }
+}
+
+// view tool dropdown: one button per option with its number of entries, the chosen one highlighted
+.pf-region-map-viewmenu {
+  padding: 4px 0;
+
+  button {
+    display: block;
+    width: 100%;
+    padding: 4px 10px;
+    text-align: left;
+    color: colors.$gray-lighter;
+    background: none;
+    border: 0;
+
+    &:hover {
+      background: colors.$gray-dark;
+    }
+
+    .pf-region-map-viewcount {
+      float: right;
+      margin-left: 16px;
+      color: colors.$gray-light;
+    }
+
+    &.active {
+      color: colors.$yellow;
+      background: colors.$gray-darker;
+    }
+  }
+
+  hr {
+    margin: 4px 0;
+    border-color: colors.$gray-dark;
+  }
+}
+
+// the tab bar is below the map tab content (z-index): above it while a dropdown is open
+.pf-map-tab-bar:has(.pf-region-map-dropdown.in) {
+  z-index: 101;
+}
+
+// features menu: a sample of each element between its checkbox and name
+.pf-region-map-featureicon {
+  display: inline-block;
+  width: 34px;
+  margin: 0 8px;
+  vertical-align: middle;
+  text-align: center;
+}
+
+// region view, its legend and features menu (same symbols)
+.pf-region-map,
+.pf-region-map-featuresmenu,
+.pf-region-map-legend {
+  .pf-region-map-svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+    cursor: grab;
+    user-select: none;
+    touch-action: none;
+
+    &.dragging {
+      cursor: grabbing;
+    }
+
+    // links/wormholes: stroke width in screen px at any zoom
+    line, path {
+      vector-effect: non-scaling-stroke;
+    }
+
+    text {
+      font-family: "Oxygen Bold", sans-serif;
+      font-size: 10px;
+      fill: currentColor;
+      pointer-events: none;
+    }
+  }
+
+  // selected system outside the region: the region systems it connects to
+  .pf-region-map-selected {
+    position: absolute;
+    left: 10px;
+    bottom: 5px;
+    max-width: calc(100% - 40px);   // clear of the resize corner
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    padding: 2px 8px;
+    border-radius: 3px;
+    font-size: 12px;
+    color: colors.$gray-lighter;
+    background: rgba($map-bg, 0.85);
+    border: 1px solid rgba(colors.$gray-lightest, 0.35);
+
+    &:before {
+      content: '◉ ';
+      color: colors.$gray-lightest;
+    }
+
+    .pf-region-map-selected-entry {
+      color: #3fe0ff;
+    }
+
+    [data-center-system-id] {
+      cursor: pointer;
+
+      &:hover {
+        text-decoration: underline;
+      }
+    }
+  }
+
+  // security level colors (in-game map / RIFT) -> nodes and stargate links use currentColor
+  $sec-colors: (
+    10: #2c75e1, 9: #399aeb, 8: #4ecef8, 7: #60dba3, 6: #71e654, 5: #f4fe83,
+    4: #dc6d07, 3: #ce440f, 2: #bb1116, 1: #731f1f, 0: #8d3164
+  );
+  $scan-filters: (
+    fresh: (brightness: 1.45, saturate: 1.35),
+    aging: (brightness: 1, saturate: 1),
+    old: (brightness: 0.5, saturate: 0.8),
+    never: (brightness: 0.42, saturate: 0.4)
+  );
+
+  @each $level, $color in $sec-colors {
+    .pf-region-map-sec-#{$level} {
+      color: $color;
+    }
+  }
+
+  // stargates --------------------------------------------------------------------------------------------------------
+  .pf-region-map-link {
+    stroke: currentColor;
+    stroke-opacity: 0.85;
+    stroke-width: 1.4;
+
+    // between constellations / regions
+    &.pf-region-map-link-constellation,
+    &.pf-region-map-link-border {
+      stroke-dasharray: 3 3;
+    }
+  }
+
+  // systems ----------------------------------------------------------------------------------------------------------
+  // the node <g> carries the security band class (sets "color") -> dot uses currentColor
+  // system names: only if zoomed in far enough (js toggles .pf-region-map-labels), on hover,
+  // and for the current/selected system
+  .pf-region-map-svg:not(.pf-region-map-labels) .pf-region-map-node:not(:hover):not(.pf-region-map-node-current):not(.pf-region-map-node-active) {
+    .pf-region-map-label {
+      display: none;
+    }
+  }
+
+  // the site card has the system name
+  .pf-region-map-node-sites .pf-region-map-label {
+    display: none;
+  }
+
+  // line from a system to its site card: dotted in the card's border color, not like the (solid) gate lines
+  .pf-region-map-siteleader {
+    stroke: colors.$gray-lightest;
+    stroke-width: 2.5;
+    stroke-linecap: round;
+    stroke-dasharray: 0.1 5;
+    pointer-events: none;
+
+    &.pf-region-map-siteleader-top {
+      stroke: colors.$yellow;
+    }
+  }
+
+  // site view: cards (also zoomed out), wormholes hidden
+  .pf-region-map-sitecard {
+    text {
+      font-size: 9px;
+      fill: colors.$gray-lightest;
+      stroke: none;
+    }
+
+    .pf-region-map-sitecard-bg {
+      fill: rgba($map-bg, 0.96);
+      stroke: colors.$gray-light;
+      stroke-width: 1;
+    }
+
+    &.pf-region-map-sitecard-top .pf-region-map-sitecard-bg {
+      stroke: colors.$yellow;
+    }
+
+    .pf-region-map-sitecard-title {
+      font-size: 10px;
+      font-weight: bold;
+    }
+
+    .pf-region-map-sitecard-name-top {
+      fill: colors.$yellow;
+      font-weight: bold;
+    }
+
+    .pf-region-map-sitecard-track {
+      fill: rgba(colors.$gray-light, 0.35);
+    }
+
+    // age text in the time level color (over the text fill above)
+    @each $level, $color in $time-levels {
+      .pf-region-map-sitecard-age.pf-region-map-timefill-#{$level} {
+        fill: $color;
+      }
+    }
+
+    .pf-region-map-sitecard-age {
+      font-size: 8px;
+    }
+
+    @each $name, $color in (phased: #c58cff, a0: #5aa9ff, kylixium: #5fe0a0, icicle: #bff0ff, frontier: #ff9d4d,
+        mercoxit: #ff6b6b, combat: #ff6b6b, relic: #d9a066, data: #5aa9ff, gas: #7fe0d0) {
+      .pf-region-map-sitecolor-#{$name} {
+        fill: $color;
+      }
+    }
+  }
+
+  &.pf-region-map-siteview {
+    .pf-region-map-wormholes,
+    .pf-region-map-halo,
+    .pf-region-map-icons {
+      display: none;
+    }
+  }
+
+  // Jove frame: no eye on the selected system (its ring would cut through it)
+  .pf-region-map-node.pf-region-map-node-active .pf-region-map-jove-crest {
+    display: none;
+  }
+
+  // selected system with a kill: the ring does not breathe, it would run into the kill frame
+  .pf-region-map-node.pf-region-map-node-active.pf-region-map-node-kill .pf-region-map-ring {
+    animation: none;
+  }
+
+  // every system is selectable (details below the map)
+  .pf-region-map-node {
+    cursor: pointer;
+    .pf-region-map-dot {
+      fill: currentColor;
+      stroke: colors.$gray-darkest;
+      stroke-width: 1;
+    }
+
+    .pf-region-map-ring {
+      fill: none;
+      stroke: none;
+      stroke-width: 2;
+    }
+
+    .pf-region-map-label {
+      fill: colors.$gray-lighter;
+      // readable on top of links
+      stroke: $map-bg;
+      stroke-width: 3px;
+      paint-order: stroke;
+    }
+
+    &:hover .pf-region-map-dot {
+      stroke: colors.$gray-lightest;
+      stroke-width: 2;
+    }
+
+    .pf-region-map-label-region {
+      fill: colors.$gray-light;
+      font-style: italic;
+    }
+
+    &.pf-region-map-node-border {
+      opacity: 0.85;
+    }
+
+    cursor: pointer;
+
+    // pilots: pill with an icon and the count, in space top right of the dot, docked top left
+    .pf-region-map-badge {
+      .pf-region-map-badge-bg {
+        fill: colors.$blue-dark;
+        stroke: $map-bg;
+        stroke-width: 1.5;
+      }
+
+      .pf-region-map-badge-icon {
+        fill: colors.$white;
+      }
+
+      text {
+        font-size: 10px;
+        font-weight: bold;
+        fill: colors.$white;
+      }
+
+      &.pf-region-map-badge-docked .pf-region-map-badge-bg {
+        fill: colors.$gray-light;
+      }
+    }
+
+    // your location: green circle around the pilots badge, green name
+    &.pf-region-map-node-current {
+      .pf-region-map-badge:not(.pf-region-map-badge-other) .pf-region-map-badge-bg {
+        stroke: colors.$green-light;
+        animation: pf-region-map-location-badge 2s ease-in-out infinite;
+        stroke-width: 2.5;
+      }
+
+      .pf-region-map-label {
+        fill: colors.$green-light;
+      }
+
+      // easy to find, and not like the selected system (white, breathing): green rings going out from the badge, green tint
+      .pf-region-map-badge:not(.pf-region-map-badge-other) .pf-region-map-locator {
+        stroke: colors.$green-light;
+        stroke-width: 2;
+        animation: pf-region-map-location-ripple 2s ease-out infinite;
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .pf-region-map-badge .pf-region-map-locator, .pf-region-map-badge .pf-region-map-badge-bg {
+          animation: none !important;
+        }
+      }
+    }
+
+    .pf-region-map-locator {
+      fill: none;
+      stroke: none;
+      pointer-events: none;
+      transform-box: fill-box;
+      transform-origin: center;
+    }
+
+    // signatures still to scan: under the name, same visibility rules as the name (after the current system's name color)
+    .pf-region-map-label.pf-region-map-label-scan {
+      font-size: 9px;
+      fill: colors.$orange;
+
+      &:empty {
+        display: none;
+      }
+    }
+
+    // selected on the map (system modules below show this system)
+    // selected: white ring with a small gap around the dot (hover: white border on the dot itself)
+    // -> easy to find: the dot fades to light grey and back, the ring breathes a little
+    &.pf-region-map-node-active {
+      .pf-region-map-ring {
+        stroke: colors.$gray-lightest;
+        stroke-width: 2;
+        stroke-opacity: 0.75;
+        transform-box: fill-box;
+        transform-origin: center;
+        animation: pf-region-map-selected-ring 2.4s ease-in-out infinite;
+      }
+
+      .pf-region-map-dot {
+        animation: pf-region-map-selected-dot 2.4s ease-in-out infinite;
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .pf-region-map-ring, .pf-region-map-dot {
+          animation: none;
+        }
+      }
+    }
+
+
+    // soft glow behind systems with wormholes: color by the most urgent wormhole
+    .pf-region-map-halo {
+      display: none;
+      pointer-events: none;
+      fill-opacity: 0.3;
+      filter: blur(3px);
+    }
+
+    &.pf-region-map-node-wh .pf-region-map-halo {
+      display: inline;
+    }
+
+    // only probably closed wormholes: grey icon, no glow
+    &.pf-region-map-node-wh.pf-region-map-wh-gone .pf-region-map-halo {
+      display: none;
+    }
+
+    @each $state, $color in $wh-states {
+      &.pf-region-map-wh-#{$state} .pf-region-map-halo {
+        fill: $color;
+      }
+    }
+
+    // wormhole mark inside the dot (wormhole signatures): color by the most urgent wormhole
+    .pf-region-map-whmark {
+      display: none;
+      pointer-events: none;
+    }
+
+    .pf-region-map-icon-bg {
+      fill: rgba(colors.$gray-darkest, 0.9);
+    }
+
+    .pf-region-map-whmark-glyph {
+      fill: none;
+      stroke: $wh-normal;
+      stroke-width: 1.4;
+      stroke-linecap: round;
+    }
+
+    &.pf-region-map-node-wh .pf-region-map-whmark {
+      display: inline;
+    }
+
+    &.pf-region-map-wh-closing .pf-region-map-whmark-glyph { stroke: $wh-closing; }
+    &.pf-region-map-wh-gone .pf-region-map-whmark-glyph { stroke: $wh-gone; }
+    &.pf-region-map-wh-reduced .pf-region-map-whmark-glyph { stroke: $wh-reduced; }
+    &.pf-region-map-wh-critical {
+      .pf-region-map-whmark-glyph { stroke: $wh-eol; }
+      .pf-region-map-whmark .pf-region-map-icon-bg { animation: pf-region-map-wh-eol 1.6s ease-in-out infinite; }
+    }
+
+    // under 4h left, whatever the mass (after the state colors: wins)
+    &.pf-region-map-wh-lowtime {
+      .pf-region-map-halo { fill: $wh-eol; }
+      .pf-region-map-whmark-glyph { stroke: $wh-eol; }
+    }
+
+
+    // scan age: lighter <4h, slightly dimmed <12h, dark <24h, muted if older or never (opaque: links stay hidden behind it)
+    // -> colors precomputed per security band: mobile Safari ignores CSS filter() on SVG shapes (all dots looked alike)
+    @each $level, $color in $sec-colors {
+      @each $scan, $steps in $scan-filters {
+        &.pf-region-map-sec-#{$level}.pf-region-map-scan-#{$scan} .pf-region-map-dot {
+          fill: filter-color($color, $steps);
+        }
+      }
+    }
+
+    // kill frame: red spiked ring around the dot (and around the Jove frame), see setKillFrame()
+    .pf-region-map-kill-outline, .pf-region-map-kill-ring {
+      fill: none;
+    }
+
+    .pf-region-map-kill-outline {
+      stroke: $map-bg;
+      stroke-width: 3;
+    }
+
+    .pf-region-map-kill-ring {
+      stroke: $kill;
+      stroke-width: 2;
+    }
+
+    .pf-region-map-kill-spikes {
+      fill: $kill;
+      stroke: $map-bg;
+      stroke-width: 0.6;
+      // the spikes spin (the ring is round anyway)
+      // -> not on the frame group, it has its scale in the transform attribute
+      animation: pf-region-map-kill-spin 1.5s linear infinite;
+
+      @media (prefers-reduced-motion: reduce) {
+        animation: none;
+      }
+    }
+
+    // Jove Observatory frame: round blue portrait frame around the dot, nothing else on the map looks like it
+    .pf-region-map-jove {
+      display: none;
+      pointer-events: none;
+    }
+
+    &.pf-region-map-node-jove .pf-region-map-jove {
+      display: inline;
+    }
+
+    .pf-region-map-jove-outline, .pf-region-map-jove-ring, .pf-region-map-jove-vortex {
+      fill: none;
+      stroke: $jove;
+    }
+
+    .pf-region-map-jove-outline {
+      stroke: $map-bg;
+      stroke-width: 3;
+    }
+
+    .pf-region-map-jove-ring {
+      stroke-width: 1;
+      stroke-opacity: 0.75;
+    }
+
+    // vortex texture between the dot and the ring (wormholes)
+    // -> scales with the frame (not a fixed screen width): zoomed out it fades to a faint texture inside the ring
+    .pf-region-map-jove-vortex {
+      vector-effect: none;
+      stroke-width: 0.6;
+      stroke-linecap: round;
+      stroke-opacity: 0.35;
+    }
+
+    // eye (crest on top): dark inside, cuts the ring
+    .pf-region-map-jove-eye {
+      fill: $map-bg;
+      stroke: $jove;
+      stroke-width: 0.7;
+    }
+
+    .pf-region-map-jove-pupil {
+      fill: $jove;
+    }
+  }
+
+  // wormholes --------------------------------------------------------------------------------------------------------
+  // wide invisible line under each wormhole line/stub: easy to click (selects a system)
+  .pf-region-map-wh-hit {
+    fill: none;
+    stroke: transparent !important;
+    stroke-width: 12px;
+    stroke-dasharray: none !important;
+    vector-effect: non-scaling-stroke;
+    pointer-events: stroke;
+  }
+
+  [data-connection-id] {
+    cursor: pointer;
+
+    &:hover .pf-region-map-wh:not(.pf-region-map-wh-hit),
+    &.pf-region-map-wh:hover line:not(.pf-region-map-wh-hit) {
+      stroke-width: 3;
+    }
+  }
+
+  .pf-region-map-wh {
+    fill: none;
+    stroke: colors.$indigo-light;
+    stroke-width: 2;
+    color: colors.$indigo-light;
+
+    &.pf-region-map-wh-jumpbridge {
+      stroke: colors.$green;
+      color: colors.$green;
+      stroke-dasharray: 6 3;
+    }
+
+    // same colors as the wormhole icon and tags (one state per wormhole)
+    @each $state, $color in $wh-states {
+      &.pf-region-map-whstate-#{$state} {
+        stroke: $color;
+        color: $color;
+      }
+    }
+
+    &.pf-region-map-wh-eol {
+      stroke-dasharray: 4 3;
+    }
+
+    // leaving the region: short line with the destination at its end
+    &.pf-region-map-wh-stub {
+      circle {
+        fill: currentColor;
+        stroke: none;
+      }
+
+      // time left of the lifetime (tag fill from the left, shrinking), colored by the time left
+      .pf-region-map-wh-tagfill,
+      .pf-region-map-wh-tagtrack {
+        stroke: none;
+        opacity: 0.35;
+        pointer-events: none;
+      }
+
+      .pf-region-map-wh-tagtrack {
+        opacity: 0.12;
+      }
+
+      // interesting ("wanted") wormhole (drifter, frigate, Wolf-Rayet): icons in the tag, bold, thicker border
+      &.pf-region-map-wh-wanted {
+        text {
+          font-weight: bold;
+        }
+
+        .pf-region-map-wh-tag {
+          stroke-width: 2;
+          stroke-opacity: 1;
+        }
+      }
+
+      // label in a tag: dark pill with a border in the wormhole color (system names are plain text)
+      .pf-region-map-wh-tag {
+        fill: rgba($map-bg, 0.94);
+        stroke: currentColor;
+        stroke-width: 1.2;
+        stroke-opacity: 0.85;
+        transition: fill 0.12s;
+
+        // time left (see $time-levels), instead of the wormhole state color
+        @each $level, $color in $time-levels {
+          &.pf-region-map-wh-tag-time-#{$level} {
+            stroke: $color;
+          }
+        }
+
+        &.pf-region-map-wh-tag-time-unknown {
+          stroke: $wh-gone;
+        }
+      }
+
+      &:hover .pf-region-map-wh-tag {
+        fill: color.mix($map-bg, colors.$gray-darker, 50%);
+      }
+
+      text {
+        font-size: 9px;
+        fill: colors.$gray-lightest;
+        stroke: none;
+      }
+
+      .pf-region-map-wh-tag-size {
+        fill: colors.$gray-lighter;
+      }
+    }
+  }
+
+  // destination facts (effect, shattered, statics) on tags and cards: the standard map's colors (set by "color")
+  .pf-region-map-sysmark {
+    fill: currentColor;
+  }
+
+  // wormholes known inside a tag's destination (tag, legend, features menu): swirl and count
+  .pf-region-map-whpip {
+    stroke-dasharray: none;
+
+    // legend and features menu: not inside a stub, no tag colors
+    rect:not([class*='tag-time']) {
+      fill: $map-bg;
+      stroke: colors.$gray-light;
+    }
+
+    path {
+      fill: none;
+      stroke: colors.$gray-lightest;
+      stroke-width: 1.2;
+    }
+
+    text {
+      font-size: 9px;
+      font-weight: bold;
+      stroke: none;
+      fill: colors.$gray-lightest;
+    }
+  }
+
+  .pf-region-map-sysmark-blackhole {
+    color: colors.$gray-lighter;
+  }
+
+  // time fill colors (wormhole tags, card time bar): fresh, a third used, two thirds used, under 4h left (EOL red)
+  @each $level, $color in $time-levels {
+    .pf-region-map-timefill-#{$level} {
+      fill: $color;
+    }
+  }
+
+  // icons of an interesting ("wanted") wormhole at the middle of a line (in .pf-region-map-wh-link, next to the path)
+  .pf-region-map-wh-icons {
+    font-size: 10px;
+    stroke: none;
+    fill: colors.$gray-lightest;
+    pointer-events: none;
+  }
+
+  .pf-region-map-legend-card {
+    display: block;
+    margin-bottom: 4px;
+  }
+}
+
+// "Scanning" module (js/app/ui/module/system_scanning.js): scan state and wormholes of the selected system ----------
+// -> same colors as the region map (wormhole state, time fill)
+.pf-system-scanning-module {
+  .pf-system-scanning-info {
+    margin-right: 6px;
+    font-size: 11px;
+    color: colors.$gray-light;
+  }
+
+  // rows wrap in a narrow module: signature, destination and time on the first line, the buttons below
+  .pf-system-scanning-table {
+    display: block;
+    width: 100%;
+    font-size: 11px;
+
+    tr {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 2px 8px;
+      padding: 2px 4px;
+
+      + tr {
+        border-top: 1px solid rgba(colors.$gray-light, 0.12);
+      }
+    }
+
+    td {
+      white-space: nowrap;
+    }
+  }
+
+  @each $state, $color in $wh-states {
+    .pf-system-scanning-row-#{$state} .pf-system-scanning-dest {
+      color: $color;
+    }
+  }
+
+  .pf-system-scanning-row-gone .pf-system-scanning-dest {
+    text-decoration: line-through;
+  }
+
+  .pf-system-scanning-sig {
+    font-family: monospace;
+    color: colors.$gray-lighter;
+  }
+
+  .pf-system-scanning-dest {
+    margin-right: 5px;
+
+    &[data-dest-system-id] {
+      cursor: pointer;
+
+      &:hover {
+        text-decoration: underline;
+      }
+    }
+  }
+
+  .pf-system-scanning-type {
+    margin-left: 5px;
+    color: colors.$gray-light;
+  }
+
+  .label {
+    font-size: 9px;
+  }
+
+  // time left: bar of the whole lifetime, fill shrinking to the left
+  // same width in every row: the fill of the bars can be compared
+  .pf-system-scanning-time {
+    flex: 0 0 150px;
+
+    .pf-system-scanning-type {
+      margin-left: 0;
+      font-size: 10px;
+    }
+  }
+
+  .pf-system-scanning-timebar {
+    position: relative;
+    height: 14px;
+    border-radius: 2px;
+    background: rgba(colors.$gray-light, 0.1);
+
+    span {
+      position: relative;
+      padding-left: 4px;
+      line-height: 14px;
+      font-size: 10px;
+      color: colors.$gray-lightest;
+      text-shadow: 0 0 2px colors.$black;
+    }
+  }
+
+  .pf-system-scanning-timefill {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    border-radius: 2px;
+    opacity: 0.45;
+  }
+
+  @each $level, $color in $time-levels {
+    .pf-system-scanning-timefill-#{$level} {
+      background: $color;
+    }
+
+    .pf-system-scanning-timebar.pf-system-scanning-timefill-#{$level} {
+      background: rgba($color, 0.15);
+    }
+  }
+
+  // button groups: size, lifetime stage, mass (active one highlighted)
+  .pf-system-scanning-group {
+    display: inline-flex;
+    gap: 1px;
+  }
+
+  .pf-system-scanning-button {
+    min-width: 20px;
+    padding: 0 3px;
+    border-radius: 2px;
+    text-align: center;
+    font-size: 10px;
+    line-height: 14px;
+    color: colors.$gray-light;
+    background: rgba(colors.$gray-light, 0.12);
+    cursor: pointer;
+    user-select: none;
+
+    &:hover {
+      color: colors.$gray-lightest;
+      background: rgba(colors.$gray-light, 0.3);
+    }
+
+    &.active {
+      color: colors.$black;
+      background: colors.$gray-lighter;
+    }
+  }
+
+  .pf-system-scanning-row-static .pf-system-scanning-button {
+    cursor: default;
+    opacity: 0.4;
+  }
+
+  .pf-system-scanning-row-eol [data-wh-action^="stage:"].active,
+  [data-wh-action="mass:wh_critical"].active {
+    background: $wh-eol;
+  }
+
+  [data-wh-action="flag:preserve_mass"].active,
+  [data-wh-action="mass:wh_reduced"].active {
+    background: $wh-reduced;
+  }
+
+  // scan state: last scan (colored by age like the map dots), signature counts
+  .pf-system-scanning-summary {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-bottom: 8px;
+  }
+
+  .pf-system-scanning-stat {
+    padding: 1px 6px;
+    border-radius: 2px;
+    font-size: 11px;
+    color: colors.$gray-lighter;
+    background: rgba(colors.$gray-light, 0.12);
+  }
+
+  .pf-system-scanning-stat-scan-fresh { color: colors.$green-light; }
+  .pf-system-scanning-stat-scan-aging { color: colors.$yellow; }
+  .pf-system-scanning-stat-scan-old { color: colors.$orange; }
+  .pf-system-scanning-stat-scan-never { color: $wh-eol; }
+
+  .pf-system-scanning-stat-todo {
+    color: colors.$black;
+    background: colors.$orange;
+  }
+
+  .pf-system-scanning-stat-jove {
+    color: $jove-text;
+  }
+
+  .pf-system-scanning-subhead {
+    margin-bottom: 2px;
+    font-size: 10px;
+    text-transform: uppercase;
+    color: colors.$gray-light;
+  }
+
+  // pilots in the system
+  .pf-system-scanning-pilots {
+    margin-top: 8px;
+    padding-top: 5px;
+    border-top: 1px solid rgba(colors.$gray-light, 0.2);
+    font-size: 11px;
+  }
+
+  .pf-system-scanning-pilot {
+    display: inline-block;
+    min-width: 140px;
+    color: colors.$gray-lighter;
+  }
+}

@@ -102,6 +102,10 @@ class Signature extends AbstractRestController {
                     $system->reset(false);
                     $system->updateSignaturesHistory($activeCharacter, 'sync');
                 }
+
+                // pasted scan result -> system scanned now (even if nothing changed)
+                $system->touchScanned();
+                $this->broadcastSystemMap($system);
             }
         }
 
@@ -132,6 +136,8 @@ class Signature extends AbstractRestController {
                 $signaturesData[] = $signature->getData();
 
                 $signature->systemId->updateSignaturesHistory($activeCharacter, 'add');
+                $signature->systemId->touchScanned();
+                $this->broadcastSystemMap($signature->systemId);
             }
         }
 
@@ -163,6 +169,7 @@ class Signature extends AbstractRestController {
                     $requestData['typeId'] = 0;
                     //  -> connectionId set to 0
                     $requestData['connectionId'] = 0;
+                    $requestData['connectionType'] = null;
                 }
 
                 if($signature->hasChanged($requestData)){
@@ -171,6 +178,8 @@ class Signature extends AbstractRestController {
                     $signaturesData[] = $signature->getData();
 
                     $signature->systemId->updateSignaturesHistory($activeCharacter, 'edit');
+                    $signature->systemId->touchMap();
+                    $this->broadcastSystemMap($signature->systemId);
                 }
             }
         }
@@ -227,6 +236,8 @@ class Signature extends AbstractRestController {
 
                 if($updateSignaturesHistory){
                     $system->updateSignaturesHistory($activeCharacter, 'delete');
+                    $system->touchMap();
+                    $this->broadcastSystemMap($system);
                 }
             }
         }
@@ -234,4 +245,22 @@ class Signature extends AbstractRestController {
         $this->out($deletedSignatureIds);
     }
 
+    /**
+     * signatures of a system changed (scan age, wormhole cards on region maps)
+     * -> clients on WebSocket sync do not poll map data, send them the new map data
+     * -> fresh map model: touchMap() changed "updated" with a plain UPDATE
+     * @param Pathfinder\SystemModel|null $system
+     * @throws \Exception
+     */
+    protected function broadcastSystemMap(?Pathfinder\SystemModel $system) : void {
+        if($system && !$system->dry() && $system->mapId){
+            /**
+             * @var Pathfinder\MapModel $map
+             */
+            $map = Pathfinder\AbstractPathfinderModel::getNew('MapModel');
+            if($map->getById($system->mapId->_id, 0)){
+                $this->broadcastMap($map, true);
+            }
+        }
+    }
 }

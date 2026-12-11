@@ -41,6 +41,11 @@ enum ConnectionType: string
     case WhEol2 = 'wh_eol2';   // Phase 2 (expiring): 0–1 h remaining
     case WhEol3 = 'wh_eol3';   // Phase 3 (zombie): past natural end
 
+    // ── Wormhole decay stages (mutually exclusive) ────────────────────────────
+    // Not EOL phases: no EOL styling, no EOL cleanup. Timestamped in `decayUpdated`
+    case WhYoung = 'wh_young';  // not decaying yet: at least 1 day left
+    case WhDecay = 'wh_decay';  // under 1 day left (4–24 h)
+
     // ── Other ─────────────────────────────────────────────────────────────────
     case PreserveMass = 'preserve_mass';
 
@@ -74,6 +79,30 @@ enum ConnectionType: string
     public static function eolCases(): array
     {
         return [self::WhEol1, self::WhEol2, self::WhEol3];
+    }
+
+    /**
+     * The two decay stages ("at least 1 day left", "under 1 day left").
+     *
+     * @return list<self>
+     */
+    public static function decayCases(): array
+    {
+        return [self::WhYoung, self::WhDecay];
+    }
+
+    /**
+     * Type strings a wormhole has one of each: jump mass, mass status, lifetime stage.
+     *
+     * @return list<list<string>>
+     */
+    public static function wormholeGroups(): array
+    {
+        return [
+            array_column(self::jumpMassCases(), 'value'),
+            array_column([self::WhFresh, self::WhReduced, self::WhCritical], 'value'),
+            array_column([...self::decayCases(), ...self::eolCases()], 'value')
+        ];
     }
 
     /**

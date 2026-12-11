@@ -1849,7 +1849,9 @@ define([
             if(!metaData) return;
 
             let mapData = Util.getCurrentMapData(metaData.mapId);
-            if(!mapData || !mapData.config || !mapData.config.allowUnknownSystems){
+            // region maps: pick the real destination system (search), it is placed automatically
+            let isRegionMap = !!(mapData && mapData.config && parseInt(mapData.config.regionId));
+            if(!isRegionMap && (!mapData || !mapData.config || !mapData.config.allowUnknownSystems)){
                 Util.showNotify({
                     title: 'Unknown systems disabled',
                     text: 'Enable "Allow unknown systems" in map settings to use this shortcut.',
@@ -1867,7 +1869,7 @@ define([
 
             System.showNewSystemDialog(map, {
                 sourceSystem:  systemEl,
-                unknownSystem: true,
+                unknownSystem: !isRegionMap,
                 securityClass: secClass
             }, (map, newSystemData, sourceSystem, connectionData) => {
                 return Map.saveSystemCallback(map, newSystemData, sourceSystem, connectionData)
@@ -2029,9 +2031,10 @@ define([
                 let popover = inputField.closest('.popover');
                 let title   = popover.find('.popover-title');
                 if(title.length && !title.find('.pf-add-unknown-trigger').length){
+                    let isRegionMap = !!parseInt(Util.getObjVal(Util.getCurrentMapData(this._systemData.mapId), 'config.regionId'));
                     let btn = $('<i class="fas fa-plus pf-add-unknown-trigger pull-right"' +
                                 ' style="cursor:pointer; margin-left:8px; line-height:inherit;"' +
-                                ' title="Create unknown system &amp; link"></i>');
+                                ` title="${isRegionMap ? 'Add the destination system &amp; link' : 'Create unknown system &amp; link'}"></i>`);
                     title.append(btn);
                     btn.on('click', ev => {
                         ev.stopPropagation();

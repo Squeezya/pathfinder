@@ -18,6 +18,8 @@ use Exodus4D\Pathfinder\Model\Universe;
 
 class ConnectionModel extends AbstractMapTrackingModel {
 
+    use StageTimestampsTrait;
+
     /**
      * @var string
      */
@@ -90,6 +92,10 @@ class ConnectionModel extends AbstractMapTrackingModel {
             'type' => Schema::DT_TIMESTAMP,
             'default' => null
         ],
+        'decayUpdated' => [
+            'type' => Schema::DT_TIMESTAMP,
+            'default' => null
+        ],
         'nominalLifespan' => [
             'type' => Schema::DT_INT,
             'default' => null
@@ -147,6 +153,7 @@ class ConnectionModel extends AbstractMapTrackingModel {
         $connectionData->updated        = strtotime($this->updated);
         $connectionData->created        = strtotime($this->created);
         $connectionData->eolUpdated     = $this->eolUpdated ? strtotime($this->eolUpdated) : false;
+        $connectionData->decayUpdated   = $this->decayUpdated ? strtotime($this->decayUpdated) : false;
 
         if( !empty($endpointsData = $this->getEndpointsData()) ){
             $connectionData->endpoints = $endpointsData;
@@ -168,6 +175,25 @@ class ConnectionModel extends AbstractMapTrackingModel {
     }
 
     /**
+     * replace the values of the same group (size, mass status, lifetime stage)
+     * @param string[] $type
+     * @param array<string, string|null> $stamps     "eolUpdated"/"decayUpdated": when the stage was seen, not now
+     */
+    public function applyWormholeTypes(array $type, array $stamps) : void {
+        $newType = (array)$this->type;
+        foreach(ConnectionType::wormholeGroups() as $group){
+            if(array_intersect($type, $group)){
+                $newType = array_diff($newType, $group);
+            }
+        }
+        $this->type = array_values(array_merge($newType, $type));
+        // after the "type" setter, which starts the timers
+        foreach(array_filter($stamps) as $field => $value){
+            $this->$field = $value;
+        }
+    }
+
+    /**
      * setter for connection type
      * @param  $type
      * @return array<string, mixed>
@@ -185,16 +211,8 @@ class ConnectionModel extends AbstractMapTrackingModel {
             (array)$type
         ))));
 
-        // set EOL timestamp per phase transition
-        $eolValues = array_map(fn(ConnectionType $c) => $c->value, ConnectionType::eolCases());
-        $newEolType = array_values(array_intersect($type, $eolValues));
-        $currentEolType = array_values(array_intersect((array)$this->type, $eolValues));
-        if(empty($newEolType)){
-            $this->eolUpdated = null;
-        }elseif($newEolType !== $currentEolType){
-            // phase added or changed -> reset per-phase timer
-            $this->touch('eolUpdated');
-        }
+        // raw value: reading "$this->type" in here would cache the old value past this set
+        $this->updateStageTimestamps($type, (array)json_decode($this->get('type', true) ?? 'null'));
 
         return $type;
     }
@@ -454,9 +472,80 @@ class ConnectionModel extends AbstractMapTrackingModel {
      * @param self $self
      * @param array<string, mixed> $pkeys
      */
+    public function beforeEraseEvent($self, $pkeys): bool {
+        // field values are cleared before "aftererase" -> keep what the region map cleanup needs
+        $map = $self->get('mapId');
+        $self->erasedEndpoints = [
+            'regionId'  => is_object($map) ? (int)$map->regionId : 0,
+            'systemIds' => [(int)$self->get('source', true), (int)$self->get('target', true)]
+        ];
+        return parent::beforeEraseEvent($self, $pkeys);
+    }
+
+    /**
+     * @see beforeEraseEvent()
+     * @var array{regionId: int, systemIds: int[]}|null
+     */
+    protected ?array $erasedEndpoints = null;
+
     public function afterEraseEvent($self, $pkeys): void {
         $self->clearCacheData();
         $self->logActivity('connectionDelete');
+        $self->deleteOrphanRegionMapSystems();
+    }
+
+    /**
+     * region maps: remove systems from outside the region (wormhole destinations) that have no connection left
+     * -> they were only added for this connection (signature "Leads to") and would pile up otherwise
+     * -> region systems always stay
+     */
+    protected function deleteOrphanRegionMapSystems() : void {
+        $erased = $this->erasedEndpoints;
+        $this->erasedEndpoints = null;
+        if(!$erased || !$erased['regionId']){
+            return;
+        }
+
+        foreach($erased['systemIds'] as $systemId){
+            if(!$systemId){
+                continue;
+            }
+            /**
+             * @var SystemModel $system
+             */
+            $system = self::getNew('SystemModel');
+            $system->getById($systemId, 0);
+            if($system->dry() || !$system->active || $system->locked || (int)$system->regionId === $erased['regionId']){
+                continue;
+            }
+
+            $rows = $this->db->exec(
+                'SELECT COUNT(*) AS `count` FROM `connection` WHERE `active` = 1 AND (`source` = :id OR `target` = :id)',
+                [':id' => $systemId]
+            );
+            if((int)($rows[0]['count'] ?? 0)){
+                continue;
+            }
+
+            // like a system delete from the map: keep a system with a description, alias or signatures (hidden only)
+            // -> a failed cleanup must not fail the connection delete (or the cron run that deleted it)
+            try{
+                $map = $system->mapId;
+                if(
+                    !empty($system->description) ||
+                    ($map->persistentAliases && !empty($system->alias) && $system->alias != $system->name) ||
+                    ($map->persistentSignatures && !empty($system->getSignatures()))
+                ){
+                    $system->setActive(false);
+                    // without a character "updatedCharacterId" gets nulled and fails validation
+                    $system->save($system->updatedCharacterId);
+                }else{
+                    $system->erase();
+                }
+            }catch(\Throwable $e){
+                error_log(sprintf('ConnectionModel::deleteOrphanRegionMapSystems system=%d %s: %s', $systemId, $e::class, $e->getMessage()));
+            }
+        }
     }
 
     /**
