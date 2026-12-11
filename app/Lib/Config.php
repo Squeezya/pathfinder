@@ -485,6 +485,17 @@ class Config extends \Prefab {
     }
 
     /**
+     * User-Agent for HTTP requests to third parties, also usable from CLI
+     * @return string
+     */
+    static function getUserAgent() : string {
+        return self::getPathfinderData('name') .
+            ' - ' . self::getPathfinderData('version') .
+            ' | ' . self::getPathfinderData('contact') .
+            ' (' . ($_SERVER['SERVER_NAME'] ?? 'cli') . ')';
+    }
+
+    /**
      * @param string $key
      * @return null|mixed
      */

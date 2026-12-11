@@ -771,13 +771,7 @@ class Controller {
      * @return string
      */
     protected function getUserAgent() : string {
-        $userAgent = '';
-        $userAgent .= Config::getPathfinderData('name');
-        $userAgent .=  ' - ' . Config::getPathfinderData('version');
-        $userAgent .=  ' | ' . Config::getPathfinderData('contact');
-        $userAgent .=  ' (' . $_SERVER['SERVER_NAME'] . ')';
-
-        return $userAgent;
+        return Config::getUserAgent();
     }
 
     /**
