@@ -13,6 +13,11 @@ use Exodus4D\Pathfinder\Model\Pathfinder;
  */
 class EveScoutSignatures extends AbstractCron {
 
+    /**
+     * description prefix of the signatures added here
+     */
+    const MARKER = 'EVE-Scout: ';
+
     const SIGNATURE_GROUP_WORMHOLE = 5;
 
     const CACHE_KEY = 'CACHED_EVE_SCOUT_SIGNATURES_%d';
@@ -75,6 +80,7 @@ class EveScoutSignatures extends AbstractCron {
         $cacheKey = sprintf(self::CACHE_KEY, $map->_id);
         $done = (array)($f3->get($cacheKey) ?: []);
         $listed = [];
+        $open = [];
         $added = 0;
         $changed = false;
 
@@ -86,6 +92,7 @@ class EveScoutSignatures extends AbstractCron {
             }
             $sigId = substr($name, 0, 3);
             $key = $connection['id'] . '_' . $sigId;
+            $open[$target['id'] . '_' . $sigId] = true;
 
             $system = $map->getSystemByCCPId($target['id'], [Pathfinder\AbstractPathfinderModel::getFilter('active', true)]);
             if(!$system){
@@ -101,18 +108,22 @@ class EveScoutSignatures extends AbstractCron {
                     $system->getSignatures(),
                     fn(Pathfinder\SystemSignatureModel $signature) => str_starts_with(strtolower($signature->name), $sigId)
                 );
-                $entry = ['id' => 0];
+                // our own signature without a record (cache flushed) is taken over
+                $own = reset($exists);
+                $entry = $own && $this->isOwn($own) ? $this->getWrittenData($own) : ['id' => 0];
                 if(!$exists){
                     $signature = $system->getNewSignature();
                     $signature->setData([
                         'name' => $name,
                         'groupId' => self::SIGNATURE_GROUP_WORMHOLE,
                         'typeId' => 0,
-                        'description' => 'EVE-Scout: ' . $connection['source']['name'] . ', ' .
+                        'description' => self::MARKER . $connection['source']['name'] . ', ' .
                             (($connection['targetSignature']['type']['name'] ?? '') ?: 'K162'),
                         'connectionType' => $connection['type']
                     ]);
-                    $this->saveSignature($system, $signature, $character, 'add');
+                    if(!$this->saveSignature($system, $signature, $character, 'add')){
+                        continue;
+                    }
                     $entry = $this->getWrittenData($signature);
                     $added++;
                     $changed = true;
@@ -123,8 +134,10 @@ class EveScoutSignatures extends AbstractCron {
                 $signature = $entry['id'] ? $system->getSignatureById($entry['id']) : null;
                 if($signature && $this->isUntouched($signature, $entry)){
                     $signature->setData(['connectionType' => $connection['type']]);
-                    if($this->getWrittenData($signature)['types'] !== $entry['types']){
-                        $this->saveSignature($system, $signature, $character, 'edit');
+                    if(
+                        $this->getWrittenData($signature)['types'] !== $entry['types'] &&
+                        $this->saveSignature($system, $signature, $character, 'edit')
+                    ){
                         $entry = $this->getWrittenData($signature);
                         $changed = true;
                     }
@@ -133,9 +146,17 @@ class EveScoutSignatures extends AbstractCron {
             $listed[$key] = $entry;
         }
 
-        foreach(array_diff_key($done, $listed) as $entry){
-            if($entry['id'] && $this->deleteSignature($entry, $character)){
+        // signatures of closed connections
+        $records = array_column($done, null, 'id');
+        foreach($this->getOwnSignatureIds($f3, $map->_id) as $id => $hole){
+            if(isset($open[$hole])){
+                continue;
+            }
+            if($this->deleteSignature($id, $records[$id] ?? null, $character)){
                 $changed = true;
+            }elseif(isset($records[$id])){
+                // changed by a user -> keep the record, so it is never taken for untouched again
+                $listed[array_search($records[$id], $done, true)] = $records[$id];
             }
         }
 
@@ -153,6 +174,7 @@ class EveScoutSignatures extends AbstractCron {
      * @param Pathfinder\SystemSignatureModel $signature
      * @param Pathfinder\CharacterModel $character
      * @param string $action
+     * @return bool
      * @throws \Exception
      */
     protected function saveSignature(
@@ -160,28 +182,59 @@ class EveScoutSignatures extends AbstractCron {
         Pathfinder\SystemSignatureModel $signature,
         Pathfinder\CharacterModel $character,
         string $action
-    ) : void {
+    ) : bool {
         // not the character's own activity
         $signature->setActivityLogging(false);
-        $signature->save($character);
+        if(!$signature->save($character)){
+            return false;
+        }
         // signatures changed -> clear the cached relation
         $system->reset(false);
         $system->updateSignaturesHistory($character, $action);
         $system->touchMap();
+
+        return true;
+    }
+
+    /**
+     * signatures on this map with our description and without a connection
+     * @param \Base $f3
+     * @param int $mapId
+     * @return array<int, string>   signature id => "<CCP systemId>_<signature letters>"
+     */
+    protected function getOwnSignatureIds(\Base $f3, int $mapId) : array {
+        if(!($pfDB = $f3->DB->getDB('PF'))){
+            return [];
+        }
+
+        $rows = $pfDB->exec(
+            'SELECT `sig`.`id`, `sig`.`name`, `sys`.`systemId` FROM `system_signature` `sig`
+                INNER JOIN `system` `sys` ON `sys`.`id` = `sig`.`systemId`
+                WHERE `sys`.`mapId` = :mapId AND `sig`.`description` LIKE :marker AND `sig`.`connectionId` IS NULL',
+            [':mapId' => $mapId, ':marker' => self::MARKER . '%']
+        );
+
+        $ids = [];
+        foreach($rows as $row){
+            $ids[(int)$row['id']] = $row['systemId'] . '_' . substr(strtolower($row['name']), 0, 3);
+        }
+
+        return $ids;
     }
 
     /**
      * delete the signature of a connection EVE-Scout does not list anymore, unless somebody changed or linked it
-     * @param array<string, mixed> $entry   getWrittenData()
+     * @param int $id
+     * @param array<string, mixed>|null $entry   getWrittenData(), null: no record
      * @param Pathfinder\CharacterModel $character
      * @return bool
      * @throws \Exception
      */
-    protected function deleteSignature(array $entry, Pathfinder\CharacterModel $character) : bool {
+    protected function deleteSignature(int $id, ?array $entry, Pathfinder\CharacterModel $character) : bool {
         /** @var Pathfinder\SystemSignatureModel $signature */
         $signature = Pathfinder\AbstractPathfinderModel::getNew('SystemSignatureModel');
-        $signature->getById($entry['id']);
-        if($signature->dry() || !$this->isUntouched($signature, $entry)){
+        $signature->getById($id);
+        if($signature->dry() || !($entry ? $this->isUntouched($signature, $entry) : $this->isOwn($signature))){
             return false;
         }
 
@@ -224,6 +277,18 @@ class EveScoutSignatures extends AbstractCron {
      */
     protected function isUntouched(Pathfinder\SystemSignatureModel $signature, array $entry) : bool {
         return !$signature->get('connectionId', true) && $this->getWrittenData($signature) === $entry;
+    }
+
+    /**
+     * as added here: our description, no type, no connection
+     * @param Pathfinder\SystemSignatureModel $signature
+     * @return bool
+     */
+    protected function isOwn(Pathfinder\SystemSignatureModel $signature) : bool {
+        $data = $this->getWrittenData($signature);
+
+        return !$signature->get('connectionId', true) && str_starts_with($data['description'], self::MARKER) &&
+            $data['groupId'] === self::SIGNATURE_GROUP_WORMHOLE && !$data['typeId'];
     }
 
     /**
