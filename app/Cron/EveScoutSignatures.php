@@ -143,7 +143,11 @@ class EveScoutSignatures extends AbstractCron {
                     // system removed from the map, its connections with it -> add again once it is back
                     unset($records[$id]);
                 }elseif(isset($records[$id])){
-                    if($this->updateLifetime($map, $records[$id], $hole['type'])){
+                    // same signature ID: a replaced one that a user changed keeps its record
+                    if(
+                        $records[$id]['name'] === $name &&
+                        $this->updateLifetime($map, $records[$id], $hole['type'], $hole['estimatedEol'])
+                    ){
                         $changed = true;
                     }
                 }elseif($record = $this->addHole($map, $system, $character, $hole, $name, $closing, $taken)){
@@ -222,11 +226,20 @@ class EveScoutSignatures extends AbstractCron {
             }
         }
 
+        // signatures of this system that are linked already, by connection
+        $linked = [];
+        foreach($system->getSignatures() as $other){
+            $linked[(int)$other->get('connectionId', true)] = true;
+        }
+
         $connection = null;
         foreach($system->getConnections() as $other){
             if(
                 $other->scope === ConnectionType::Wh->value &&
-                in_array((int)$sourceSystem->_id, [(int)$other->get('source', true), (int)$other->get('target', true)], true)
+                in_array((int)$sourceSystem->_id, [(int)$other->get('source', true), (int)$other->get('target', true)], true) &&
+                // taken by another signature (a second hole) or about to be removed -> a new one
+                !isset($linked[(int)$other->_id]) &&
+                !in_array((int)$other->_id, $closing, true)
             ){
                 $connection = $other;
                 break;
@@ -234,17 +247,7 @@ class EveScoutSignatures extends AbstractCron {
         }
 
         $connectionId = 0;
-        if($connection){
-            // taken by another signature (or about to be removed) -> try again later
-            if(in_array((int)$connection->_id, $closing, true)){
-                return null;
-            }
-            foreach($system->getSignatures() as $other){
-                if((int)$other->get('connectionId', true) === (int)$connection->_id){
-                    return null;
-                }
-            }
-        }else{
+        if(!$connection){
             $connection = $map->getNewConnection($sourceSystem, $system);
             $connection->scope = ConnectionType::Wh->value;
             $connection->type = $hole['type'];
@@ -317,26 +320,41 @@ class EveScoutSignatures extends AbstractCron {
     /**
      * move the lifetime stage (EOL) of a connection added here on, when EVE-Scout's stage changes
      * -> only forward: a user may have seen a later one in game
+     * -> keep its expiry in step with EVE-Scout's estimate: expiring deletes the linked signatures
      * -> not the mass: that would overwrite what a user saw
      * @param Pathfinder\MapModel $map
      * @param array<string, mixed> $record     addHole(), "eol" is updated
      * @param string[] $types       EVE-Scout connection types
+     * @param int|float|null $hoursLeft
      * @return bool
      * @throws \Exception
      */
-    protected function updateLifetime(Pathfinder\MapModel $map, array &$record, array $types) : bool {
+    protected function updateLifetime(Pathfinder\MapModel $map, array &$record, array $types, int|float|null $hoursLeft) : bool {
         $stage = $this->getEolStage($types);
-        if($stage === $record['eol']){
-            return false;
-        }
+        $stageChanged = $stage !== $record['eol'];
         $record['eol'] = $stage;
 
         $connection = $record['connectionId'] ? $map->getConnectionById($record['connectionId']) : null;
-        if(!$connection || $stage <= $this->getEolStage((array)$connection->type)){
+        if(!$connection){
             return false;
         }
 
-        $connection->applyWormholeTypes([self::EOL_STAGES[$stage - 1]->value], []);
+        $changed = false;
+        if($stageChanged && $stage > $this->getEolStage((array)$connection->type)){
+            $connection->applyWormholeTypes([self::EOL_STAGES[$stage - 1]->value], []);
+            $changed = true;
+        }
+        if($hoursLeft !== null){
+            $lifespan = time() - strtotime($connection->get('created')) + max(1, (int)$hoursLeft) * 3600;
+            // EVE-Scout counts whole hours
+            if($lifespan > (int)$connection->get('nominalLifespan') + 3600){
+                $connection->set('nominalLifespan', $lifespan);
+                $changed = true;
+            }
+        }
+        if(!$changed){
+            return false;
+        }
         $connection->setActivityLogging(false);
 
         return (bool)$connection->save($map->get('createdCharacterId'));
@@ -434,10 +452,15 @@ class EveScoutSignatures extends AbstractCron {
         if(!$signature->save($character)){
             return false;
         }
-        // signatures changed -> clear the cached relation
-        $system->reset(false);
-        $system->updateSignaturesHistory($character, $action);
-        $system->touchMap();
+        // saved: a failure from here on must not count as "not saved" (the caller would remove the connection)
+        try{
+            // signatures changed -> clear the cached relation
+            $system->reset(false);
+            $system->updateSignaturesHistory($character, $action);
+            $system->touchMap();
+        }catch(\Throwable $e){
+            error_log(sprintf('EveScoutSignatures history system=%d %s: %s', $system->_id, $e::class, $e->getMessage()));
+        }
 
         return true;
     }
