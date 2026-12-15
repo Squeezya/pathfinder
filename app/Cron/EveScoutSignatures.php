@@ -104,14 +104,16 @@ class EveScoutSignatures extends AbstractCron {
             }
 
             if(!isset($done[$key])){
-                $exists = array_filter(
-                    $system->getSignatures(),
-                    fn(Pathfinder\SystemSignatureModel $signature) => str_starts_with(strtolower($signature->name), $sigId)
-                );
+                $existing = null;
+                foreach($system->getSignatures() as $other){
+                    if(str_starts_with(strtolower($other->name), $sigId)){
+                        $existing = $other;
+                        break;
+                    }
+                }
                 // our own signature without a record (cache flushed) is taken over
-                $own = reset($exists);
-                $entry = $own && $this->isOwn($own) ? $this->getWrittenData($own) : ['id' => 0];
-                if(!$exists){
+                $entry = $existing && $this->isOwn($existing) ? $this->getWrittenData($existing) : ['id' => 0];
+                if(!$existing){
                     $signature = $system->getNewSignature();
                     $signature->setData([
                         'name' => $name,
