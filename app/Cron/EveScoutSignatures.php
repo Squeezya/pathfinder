@@ -30,6 +30,16 @@ class EveScoutSignatures extends AbstractCron {
     const CACHE_TTL = 86400 * 7;
 
     /**
+     * runs a connection has to be missing on EVE-Scout before it counts as closed (one reply can be incomplete)
+     */
+    const RUNS_UNTIL_CLOSED = 2;
+
+    /**
+     * lifetime stages, in the order they come
+     */
+    const EOL_STAGES = [ConnectionType::WhEol1, ConnectionType::WhEol2, ConnectionType::WhEol3];
+
+    /**
      * @var array<string, int>|null     wormhole name => typeId
      */
     private ?array $wormholeTypeIds = null;
@@ -88,56 +98,65 @@ class EveScoutSignatures extends AbstractCron {
         // handled EVE-Scout connections and what was written for them
         // -> whatever a user deletes is not added again
         $cacheKey = sprintf(self::CACHE_KEY, $map->_id);
-        $done = (array)($f3->get($cacheKey) ?: []);
-        $records = [];
-        $open = [];
+        $records = (array)($f3->get($cacheKey) ?: []);
+        $listed = array_column($connections, null, 'id');
+        $closing = [];
         $taken = [];
         $added = 0;
         $changed = false;
 
-        foreach($connections as $hole){
+        // closed connections first: a new one can take the place of an old one
+        foreach($records as $id => $record){
+            $hole = $listed[$id] ?? null;
+            $name = strtolower((string)($hole['targetSignature']['name'] ?? ''));
+            if($hole){
+                // another signature ID under the same EVE-Scout id -> replaced
+                $closed = $name && $name !== $record['name'];
+                $records[$id]['missing'] = 0;
+            }else{
+                $records[$id]['missing']++;
+                $closed = $records[$id]['missing'] >= self::RUNS_UNTIL_CLOSED;
+                $closing[] = $record['connectionId'];
+            }
+            try{
+                // false: changed by a user -> keep the record, so it is never taken for untouched
+                if($closed && $this->removeHole($map, $character, $record)){
+                    unset($records[$id]);
+                    $changed = true;
+                }
+            }catch(\Throwable $e){
+                $this->logError($map, $id, $e);
+            }
+        }
+        $f3->set($cacheKey, $records, self::CACHE_TTL);
+
+        foreach($listed as $id => $hole){
             $target = $hole['target'];
             $name = strtolower((string)$hole['targetSignature']['name']);
             if(!preg_match('/^[a-z]{3}-\d{3}$/', $name) || $target['region']['id'] !== (int)$map->get('regionId')){
                 continue;
             }
-            $key = $hole['id'] . '_' . substr($name, 0, 3);
-            $open[$key] = true;
 
-            $system = $map->getSystemByCCPId($target['id'], [Pathfinder\AbstractPathfinderModel::getFilter('active', true)]);
-            if(!$system){
-                // system removed from the map -> add the signature again once it is back
-                if(isset($done[$key]) && $map->get('persistentSignatures')){
-                    $records[$key] = $done[$key];
-                }
-                continue;
-            }
-
-            if(isset($done[$key])){
-                $records[$key] = $done[$key];
-                if($this->updateLifetime($map, $done[$key]['connectionId'], $hole['type'])){
-                    $changed = true;
-                }
-            }elseif($record = $this->addHole($map, $system, $character, $hole, $name, $taken)){
-                $records[$key] = $record;
-                if($record['link']){
+            try{
+                $system = $map->getSystemByCCPId($target['id'], [Pathfinder\AbstractPathfinderModel::getFilter('active', true)]);
+                if(!$system){
+                    // system removed from the map, its connections with it -> add again once it is back
+                    unset($records[$id]);
+                }elseif(isset($records[$id])){
+                    if($this->updateLifetime($map, $records[$id], $hole['type'])){
+                        $changed = true;
+                    }
+                }elseif($record = $this->addHole($map, $system, $character, $hole, $name, $closing, $taken)){
+                    $records[$id] = $record;
                     $added++;
                     $changed = true;
                 }
+            }catch(\Throwable $e){
+                $this->logError($map, $id, $e);
             }
+            // after each one: an aborted run must not lose what was written
+            $f3->set($cacheKey, $records, self::CACHE_TTL);
         }
-
-        // closed connections
-        foreach(array_diff_key($done, $open) as $key => $record){
-            if($this->removeHole($map, $character, $record)){
-                $changed = true;
-            }else{
-                // changed by a user -> keep the record, so it is never taken for untouched
-                $records[$key] = $record;
-            }
-        }
-
-        $f3->set($cacheKey, $records, self::CACHE_TTL);
 
         if($changed){
             $this->broadcast($map->_id);
@@ -147,15 +166,25 @@ class EveScoutSignatures extends AbstractCron {
     }
 
     /**
+     * @param Pathfinder\MapModel $map
+     * @param int $id           EVE-Scout connection
+     * @param \Throwable $e
+     */
+    protected function logError(Pathfinder\MapModel $map, int $id, \Throwable $e) : void {
+        error_log(sprintf('EveScoutSignatures map=%d connection=%d %s: %s', $map->_id, $id, $e::class, $e->getMessage()));
+    }
+
+    /**
      * add the connection and set wormhole type and "Leads to" on the signature (a new or an already scanned one)
      * @param Pathfinder\MapModel $map
      * @param Pathfinder\SystemModel $system            system of the region
      * @param Pathfinder\CharacterModel $character
      * @param array<string, mixed> $hole                EVE-Scout connection
      * @param string $name                              signature ID in $system
+     * @param int[] $closing                            added connections that are about to be removed
      * @param array<int, array{0: int, 1: int}> $taken  map positions of systems added in this run
-     * @return array<string, int>|null    what was written: "signatureId" and "connectionId" (0: not added here),
-     *                                    "link" (0: nothing to do), "typeId"; null: failed, try again
+     * @return array<string, mixed>|null    what was written: "signatureId" and "connectionId" (0: not added here),
+     *                                      "link", "typeId", "name", "eol", "missing"; null: nothing written
      * @throws \Exception
      */
     protected function addHole(
@@ -164,10 +193,9 @@ class EveScoutSignatures extends AbstractCron {
         Pathfinder\CharacterModel $character,
         array $hole,
         string $name,
+        array $closing,
         array &$taken
     ) : ?array {
-        $record = ['signatureId' => 0, 'connectionId' => 0, 'link' => 0, 'typeId' => 0];
-
         $signature = null;
         foreach($system->getSignatures() as $other){
             if(str_starts_with(strtolower($other->name), substr($name, 0, 3))){
@@ -180,7 +208,7 @@ class EveScoutSignatures extends AbstractCron {
             !in_array((int)$signature->get('groupId'), [0, self::SIGNATURE_GROUP_WORMHOLE], true) ||
             $signature->get('connectionId', true)
         )){
-            return $record;
+            return null;
         }
 
         $sourceSystem = $map->getSystemByCCPId($hole['source']['id'], [Pathfinder\AbstractPathfinderModel::getFilter('active', true)]);
@@ -196,13 +224,27 @@ class EveScoutSignatures extends AbstractCron {
 
         $connection = null;
         foreach($system->getConnections() as $other){
-            if(in_array((int)$sourceSystem->_id, [(int)$other->get('source', true), (int)$other->get('target', true)], true)){
+            if(
+                $other->scope === ConnectionType::Wh->value &&
+                in_array((int)$sourceSystem->_id, [(int)$other->get('source', true), (int)$other->get('target', true)], true)
+            ){
                 $connection = $other;
                 break;
             }
         }
 
-        if(!$connection){
+        $connectionId = 0;
+        if($connection){
+            // taken by another signature (or about to be removed) -> try again later
+            if(in_array((int)$connection->_id, $closing, true)){
+                return null;
+            }
+            foreach($system->getSignatures() as $other){
+                if((int)$other->get('connectionId', true) === (int)$connection->_id){
+                    return null;
+                }
+            }
+        }else{
             $connection = $map->getNewConnection($sourceSystem, $system);
             $connection->scope = ConnectionType::Wh->value;
             $connection->type = $hole['type'];
@@ -214,13 +256,7 @@ class EveScoutSignatures extends AbstractCron {
             if(!$connection->save($character)){
                 return null;
             }
-            $record['connectionId'] = (int)$connection->_id;
-        }else{
-            foreach($system->getSignatures() as $other){
-                if((int)$other->get('connectionId', true) === (int)$connection->_id){
-                    return $record;
-                }
-            }
+            $connectionId = (int)$connection->_id;
         }
 
         $isNew = !$signature;
@@ -243,34 +279,64 @@ class EveScoutSignatures extends AbstractCron {
             $data['typeId'] = $typeId;
         }
         $signature->setData($data);
-        if(!$this->saveSignature($system, $signature, $character, $isNew ? 'add' : 'edit')){
-            return null;
+        $saved = false;
+        try{
+            $saved = $this->saveSignature($system, $signature, $character, $isNew ? 'add' : 'edit');
+        }finally{
+            // no connection without its signature, nobody would remove it
+            if(!$saved && $connectionId){
+                $connection->erase();
+            }
         }
 
-        $record['signatureId'] = $isNew ? (int)$signature->_id : 0;
-        $record['link'] = (int)$connection->_id;
-        $record['typeId'] = (int)$signature->get('typeId');
-
-        return $record;
+        return $saved ? [
+            'signatureId' => $isNew ? (int)$signature->_id : 0,
+            'connectionId' => $connectionId,
+            'link' => (int)$connection->_id,
+            'typeId' => (int)$signature->get('typeId'),
+            'name' => $name,
+            'eol' => $this->getEolStage($hole['type']),
+            'missing' => 0
+        ] : null;
     }
 
     /**
-     * move the lifetime stage (EOL) of a connection added here on
+     * @param string[] $types   connection types
+     * @return int              0: no lifetime stage, else the later the higher
+     */
+    protected function getEolStage(array $types) : int {
+        foreach(self::EOL_STAGES as $index => $stage){
+            if(in_array($stage->value, $types)){
+                return $index + 1;
+            }
+        }
+
+        return 0;
+    }
+
+    /**
+     * move the lifetime stage (EOL) of a connection added here on, when EVE-Scout's stage changes
+     * -> only forward: a user may have seen a later one in game
      * -> not the mass: that would overwrite what a user saw
      * @param Pathfinder\MapModel $map
-     * @param int $connectionId     0: not added here
+     * @param array<string, mixed> $record     addHole(), "eol" is updated
      * @param string[] $types       EVE-Scout connection types
      * @return bool
      * @throws \Exception
      */
-    protected function updateLifetime(Pathfinder\MapModel $map, int $connectionId, array $types) : bool {
-        $eol = array_values(array_filter($types, fn(string $type) : bool => str_starts_with($type, 'wh_eol')));
-        $connection = $eol && $connectionId ? $map->getConnectionById($connectionId) : null;
-        if(!$connection || !array_diff($eol, (array)$connection->type)){
+    protected function updateLifetime(Pathfinder\MapModel $map, array &$record, array $types) : bool {
+        $stage = $this->getEolStage($types);
+        if($stage === $record['eol']){
+            return false;
+        }
+        $record['eol'] = $stage;
+
+        $connection = $record['connectionId'] ? $map->getConnectionById($record['connectionId']) : null;
+        if(!$connection || $stage <= $this->getEolStage((array)$connection->type)){
             return false;
         }
 
-        $connection->applyWormholeTypes($eol, []);
+        $connection->applyWormholeTypes([self::EOL_STAGES[$stage - 1]->value], []);
         $connection->setActivityLogging(false);
 
         return (bool)$connection->save($map->get('createdCharacterId'));
@@ -278,10 +344,11 @@ class EveScoutSignatures extends AbstractCron {
 
     /**
      * remove what was added for a connection EVE-Scout does not list anymore
-     * -> unless a user changed wormhole type or "Leads to" of the signature
+     * -> unless a user changed the added signature
+     * -> signatures that were not added here are unlinked, never deleted
      * @param Pathfinder\MapModel $map
      * @param Pathfinder\CharacterModel $character
-     * @param array<string, int> $record    addHole()
+     * @param array<string, mixed> $record    addHole()
      * @return bool     false: keep it
      * @throws \Exception
      */
@@ -293,7 +360,10 @@ class EveScoutSignatures extends AbstractCron {
             if(!$signature->dry()){
                 if(
                     (int)$signature->get('connectionId', true) !== $record['link'] ||
-                    (int)$signature->get('typeId') !== $record['typeId']
+                    (int)$signature->get('typeId') !== $record['typeId'] ||
+                    (int)$signature->get('groupId') !== self::SIGNATURE_GROUP_WORMHOLE ||
+                    strtolower($signature->name) !== $record['name'] ||
+                    !empty($signature->description)
                 ){
                     return false;
                 }
@@ -308,8 +378,16 @@ class EveScoutSignatures extends AbstractCron {
             }
         }
 
-        // also removes a signature linked to it and, if nothing else leads there, Thera/Turnur
         if($record['connectionId'] && ($connection = $map->getConnectionById($record['connectionId']))){
+            // erasing a connection deletes its signatures -> unlink them first
+            /** @var Pathfinder\SystemSignatureModel $signatureModel */
+            $signatureModel = Pathfinder\AbstractPathfinderModel::getNew('SystemSignatureModel');
+            foreach($signatureModel->find(['connectionId = ?', $record['connectionId']]) ? : [] as $linked){
+                $linked->setData(['connectionId' => 0]);
+                $linked->setActivityLogging(false);
+                $linked->save($character);
+            }
+            // on region maps this also removes Thera/Turnur, once nothing else leads there
             $connection->setActivityLogging(false);
             $connection->erase();
         }
