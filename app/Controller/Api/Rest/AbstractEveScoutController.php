@@ -25,7 +25,7 @@ abstract class AbstractEveScoutController extends AbstractRestController {
     public function get(\Base $f3): void{
         $ttl = 60 * 3;
         if(!$exists = $f3->exists(static::CACHE_KEY, $connectionsData)){
-            $connectionsData = $this->getEveScoutConnections();
+            $connectionsData = $this->getEveScoutConnections() ?? [];
             $f3->set(static::CACHE_KEY, $connectionsData, $ttl);
         }
 
@@ -35,9 +35,9 @@ abstract class AbstractEveScoutController extends AbstractRestController {
     }
 
     /**
-     * @return array<string, mixed>
+     * @return array<int, mixed>|null    null: request failed
      */
-    protected function getEveScoutConnections() : array {
+    public function getEveScoutConnections() : ?array {
         $connectionsData = [];
 
         $enrichWithSystemData = function(string $key,  $eveScoutConnection, array &$connectionData) : void {
@@ -142,6 +142,8 @@ abstract class AbstractEveScoutController extends AbstractRestController {
                     }
                 }
             }
+        }else{
+            return null;
         }
 
         return $connectionsData;
