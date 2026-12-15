@@ -9,10 +9,13 @@
 namespace Exodus4D\Pathfinder\Model\Pathfinder;
 
 use DB\SQL\Schema;
+use Exodus4D\Pathfinder\Enum\ConnectionType;
 use Exodus4D\Pathfinder\Lib\Logging;
 use Exodus4D\Pathfinder\Exception;
 
 class SystemSignatureModel extends AbstractMapTrackingModel {
+
+    use StageTimestampsTrait;
 
     /**
      * @var string
@@ -78,6 +81,20 @@ class SystemSignatureModel extends AbstractMapTrackingModel {
             'nullable' => false,
             'default' => '',
             'activity-log' => true
+        ],
+        // size, lifetime stage, mass of a wormhole whose destination is unknown (no connection yet)
+        // -> moved to the connection once linked, see moveTypeToConnection()
+        'connectionType' => [
+            'type' => self::DT_JSON,
+            'activity-log' => true
+        ],
+        'eolUpdated' => [
+            'type' => Schema::DT_TIMESTAMP,
+            'default' => null
+        ],
+        'decayUpdated' => [
+            'type' => Schema::DT_TIMESTAMP,
+            'default' => null
         ]
     ];
 
@@ -86,7 +103,7 @@ class SystemSignatureModel extends AbstractMapTrackingModel {
      * @param  $data
      */
     public function setData( array $data): void{
-        $this->copyfrom($data, ['name', 'groupId', 'typeId', 'description', 'connectionId']);
+        $this->copyfrom($data, ['name', 'groupId', 'typeId', 'description', 'connectionId', 'connectionType']);
     }
 
     /**
@@ -108,6 +125,13 @@ class SystemSignatureModel extends AbstractMapTrackingModel {
         if($connection = $this->getConnection()){
             $signatureData->connection              = (object) [];
             $signatureData->connection->id          = $connection->_id;
+        }
+
+        // set while there is no connection, see $fieldConf (part of the signature history, for "undo")
+        if($this->connectionType){
+            $signatureData->connectionType          = $this->connectionType;
+            $signatureData->eolUpdated              = $this->eolUpdated ? strtotime($this->eolUpdated) : 0;
+            $signatureData->decayUpdated            = $this->decayUpdated ? strtotime($this->decayUpdated) : 0;
         }
 
         $signatureData->created                     = (object) [];
@@ -157,6 +181,20 @@ class SystemSignatureModel extends AbstractMapTrackingModel {
         }
 
         return $validConnectionId;
+    }
+
+    /**
+     * setter for connectionType
+     * @param array<mixed>|null $type
+     * @return string[]|null
+     */
+    public function set_connectionType(?array $type){
+        $allowed = array_merge(...ConnectionType::wormholeGroups());
+        $type = array_values(array_intersect($allowed, array_filter((array)$type, is_string(...))));
+        // raw value: reading "$this->connectionType" in here would cache the old value past this set
+        $this->updateStageTimestamps($type, (array)json_decode($this->get('connectionType', true) ?? 'null'));
+
+        return $type ?: null;
     }
 
     /**
@@ -251,6 +289,7 @@ class SystemSignatureModel extends AbstractMapTrackingModel {
      */
     public function afterInsertEvent($self, $pkeys): void{
         $self->logActivity('signatureCreate');
+        $self->moveTypeToConnection();
         $self->syncConnectionMass();
     }
 
@@ -291,7 +330,31 @@ class SystemSignatureModel extends AbstractMapTrackingModel {
      */
     public function afterUpdateEvent($self, $pkeys): void{
         $self->logActivity('signatureUpdate');
+        $self->moveTypeToConnection();
         $self->syncConnectionMass();
+    }
+
+    /**
+     * the signature got a connection: what was set before replaces the connection's value of the same group
+     */
+    private function moveTypeToConnection() : void {
+        $type = (array)$this->connectionType;
+        if(!$type || (int)$this->get('connectionId', true) <= 0){
+            return;
+        }
+        $connection = $this->getConnection();
+        if(!$connection || $connection->dry()){
+            return;
+        }
+        if($connection->isWormhole()){
+            $connection->applyWormholeTypes($type, ['eolUpdated' => $this->eolUpdated, 'decayUpdated' => $this->decayUpdated]);
+            $connection->save($this->updatedCharacterId);
+        }
+        // not save(): we are inside the save of this signature
+        $this->db->exec(
+            'UPDATE `' . $this->getTable() . '` SET `connectionType` = NULL, `eolUpdated` = NULL, `decayUpdated` = NULL WHERE `id` = ?',
+            [$this->_id]
+        );
     }
 
     /**

@@ -87,6 +87,7 @@ class SignatureHistory extends AbstractRestController {
                             'connectionId'  => (int)$signatureData->connectionId,
                             'name'          => (string)$signatureData->name,
                             'description'   => (string)$signatureData->description,
+                            'connectionType' => $signatureData->connectionType ?? null,
                         ];
 
                         $signature = $system->getSignatureById($data['id']);
@@ -96,6 +97,12 @@ class SignatureHistory extends AbstractRestController {
                         }
 
                         $signature->setData($data);
+                        // when the stage was seen, not now
+                        foreach(['eolUpdated', 'decayUpdated'] as $field){
+                            if(!empty($signatureData->$field)){
+                                $signature->$field = date('Y-m-d H:i:s', $signatureData->$field);
+                            }
+                        }
                         $signature->save($activeCharacter);
                         $signaturesData[] = $signature->getData();
                         $updateSignaturesHistory = true;

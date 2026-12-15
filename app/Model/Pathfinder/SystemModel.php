@@ -32,6 +32,21 @@ class SystemModel extends AbstractMapTrackingModel {
     const MAX_SIGNATURES_HISTORY_DATA       = 10;
 
     /**
+     * signature groupId of wormholes
+     */
+    const SIGNATURE_GROUP_WORMHOLE          = 5;
+
+    /**
+     * signature groupIds of anomalies (no probes needed): combat, ore
+     */
+    const SIGNATURE_GROUPS_ANOMALY          = [1, 6];
+
+    /**
+     * signature groupIds with named sites (region map site view): combat, relic, data, gas, ore, ghost
+     */
+    const SIGNATURE_GROUPS_SITE             = [1, 2, 3, 4, 6, 7];
+
+    /**
      * TTL for history signature data
      */
     const TTL_SIGNATURES_HISTORY            = 7200;
@@ -123,6 +138,10 @@ class SystemModel extends AbstractMapTrackingModel {
             'activity-log' => true
         ],
         'rallyUpdated' => [
+            'type' => Schema::DT_TIMESTAMP,
+            'default' => null
+        ],
+        'lastScanned' => [
             'type' => Schema::DT_TIMESTAMP,
             'default' => null
         ],
@@ -231,6 +250,12 @@ class SystemModel extends AbstractMapTrackingModel {
             $data->drifter                  = $this->isDrifter();
             $data->rallyUpdated             = $this->rallyUpdated ? strtotime($this->rallyUpdated) : false;
             $data->rallyPoke                = $this->rallyPoke;
+            $data->lastScanned              = $this->lastScanned ? strtotime($this->lastScanned) : null;
+            $signaturesData                 = $this->getSignaturesOverviewData();
+            $data->wormholes                = $signaturesData['wormholes'];
+            $data->signatureSummary         = $signaturesData['summary'];
+            $data->sites                    = $signaturesData['sites'];
+            $data->jove                     = $this->hasJoveObservatory();
             $data->description              = $this->description ? : '';
 
             $data->groupId                  = $this->groupId ? $this->get('groupId', true) : null;
@@ -949,6 +974,112 @@ class SystemModel extends AbstractMapTrackingModel {
             // clear system cache here
             // -> Signature model updates should NOT update the system cache on change
             //    because a "bulk" change to signatures would clear the system cache multiple times
+            $this->clearCacheData();
+        }
+    }
+
+    /**
+     * system has a Jove Observatory (structure intel named "Jove Observatory"; an NPC structure, no owner)
+     * -> static in EVE, so any corporation's entry counts
+     * @return bool
+     */
+    public function hasJoveObservatory() : bool {
+        if(!$this->systemId){
+            return false;
+        }
+        $rows = $this->db->exec(
+            'SELECT 1 FROM `structure`
+            WHERE `systemId` = :systemId AND `active` = 1 AND `name` LIKE :name
+            LIMIT 1',
+            [':systemId' => (int)$this->systemId, ':name' => 'Jove Observatory%']
+        );
+        return !empty($rows);
+    }
+
+    /**
+     * active signatures of this system, one query for the region map and the "Scanning" module
+     * -> wormholes: wormhole signatures (destination, lifetime on the region map)
+     * -> summary: counts (unknown: no group yet, needs probes; anomalies: combat and ore sites), who changed the
+     *    signatures last and when
+     * @return array{wormholes: array, summary: array{total: int, unknown: int, wormholes: int, anomalies: int, lastBy: string, lastUpdated: int}}
+     */
+    public function getSignaturesOverviewData() : array {
+        $wormholes = [];
+        $sites = [];
+        $summary = ['total' => 0, 'unknown' => 0, 'wormholes' => 0, 'anomalies' => 0, 'lastBy' => '', 'lastUpdated' => 0];
+        if(!$this->dry()){
+            $rows = $this->db->exec(
+                'SELECT `s`.`id`, `s`.`name`, `s`.`groupId`, `s`.`typeId`, `s`.`connectionId`, `s`.`description`,
+                    `s`.`connectionType`, UNIX_TIMESTAMP(`s`.`eolUpdated`) AS `eolUpdated`,
+                    UNIX_TIMESTAMP(`s`.`decayUpdated`) AS `decayUpdated`,
+                    UNIX_TIMESTAMP(`s`.`created`) AS `created`, UNIX_TIMESTAMP(`s`.`updated`) AS `updated`, `c`.`name` AS `updatedBy`
+                FROM `system_signature` `s`
+                LEFT JOIN `character` `c` ON `c`.`id` = `s`.`updatedCharacterId`
+                WHERE `s`.`systemId` = :systemId AND `s`.`active` = 1
+                ORDER BY `s`.`name`',
+                [':systemId' => $this->_id]
+            );
+            foreach((array)$rows as $row){
+                $groupId = (int)$row['groupId'];
+                $summary['total']++;
+                if($groupId === 0){
+                    $summary['unknown']++;
+                }elseif(in_array($groupId, self::SIGNATURE_GROUPS_ANOMALY, true)){
+                    $summary['anomalies']++;
+                }elseif($groupId === self::SIGNATURE_GROUP_WORMHOLE){
+                    $summary['wormholes']++;
+                    $wormholes[] = [
+                        'id'            => (int)$row['id'],
+                        'name'          => (string)$row['name'],
+                        'typeId'        => (int)$row['typeId'],
+                        'connectionId'  => $row['connectionId'] ? (int)$row['connectionId'] : null,
+                        'created'       => (int)$row['created'],
+                        'connectionType' => (array)json_decode($row['connectionType'] ?? 'null'),
+                        'eolUpdated'    => (int)$row['eolUpdated'],
+                        'decayUpdated'  => (int)$row['decayUpdated']
+                    ];
+                }
+                // site names (description) -> region map site view
+                if(in_array($groupId, self::SIGNATURE_GROUPS_SITE, true) && !empty($row['description'])){
+                    $sites[] = ['groupId' => $groupId, 'name' => (string)$row['description'], 'updated' => (int)$row['updated']];
+                }
+                if((int)$row['updated'] > $summary['lastUpdated']){
+                    $summary['lastUpdated'] = (int)$row['updated'];
+                    $summary['lastBy'] = (string)($row['updatedBy'] ?? '');
+                }
+            }
+        }
+        return ['wormholes' => $wormholes, 'sites' => $sites, 'summary' => $summary];
+    }
+
+    /**
+     * mark this system as scanned now (signatures pasted or added)
+     * -> plain UPDATE: a scan is not a system change ("updated" and the activity log stay as they are)
+     * -> also set when the pasted signatures are unchanged, so a re-scan counts
+     */
+    public function touchScanned() : void {
+        if(!$this->dry()){
+            $this->db->exec(
+                'UPDATE ' . $this->getTable() . ' SET `lastScanned` = NOW() WHERE `id` = :id',
+                [':id' => $this->_id]
+            );
+            $this->touchMap();
+        }
+    }
+
+    /**
+     * signature data of this system changed (scan, edit, delete)
+     * -> clients only reload map data if the map "updated" time changed (scan age, wormhole cards on the region map)
+     * -> plain UPDATE: no map change in the activity log
+     */
+    public function touchMap() : void {
+        if(!$this->dry()){
+            if($this->mapId){
+                $this->db->exec(
+                    'UPDATE ' . $this->mapId->getTable() . ' SET `updated` = NOW() WHERE `id` = :id',
+                    [':id' => $this->mapId->_id]
+                );
+            }
             $this->clearCacheData();
         }
     }

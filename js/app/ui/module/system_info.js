@@ -446,6 +446,12 @@ define([
             let systemId = this._systemData.id;
             let saveCallback = this.update.bind(this);
 
+            if(this._systemData.virtual){
+                // system not on the map (region map) -> nothing to save a description to
+                descriptionButton.remove();
+                return;
+            }
+
             // "lock" area until first update
             descriptionArea.showLoadingAnimation();
 

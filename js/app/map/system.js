@@ -155,6 +155,15 @@ define([
         let mapTypeName = mapContainer.data('typeName');
         let maxAllowedSystems = Init.mapTypes[mapTypeName].defaultConfig.max_systems;
 
+        // region maps: the systems of the region do not count (they are all added automatically)
+        let mapRegionId = parseInt(Util.getObjVal(Util.getCurrentMapData(mapId), 'config.regionId')) || 0;
+        if(mapRegionId){
+            let regionSystemIds = new Set((Util.getObjVal(Util.getCurrentMapData(mapId), 'data.systems') || [])
+                .filter(systemData => Util.getObjVal(systemData, 'region.id') === mapRegionId)
+                .map(systemData => systemData.id));
+            mapSystemCount = mapSystems.filter(systemData => !regionSystemIds.has(systemData.id)).length;
+        }
+
         // show error if system max count reached ---------------------------------------------------------------------
         if(mapSystemCount >= maxAllowedSystems){
             Util.showNotify({title: 'Max system count exceeded', text: 'Limit of ' + maxAllowedSystems + ' systems reached', type: 'warning'});

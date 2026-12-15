@@ -11,7 +11,8 @@ define([
     'app/map/util',
     'app/module_map',
     'app/map/overlay/util',
-], ($, Init, Util, Render, bootbox, MapUtil, ModuleMap, MapOverlayUtil) => {
+    'app/ui/region_map',
+], ($, Init, Util, Render, bootbox, MapUtil, ModuleMap, MapOverlayUtil, RegionMap) => {
     'use strict';
 
     let config = {
@@ -27,12 +28,14 @@ define([
         newIconSelectId: 'pf-map-dialog-new-icon-select',                               // id for "icon" select
         newScopeSelectId: 'pf-map-dialog-new-scope-select',                             // id for "scope" select
         newTypeSelectId: 'pf-map-dialog-new-type-select',                               // id for "type" select
+        newRegionSelectId: 'pf-map-dialog-new-region-select',                           // id for "region" select
 
         // edit map form
         editNameInputId: 'pf-map-dialog-edit-name-input',                               // id for "name" input
         editIconSelectId: 'pf-map-dialog-edit-icon-select',                             // id for "icon" select
         editScopeSelectId: 'pf-map-dialog-edit-scope-select',                           // id for "scope" select
         editTypeSelectId: 'pf-map-dialog-edit-type-select',                             // id for "type" select
+        editRegionSelectId: 'pf-map-dialog-edit-region-select',                         // id for "region" select
 
         // settings map form
         deleteExpiredConnectionsId: 'pf-map-dialog-delete-connections-expired',         // id for "deleteExpiredConnections" checkbox
@@ -308,8 +311,10 @@ define([
                     iconSelectId: config.newIconSelectId,
                     scopeSelectId: config.newScopeSelectId,
                     typeSelectId: config.newTypeSelectId,
+                    regionSelectId: config.newRegionSelectId,
 
                     mapId: 0,
+                    mapRegionId: 0,
                     mapIcon: undefined,
                     mapName: undefined,
                     mapScopeId: undefined,
@@ -327,8 +332,10 @@ define([
                         iconSelectId: config.editIconSelectId,
                         scopeSelectId: config.editScopeSelectId,
                         typeSelectId: config.editTypeSelectId,
+                        regionSelectId: config.editRegionSelectId,
 
                         mapId: mapData.config.id,
+                        mapRegionId: parseInt(mapData.config.regionId) || 0,
                         mapIcon: selectOption(mapData.config.icon),
                         mapName: mapData.config.name,
                         mapScopeId: selectOption(mapData.config.scope.id),
@@ -467,6 +474,26 @@ define([
                     ).select2({
                         minimumResultsForSearch: -1,
                         width: '100%'
+                    });
+
+                    // "region map" select (k-space regions, searchable)
+                    mapInfoDialog.find(`#${config.newRegionSelectId}, #${config.editRegionSelectId}`).each((i, selectEl) => {
+                        let selectedId = parseInt(selectEl.dataset.selected) || 0;
+                        // selected before the list has loaded (or fails): saving must not reset the region
+                        let selectedOption = selectedId ? new Option(`region ${selectedId}`, selectedId, true, true) : null;
+                        if(selectedOption){
+                            selectEl.append(selectedOption);
+                        }
+                        RegionMap.getRegions().then(regions => {
+                            for(let region of regions){
+                                if(region.id === selectedId){
+                                    selectedOption.text = region.name;
+                                }else{
+                                    selectEl.append(new Option(region.name, region.id));
+                                }
+                            }
+                            $(selectEl).select2({width: '100%'});
+                        });
                     });
 
                     // set form validator

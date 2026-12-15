@@ -31,6 +31,14 @@
                 <i class="fas fa-fw fa-bolt"></i>
                 <span>offline</span>
             </p>
+            <div class="navbar-text btn-group pf-head-follow">
+                <button type="button" class="btn btn-xs btn-default" data-follow="selectLocation" aria-pressed="false">
+                    <i class="fas fa-fw fa-crosshairs"></i><span class="hidden-xs">&nbsp;Follow</span>
+                </button>
+                <button type="button" class="btn btn-xs btn-default" data-follow="regionOnly" aria-pressed="false">
+                    <i class="fas fa-fw fa-draw-polygon"></i><span class="hidden-xs">&nbsp;Region only</span>
+                </button>
+            </div>
             <p class="navbar-text pf-head-map-tracking text-right" title="map connection tracking">
                 <input id="{{mapTrackingId}}" type="checkbox" data-toggle="toggle" value="1" >
             </p>
