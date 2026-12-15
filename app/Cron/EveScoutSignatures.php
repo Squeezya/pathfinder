@@ -13,12 +13,6 @@ use Exodus4D\Pathfinder\Model\Pathfinder;
  */
 class EveScoutSignatures extends AbstractCron {
 
-    /**
-     * description prefix of the signatures added here
-     * -> they are removed again once EVE-Scout drops the connection, unless somebody changed them
-     */
-    const MARKER = 'EVE-Scout: ';
-
     const SIGNATURE_GROUP_WORMHOLE = 5;
 
     const CACHE_KEY = 'CACHED_EVE_SCOUT_SIGNATURES_%d';
@@ -76,111 +70,177 @@ class EveScoutSignatures extends AbstractCron {
             return 0;
         }
 
+        // handled connections and what was written for them ('id' 0: signature was there already)
+        // -> a signature deleted by a user is not added again
         $cacheKey = sprintf(self::CACHE_KEY, $map->_id);
-        // connections handled before -> a signature deleted by a user is not added again
         $done = (array)($f3->get($cacheKey) ?: []);
         $listed = [];
-        $stillDone = [];
         $added = 0;
         $changed = false;
 
         foreach($connections as $connection){
             $target = $connection['target'];
             $name = strtolower((string)$connection['targetSignature']['name']);
-            if(!$name || $target['region']['id'] !== (int)$map->get('regionId')){
+            if(!preg_match('/^[a-z]{3}-\d{3}$/', $name) || $target['region']['id'] !== (int)$map->get('regionId')){
                 continue;
             }
             $sigId = substr($name, 0, 3);
-            $listed[$target['id'] . '_' . $sigId] = true;
             $key = $connection['id'] . '_' . $sigId;
 
-            if(!isset($done[$key])){
-                $system = $map->getSystemByCCPId($target['id'], [Pathfinder\AbstractPathfinderModel::getFilter('active', true)]);
-                if(!$system){
-                    continue;
+            $system = $map->getSystemByCCPId($target['id'], [Pathfinder\AbstractPathfinderModel::getFilter('active', true)]);
+            if(!$system){
+                // system removed from the map -> add the signature again once it is back
+                if(isset($done[$key]) && $map->get('persistentSignatures')){
+                    $listed[$key] = $done[$key];
                 }
+                continue;
+            }
 
+            if(!isset($done[$key])){
                 $exists = array_filter(
                     $system->getSignatures(),
                     fn(Pathfinder\SystemSignatureModel $signature) => str_starts_with(strtolower($signature->name), $sigId)
                 );
+                $entry = ['id' => 0];
                 if(!$exists){
                     $signature = $system->getNewSignature();
                     $signature->setData([
                         'name' => $name,
                         'groupId' => self::SIGNATURE_GROUP_WORMHOLE,
                         'typeId' => 0,
-                        'description' => self::MARKER . $connection['source']['name'] . ', ' .
-                            ($connection['targetSignature']['type']['name'] ?? 'K162'),
+                        'description' => 'EVE-Scout: ' . $connection['source']['name'] . ', ' .
+                            (($connection['targetSignature']['type']['name'] ?? '') ?: 'K162'),
                         'connectionType' => $connection['type']
                     ]);
-                    $signature->save($character);
-                    $system->updateSignaturesHistory($character, 'add');
-                    $system->touchMap();
+                    $this->saveSignature($system, $signature, $character, 'add');
+                    $entry = $this->getWrittenData($signature);
                     $added++;
                     $changed = true;
                 }
+            }else{
+                $entry = $done[$key];
+                // lifetime stage (EOL) moves on
+                $signature = $entry['id'] ? $system->getSignatureById($entry['id']) : null;
+                if($signature && $this->isUntouched($signature, $entry)){
+                    $signature->setData(['connectionType' => $connection['type']]);
+                    if($this->getWrittenData($signature)['types'] !== $entry['types']){
+                        $this->saveSignature($system, $signature, $character, 'edit');
+                        $entry = $this->getWrittenData($signature);
+                        $changed = true;
+                    }
+                }
             }
-            $stillDone[$key] = true;
+            $listed[$key] = $entry;
         }
 
-        $f3->set($cacheKey, $stillDone, self::CACHE_TTL);
-
-        if($this->deleteClosed($f3, $map, $character, $listed)){
-            $changed = true;
+        foreach(array_diff_key($done, $listed) as $entry){
+            if($entry['id'] && $this->deleteSignature($entry, $character)){
+                $changed = true;
+            }
         }
+
+        $f3->set($cacheKey, $listed, self::CACHE_TTL);
 
         if($changed){
-            /** @var Pathfinder\MapModel $freshMap */
-            $freshMap = Pathfinder\AbstractPathfinderModel::getNew('MapModel');
-            if($freshMap->getById($map->_id, 0)){
-                (new AccessController())->broadcastMap($freshMap, true);
-            }
+            $this->broadcast($map->_id);
         }
 
         return $added;
     }
 
     /**
-     * delete untouched signatures (not changed, not linked) of connections EVE-Scout does not list anymore
-     * @param \Base $f3
-     * @param Pathfinder\MapModel $map
+     * @param Pathfinder\SystemModel $system
+     * @param Pathfinder\SystemSignatureModel $signature
      * @param Pathfinder\CharacterModel $character
-     * @param array<string, bool> $listed    "<CCP systemId>_<signature letters>"
-     * @return bool     something was deleted
+     * @param string $action
      * @throws \Exception
      */
-    protected function deleteClosed(\Base $f3, Pathfinder\MapModel $map, Pathfinder\CharacterModel $character, array $listed) : bool {
-        if(!($pfDB = $f3->DB->getDB('PF'))){
+    protected function saveSignature(
+        Pathfinder\SystemModel $system,
+        Pathfinder\SystemSignatureModel $signature,
+        Pathfinder\CharacterModel $character,
+        string $action
+    ) : void {
+        // not the character's own activity
+        $signature->setActivityLogging(false);
+        $signature->save($character);
+        // signatures changed -> clear the cached relation
+        $system->reset(false);
+        $system->updateSignaturesHistory($character, $action);
+        $system->touchMap();
+    }
+
+    /**
+     * delete the signature of a connection EVE-Scout does not list anymore, unless somebody changed or linked it
+     * @param array<string, mixed> $entry   getWrittenData()
+     * @param Pathfinder\CharacterModel $character
+     * @return bool
+     * @throws \Exception
+     */
+    protected function deleteSignature(array $entry, Pathfinder\CharacterModel $character) : bool {
+        /** @var Pathfinder\SystemSignatureModel $signature */
+        $signature = Pathfinder\AbstractPathfinderModel::getNew('SystemSignatureModel');
+        $signature->getById($entry['id']);
+        if($signature->dry() || !$this->isUntouched($signature, $entry)){
             return false;
         }
 
-        $rows = $pfDB->exec(
-            'SELECT `sig`.`id`, `sig`.`name`, `sys`.`id` AS `id_system`, `sys`.`systemId` FROM `system_signature` `sig`
-                INNER JOIN `system` `sys` ON `sys`.`id` = `sig`.`systemId`
-                WHERE `sys`.`mapId` = :mapId AND `sig`.`description` LIKE :marker
-                    AND `sig`.`connectionId` IS NULL AND `sig`.`updated` = `sig`.`created`',
-            [':mapId' => $map->_id, ':marker' => self::MARKER . '%']
-        );
-
-        $deleted = false;
-        foreach($rows as $row){
-            if(isset($listed[$row['systemId'] . '_' . substr(strtolower($row['name']), 0, 3)])){
-                continue;
-            }
-            /** @var Pathfinder\SystemSignatureModel $signature */
-            $signature = Pathfinder\AbstractPathfinderModel::getNew('SystemSignatureModel');
-            $signature->getById((int)$row['id']);
-            if($signature->delete()){
-                /** @var Pathfinder\SystemModel $system */
-                $system = Pathfinder\AbstractPathfinderModel::getNew('SystemModel');
-                $system->getById((int)$row['id_system'], 0);
-                $system->updateSignaturesHistory($character, 'delete');
-                $system->touchMap();
-                $deleted = true;
-            }
+        /** @var Pathfinder\SystemModel $system */
+        $system = Pathfinder\AbstractPathfinderModel::getNew('SystemModel');
+        $system->getById((int)$signature->get('systemId', true), 0);
+        $signature->setActivityLogging(false);
+        if(!$signature->delete()){
+            return false;
         }
+        $system->updateSignaturesHistory($character, 'delete');
+        $system->touchMap();
 
-        return $deleted;
+        return true;
+    }
+
+    /**
+     * the values a user can change (a scan paste without changes keeps them, but not "updated")
+     * @param Pathfinder\SystemSignatureModel $signature
+     * @return array<string, mixed>
+     */
+    protected function getWrittenData(Pathfinder\SystemSignatureModel $signature) : array {
+        $types = array_values((array)$signature->get('connectionType'));
+        sort($types);
+
+        return [
+            'id' => (int)$signature->_id,
+            'name' => (string)$signature->name,
+            'groupId' => (int)$signature->get('groupId'),
+            'typeId' => (int)$signature->typeId,
+            'description' => (string)$signature->description,
+            'types' => $types
+        ];
+    }
+
+    /**
+     * @param Pathfinder\SystemSignatureModel $signature
+     * @param array<string, mixed> $entry   getWrittenData()
+     * @return bool
+     */
+    protected function isUntouched(Pathfinder\SystemSignatureModel $signature, array $entry) : bool {
+        return !$signature->get('connectionId', true) && $this->getWrittenData($signature) === $entry;
+    }
+
+    /**
+     * send the changed map to all clients
+     * @param int $mapId
+     * @throws \Exception
+     */
+    protected function broadcast(int $mapId) : void {
+        /** @var Pathfinder\MapModel $map */
+        $map = Pathfinder\AbstractPathfinderModel::getNew('MapModel');
+        if($map->getById($mapId, 0)){
+            // anonymous class: a public method on AccessController would be a URL of every API controller
+            (new class extends AccessController {
+                public function send(Pathfinder\MapModel $map) : void {
+                    $this->broadcastMap($map, true);
+                }
+            })->send($map);
+        }
     }
 }

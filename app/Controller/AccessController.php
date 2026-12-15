@@ -41,7 +41,7 @@ class AccessController extends Controller {
      * @param Pathfinder\MapModel $map
      * @param bool                $noCache
      */
-    public function broadcastMap(Pathfinder\MapModel $map, bool $noCache = false) : void {
+    protected function broadcastMap(Pathfinder\MapModel $map, bool $noCache = false) : void {
         $this->broadcastMapData($this->getFormattedMapData($map, $noCache));
     }
 
